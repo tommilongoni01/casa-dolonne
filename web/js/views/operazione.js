@@ -106,6 +106,7 @@ export const OperazionePagina = {
         prodottiScorta() { return prodottiOperazione(this.o); },
         prodottoScelto() { return this.prodottiScorta.find(p => p.id === this.scelto) ?? this.prodottiScorta[0] ?? null; },
         guide() { return guideOperazione(this.o); },
+        allarmiAttivi() { return allarmi(this.o).filter(a => a.stato !== 'ok'); },
         /// Guide dello stesso impianto non ancora collegate.
         daCollegare() {
             return db.documenti.filter(d => d.sezione_id === this.o.sezione_id && !(d.operazioni ?? []).includes(this.o.id))
