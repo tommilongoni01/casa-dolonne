@@ -212,12 +212,13 @@ const InProgramma = {
           </div>
           </Transition>
         </div>
-        <template v-for="g in gruppi" :key="g.nome">
-          <h4 class="programma-periodo">{{ g.nome }}</h4>
-          <div class="gruppo-celle">
+        <!-- Un solo elenco, dalla scadenza più vicina (il titolo compare solo per il giorno scelto nel calendario) -->
+        <h4 v-if="scelto && gruppi.length" class="programma-periodo">{{ gruppi[0].nome }}</h4>
+        <div v-if="gruppi.length" class="gruppo-celle programma-elenco">
+          <template v-for="g in gruppi" :key="g.nome">
             <RigaProgramma v-for="v in g.voci" :key="v.id" :voce="v" @apri="p => $emit('apri', p)"/>
-          </div>
-        </template>
+          </template>
+        </div>
         <div v-if="!gruppi.length" class="gruppo-celle" style="margin-top:12px">
           <Riga :titolo="scelto ? 'Niente in programma in questo giorno' : 'Nessuna scadenza in programma'" class="secondario"/>
         </div>

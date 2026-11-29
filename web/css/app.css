@@ -757,3 +757,5 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .costi-confronto { font-weight: 500; }
 .costi-confronto.meglio { color: var(--verde); }
 .costi-confronto.peggio { color: var(--rosso); }
+
+.calendario-corpo + .programma-elenco { margin-top: 12px; }
