@@ -41,7 +41,6 @@ const PAGINE = {
     prodotto: manutenzione.ProdottoPagina,
     operazione: operazione.OperazionePagina,
     processo: operazione.ProcessoPagina,
-    guida: manuale.GuidaPagina,
     contatto: contatti.ContattoPagina,
     famiglia: impostazioni.Famiglia,
     codiciQR: manutenzione.CodiciQR,
@@ -155,7 +154,6 @@ function apriPercorsoDiProva() {
         let voce = null;
         if (nome === 'impianto' || nome === 'sistema' || nome === 'sezione') voce = sezione = cerca(db.sezioni, 'nome', testo);
         else if (nome === 'operazione') voce = cerca(db.operazioni.filter(o => !sezione || o.sezione_id === sezione.id), 'titolo', testo);
-        else if (nome === 'guida') voce = cerca(db.guide, 'titolo', testo);
         else if (nome === 'prodotto') voce = cerca(db.prodotti, 'nome', testo);
         else if (nome === 'contatto') voce = cerca(db.contatti, 'nome', testo);
         else if (nome === 'processo') voce = db.processi_acqua[0];

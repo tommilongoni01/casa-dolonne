@@ -1,6 +1,6 @@
 // Scheda di un'operazione (pH, ossigeno, cambio acqua, pellet, cenere, storico manutenzioni, generica).
 import { db, stato, salva, elimina, caricaFile, urlFile, puoModificare } from '../store.js';
-import { riduciFoto } from './manuale.js';
+import { riduciFoto, guideOperazione } from './manuale.js';
 import { nav, apri, apriDaElenco, indietro } from '../nav.js';
 import * as f from '../format.js';
 import {
@@ -78,18 +78,20 @@ export const OperazionePagina = {
           <NotificheOperazione :operazione="o"/>
         </template>
 
-        <h2 v-if="guida || puoModificare()" class="sezione-operazione">Manuale</h2>
-        <Gruppo v-if="guida || puoModificare()">
-          <Riga v-if="guida" icona="libro" :titolo="guida.titolo" freccia @click="apriGuida"/>
-          <CampoScelta v-if="puoModificare()" :etichetta="guida ? 'Cambia guida' : 'Collega una guida'" :model-value="o.guida_id"
-                       :opzioni="opzioniGuide" @update:model-value="v => salva('operazioni', { ...o, guida_id: v })"/>
-          <Riga v-else-if="!guida" icona="libro" titolo="Nessuna guida collegata" class="secondario"/>
+        <!-- Guide (PDF) collegate all'operazione -->
+        <h2 v-if="guide.length || puoModificare()" class="sezione-operazione">Guide</h2>
+        <Gruppo v-if="guide.length || puoModificare()">
+          <RigaDocumento v-for="d in guide" :key="d.id" :documento="d" :operazione="o.id"/>
+          <CampoScelta v-if="puoModificare() && daCollegare.length" etichetta="Collega una guida dell'impianto" :model-value="null"
+                       :opzioni="[{ valore: null, nome: 'Scegli' }, ...daCollegare]" @update:model-value="collegaGuida"/>
+          <Riga v-if="puoModificare()" azione icona="piuCerchio" titolo="Aggiungi guida (PDF)" @click="guidaFoglio = {}"/>
         </Gruppo>
+        <GuidaFoglio v-if="guidaFoglio" :sezione-id="o.sezione_id" :guida="guidaFoglio.guida" :operazione-iniziale="o.id" @chiudi="guidaFoglio = null"/>
 
         <DescrizioneFoglio v-if="descrizione" :operazione="o" @chiudi="descrizione = false"/>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { descrizione: false, scelto: null }; },
+    data() { return { descrizione: false, scelto: null, guidaFoglio: null }; },
     computed: {
         o() { return db.operazioni.find(o => o.id === this.id); },
         /// Cambio acqua e svuotamento cenere sono operazioni manuali, senza prodotti.
@@ -103,21 +105,19 @@ export const OperazionePagina = {
         },
         prodottiScorta() { return prodottiOperazione(this.o); },
         prodottoScelto() { return this.prodottiScorta.find(p => p.id === this.scelto) ?? this.prodottiScorta[0] ?? null; },
-        guida() { return db.guide.find(g => g.id === this.o?.guida_id); },
-        allarmiAttivi() { return allarmi(this.o).filter(a => a.stato !== 'ok'); },
-        opzioniGuide() {
-            const opzioni = [{ valore: null, nome: 'Nessuna' }];
-            for (const s of db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)) {
-                for (const g of db.guide.filter(g => g.sezione_id === s.id).sort((a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true }))) {
-                    opzioni.push({ valore: g.id, nome: `${s.nome} · ${g.titolo}` });
-                }
-            }
-            return opzioni;
+        guide() { return guideOperazione(this.o); },
+        /// Guide dello stesso impianto non ancora collegate.
+        daCollegare() {
+            return db.documenti.filter(d => d.sezione_id === this.o.sezione_id && !(d.operazioni ?? []).includes(this.o.id))
+                .sort((a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true })).map(d => ({ valore: d.id, nome: d.titolo }));
         }
     },
     methods: {
         puoModificare, apri, salva,
-        apriGuida() { apri({ nome: 'guida', id: this.guida.id }); }
+        async collegaGuida(id) {
+            const d = db.documenti.find(d => d.id === id);
+            if (d) await salva('documenti', { ...d, operazioni: [...(d.operazioni ?? []), this.o.id] });
+        }
     },
     setup() { return { f }; }
 };

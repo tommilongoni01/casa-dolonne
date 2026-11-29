@@ -64,7 +64,7 @@ Le foto e i PDF delle guide e i carichi pellet sono **privati** (c'è anche lo s
 
 1. Nel Terminale: `cd ~/Documents/App_Dolonne/web && python3 -m http.server 8765`
 2. Apri **http://127.0.0.1:8765** in Safari sul Mac, inserisci l'email *editor* e il codice ricevuto.
-3. **Impostazioni → Carica contenuti iniziali**: crea sistemi, operazioni, guide della Caldaia con foto e PDF e i 16 carichi di pellet.
+3. **Impostazioni → Carica contenuti iniziali**: crea sistemi, operazioni, le schede tecniche della Caldaia (PDF) e i 16 carichi di pellet. Le altre guide si caricano come PDF da ogni impianto → Documenti.
 4. **Impostazioni → Famiglia → +**: aggiungi gli altri familiari con *Sola lettura* (o *Può modificare*).
 5. Chiudi il Terminale (Ctrl+C). Da qui in poi tutti usano l'indirizzo pubblicato.
 

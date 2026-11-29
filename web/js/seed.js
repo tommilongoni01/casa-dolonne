@@ -1,8 +1,8 @@
-// Contenuti iniziali: sistemi, prodotti, operazioni, guide della Caldaia (con foto e PDF) e carichi pellet.
+// Contenuti iniziali: sistemi, prodotti, operazioni, schede tecniche della Caldaia (PDF) e carichi pellet.
 // Gli stessi dati dell'app iOS. Si caricano una sola volta, da un account editor.
 import { backend } from './backend.js';
 import { db, salva, salvaMolti, caricaTutto } from './store.js';
-import { DESCRIZIONI, GUIDE_EXTRA, CATEGORIE_LAVORI } from './descrizioni.js';
+import { DESCRIZIONI, CATEGORIE_LAVORI } from './descrizioni.js';
 
 const SEZIONI = [
     ['Impianto idraulico', 'goccia'], ['Impianto elettrico', 'fulmine'], ['Caldaia', 'fiamma'],
@@ -11,22 +11,6 @@ const SEZIONI = [
 ];
 
 const PRINCIPALE_CLIENTE = [['Principale', 12], ['Cliente', 0]];
-
-const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/// Paragrafi del file convertito dal Word → HTML semplice della guida.
-function paragrafiInHtml(paragrafi) {
-    return paragrafi.filter(p => p.runs.some(r => r.t.trim())).map(p => {
-        const testo = p.runs.map(r => {
-            let t = escape(r.t);
-            if (r.b) t = `<b>${t}</b>`;
-            if (r.i) t = `<i>${t}</i>`;
-            if (r.link) t = `<a href="${escape(r.link)}">${t}</a>`;
-            return t;
-        }).join('');
-        return p.stile === 'titoletto' ? `<h3>${testo}</h3>` : `<p>${testo}</p>`;
-    }).join('');
-}
 
 /// Carica un file della cartella seed nello spazio file condiviso (in prova usa direttamente il file locale).
 async function caricaSeed(nome, cartella) {
@@ -92,30 +76,15 @@ export async function inizializzaDati(avanzamento = () => {}) {
         await salva('operazioni', { sezione_id: id('Manutenzioni Generali'), titolo, tipo: 'lavori', ordine: i, icona: icona === 'pennello' ? '' : icona, descrizione, passaggi: [] });
     }
 
-    avanzamento('Guide e documenti della Caldaia…');
+    avanzamento('Guide della Caldaia…');
+    // Le guide sono PDF: si caricano quelli del costruttore (schede tecniche); le altre si aggiungono dall'app.
     const manuale = await (await fetch('seed/contenuti_manuale.json')).json();
     for (const voce of manuale.sezioni) {
-        const sezioneId = id(voce.sezione);
         for (const documento of voce.documenti) {
             const percorso = await caricaSeed(documento.file, 'documenti');
-            await salva('documenti', { sezione_id: sezioneId, titolo: documento.titolo, nome_file: documento.file, percorso, dimensione: 128457 });
+            await salva('documenti', { sezione_id: id(voce.sezione), titolo: documento.titolo, nome_file: documento.file, percorso, dimensione: 128457,
+                                       categoria: 'schede', versione: '', note: '', operazioni: [] });
         }
-        let n = 0;
-        for (const guida of voce.guide) {
-            avanzamento(`Guida ${++n} di ${voce.guide.length}…`);
-            const blocchi = [];
-            for (const b of guida.blocchi) {
-                if (b.testo) blocchi.push({ tipo: 'testo', html: paragrafiInHtml(b.testo) });
-                else if (b.immagine) blocchi.push({ tipo: 'immagine', percorso: await caricaSeed(b.immagine, 'manuale'), didascalia: b.didascalia ?? '' });
-            }
-            await salva('guide', { sezione_id: sezioneId, titolo: guida.titolo, blocchi, aggiornata: new Date().toISOString() });
-        }
-    }
-
-    // Guide scritte apposta (es. carico del pellet), collegate alla loro operazione.
-    for (const g of GUIDE_EXTRA) {
-        const guida = await salva('guide', { sezione_id: id(g.sezione), titolo: g.titolo, blocchi: [{ tipo: 'testo', html: g.html }], aggiornata: new Date().toISOString() });
-        if (create[g.operazione]) await salva('operazioni', { ...create[g.operazione], guida_id: guida.id });
     }
 
     avanzamento('Carichi pellet…');

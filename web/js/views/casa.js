@@ -1,5 +1,5 @@
 // Casa: home con tutti gli impianti (come l'app Casa di Apple) e pagina di ogni impianto
-// con operazioni, manuale (guide e documenti) e contatti.
+// con operazioni, documenti (contratti e guide in PDF) e contatti.
 import { computed } from 'vue';
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { nav, pila, apri, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
@@ -11,9 +11,9 @@ import {
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ContattoFoglio } from './contatti.js';
+import { guidePerCategoria } from './manuale.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
-const testoDaHtml = html => new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent ?? '';
 
 // ---------------------------------------------------------------------
 // Dashboard: stato, avvisi e calendario
@@ -375,7 +375,7 @@ export const CasaHome = {
           </span>
         </template>
         <Vuoto v-if="!sezioni.length" icona="casa" titolo="Ancora nessun impianto"
-               testo="Chi può modificare apre Impostazioni → Carica contenuti iniziali: verranno creati impianti, operazioni, guide e carichi pellet."/>
+               testo="Chi può modificare apre Impostazioni → Carica contenuti iniziali: verranno creati impianti, operazioni, guide in PDF e carichi pellet."/>
 
         <template v-if="sezioni.length">
           <!-- Ricerca: si apre dalla lente in alto -->
@@ -397,7 +397,7 @@ export const CasaHome = {
           </template>
           <template v-if="ricerca.trim()">
             <Vuoto v-if="!risultati.totale" icona="ricerca" :titolo="'Nessun risultato per “' + ricerca.trim() + '”'"
-                   testo="Prova con un'altra parola: si cercano nomi, descrizioni, testi delle guide, documenti e prodotti."/>
+                   testo="Prova con un'altra parola: si cercano impianti, operazioni, guide e prodotti."/>
             <Gruppo v-if="migliore" titolo="Risultato migliore">
               <button type="button" class="ricerca-migliore toccabile" @click="apriRisultato(migliore)">
                 <IconaQuadrata :nome="migliore.icona" :colore="migliore.colore" :dimensione="52"/>
@@ -417,19 +417,15 @@ export const CasaHome = {
                 <template #titolo><span v-html="evidenzia(o.titolo)"></span></template>
               </Riga>
             </Gruppo>
-            <Gruppo v-if="risultati.guide.length" titolo="Guide">
-              <Riga v-for="g in risultati.guide" :key="g.id" icona="libro" quadrata :colore="coloreImpianto(g.sezione_id)"
-                    :sottotitolo="nomeImpianto(g.sezione_id)" freccia @click="apriRisultato({ tipo: 'guida', voce: g })">
-                <template #titolo><span v-html="evidenzia(g.titolo)"></span></template>
-              </Riga>
-            </Gruppo>
-            <Gruppo v-if="risultati.documenti.length" titolo="Documenti">
-              <RigaDocumento v-for="d in risultati.documenti" :key="d.id" :documento="d" @click.capture="ricorda"/>
+            <Gruppo v-if="risultati.documenti.length" titolo="Guide">
+              <RigaDocumento v-for="d in risultati.documenti" :key="d.id" :documento="d" con-impianto @click.capture="ricorda"
+                             @modifica="g => guidaRicerca = g"/>
             </Gruppo>
             <Gruppo v-if="risultati.prodotti.length" titolo="Prodotti">
               <RigaProdotto v-for="p in risultati.prodotti" :key="p.id" :prodotto="p" con-operazione
                             @click="apriRisultato({ tipo: 'prodotto', voce: p })"/>
             </Gruppo>
+            <GuidaFoglio v-if="guidaRicerca" :guida="guidaRicerca" @chiudi="guidaRicerca = null"/>
           </template>
 
           <template v-else>
@@ -511,7 +507,7 @@ export const CasaHome = {
           <Gruppo v-if="modifica"><Riga distruttiva titolo="Elimina impianto" @click="eliminaImpianto"/></Gruppo>
         </Foglio>
       </Pagina>`,
-    data() { return { menu: false, ricerca: '', cercando: false, recenti: JSON.parse(localStorage.getItem('ricercheRecenti') || '[]'), nuova: null, modifica: null, modificaImpianti: false, icone: ICONE_SEZIONE }; },
+    data() { return { guidaRicerca: null, menu: false, ricerca: '', cercando: false, recenti: JSON.parse(localStorage.getItem('ricercheRecenti') || '[]'), nuova: null, modifica: null, modificaImpianti: false, icone: ICONE_SEZIONE }; },
     setup() {
         const elencoAvvisi = computed(() => avvisi());
         const urgenti = computed(() => elencoAvvisi.value.filter(a => a.gravita === 'scaduto' || a.gravita === 'inCorso' || !a.data));
@@ -581,8 +577,7 @@ export const CasaHome = {
             const r = {
                 impianti: this.sezioni.filter(s => trova(s.nome)),
                 operazioni: db.operazioni.filter(o => trova(o.titolo, o.descrizione, ...(o.passaggi ?? []))).sort(ordinaTitoli),
-                guide: db.guide.filter(g => trova(g.titolo) || (g.blocchi ?? []).some(b => b.tipo === 'testo' && trova(testoDaHtml(b.html)))).sort(ordinaTitoli),
-                documenti: db.documenti.filter(d => trova(d.titolo, d.nome_file)).sort(ordinaTitoli),
+                documenti: db.documenti.filter(d => trova(d.titolo, d.nome_file, d.note, d.versione)).sort(ordinaTitoli),
                 prodotti: db.prodotti.filter(p => trova(p.nome, p.codice, p.fornitore)).sort((a, b) => a.nome.localeCompare(b.nome))
             };
             r.totale = Object.values(r).reduce((n, v) => n + v.length, 0);
@@ -658,7 +653,7 @@ export const CasaHome = {
             this.nuova = this.modifica = null;
         },
         async eliminaImpianto() {
-            if (!confirm(`Eliminare "${this.modifica.nome}" con tutte le sue operazioni, guide e documenti?`)) return;
+            if (!confirm(`Eliminare "${this.modifica.nome}" con tutte le sue operazioni, guide e contratti?`)) return;
             await elimina('sezioni', this.modifica.id);
             this.modifica = null;
         }
@@ -716,31 +711,24 @@ export const ImpiantoPagina = {
           </Gruppo>
         </template>
 
-        <!-- Manuale: guide scritte da noi e documenti del fornitore -->
-        <template v-if="schedaAttiva === 'manuale'">
-          <Gruppo v-if="guide.length || puoModificare()" titolo="Guide">
-            <Riga v-if="!guide.length" titolo="Nessuna guida" class="secondario"/>
-            <Riga v-for="g in guide" :key="g.id" icona="libro" :titolo="g.titolo || 'Senza titolo'"
-                  :sottotitolo="'Aggiornata il ' + f.dataBreve(g.aggiornata)" freccia @click="apri({ nome: 'guida', id: g.id })"/>
-            <Riga v-if="puoModificare()" azione icona="piuCerchio" titolo="Nuova guida" @click="nuovaGuida"/>
-          </Gruppo>
-        </template>
-
-        <!-- Documenti: contratti e documenti del fornitore dell'impianto -->
+        <!-- Documenti: contratti e guide (PDF) divise per categoria -->
         <template v-if="schedaAttiva === 'documenti'">
           <Gruppo v-if="contratti.length || puoModificare()" titolo="Contratti">
             <Riga v-if="!contratti.length" titolo="Nessun contratto" class="secondario"/>
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
             <Riga v-if="puoModificare()" azione icona="documento" titolo="Aggiungi contratto" @click="nuovoContratto = true"/>
           </Gruppo>
-          <Gruppo v-if="documenti.length || puoModificare()" titolo="Documenti del fornitore">
-            <Riga v-if="!documenti.length" titolo="Nessun documento" class="secondario"/>
-            <RigaDocumento v-for="d in documenti" :key="d.id" :documento="d"/>
-            <label v-if="puoModificare()" class="riga toccabile azione"><span class="riga-icona"><Icona nome="importa"/></span>
-              <span class="riga-testi">{{ caricamento ? 'Caricamento…' : 'Importa documento (PDF o foto)' }}</span>
-              <input type="file" multiple accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" hidden @change="importa">
-            </label>
+          <h2 class="sezione-operazione">Guide</h2>
+          <Vuoto v-if="!categorieGuide.length" compatto icona="libro" :colore="coloreImpianto(id)" titolo="Nessuna guida"
+                 testo="Carica i PDF dell'impianto (istruzioni, manutenzione, schede tecniche, schemi, certificazioni) e collegali alle operazioni."
+                 azione="Aggiungi la prima guida" @azione="guidaFoglio = {}"/>
+          <Gruppo v-for="c in categorieGuide" :key="c.id" :titolo="c.nome">
+            <RigaDocumento v-for="d in c.guide" :key="d.id" :documento="d" @modifica="g => guidaFoglio = { guida: g }"/>
           </Gruppo>
+          <Gruppo v-if="categorieGuide.length && puoModificare()">
+            <Riga azione icona="piuCerchio" titolo="Aggiungi guida (PDF)" @click="guidaFoglio = {}"/>
+          </Gruppo>
+          <GuidaFoglio v-if="guidaFoglio" :sezione-id="id" :guida="guidaFoglio.guida" @chiudi="guidaFoglio = null"/>
         </template>
 
         <!-- Contatti dell'impianto -->
@@ -772,7 +760,7 @@ export const ImpiantoPagina = {
         <ContattoFoglio v-if="nuovoContatto" :sezione-id="sezione.id" @chiudi="nuovoContatto = false"/>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, nuovoContratto: false, nuovoContatto: false, caricamento: false, scheda: null }; },
+    data() { return { nuova: null, nuovoContratto: false, nuovoContatto: false, guidaFoglio: null, scheda: null }; },
     created() { this.scheda = schedaScelta[this.id] ?? (this.operazioni.length ? 'operazioni' : 'manuale'); },
     computed: {
         sezione() { return sezioneDi(this.id); },
@@ -781,13 +769,13 @@ export const ImpiantoPagina = {
         notaNuova() {
             return this.generale
                 ? "Una categoria di lavori (es. Verniciature): dentro registri ogni lavoro con descrizione, costo, chi l'ha eseguito, foto e fatture."
-                : "Un'operazione con descrizione, prodotti, gestione scorte, avvisi e collegamento al manuale.";
+                : "Un'operazione con descrizione, prodotti, gestione scorte, avvisi e guide collegate.";
         },
         costiImpianto() { return totale(vociCosto(new Date().getFullYear()).filter(v => v.sezione_id === this.id)); },
         operazioni() { return this.sezione ? operazioniDi(this.sezione) : []; },
         elencoAvvisi() { return this.sezione ? avvisi({ sezione: this.sezione }) : []; },
-        guide() { return db.guide.filter(g => g.sezione_id === this.id).sort(ordinaTitoli); },
-        documenti() { return db.documenti.filter(d => d.sezione_id === this.id).sort(ordinaTitoli); },
+        categorieGuide() { return guidePerCategoria(this.id); },
+        numeroGuide() { return this.categorieGuide.reduce((n, c) => n + c.guide.length, 0); },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
         contratti() { return db.contratti.filter(c => c.sezione_id === this.id); },
         daCollegare() {
@@ -798,8 +786,7 @@ export const ImpiantoPagina = {
         schede() {
             const tutte = [
                 { id: 'operazioni', nome: this.generale ? 'Categorie' : 'Operazioni', numero: this.operazioni.length },
-                { id: 'manuale', nome: 'Manuale', numero: this.guide.length },
-                { id: 'documenti', nome: 'Documenti', numero: this.contratti.length + this.documenti.length },
+                { id: 'documenti', nome: 'Documenti', numero: this.contratti.length + this.numeroGuide },
                 { id: 'contatti', nome: 'Contatti', numero: this.contatti.length }
             ];
             // Chi ha sola lettura non vede le schede vuote.
@@ -833,20 +820,6 @@ export const ImpiantoPagina = {
             const o = await salva('operazioni', { sezione_id: this.id, titolo: this.nuova.titolo.trim(), tipo: this.generale ? 'lavori' : 'generica', ordine, passaggi: [], icona });
             this.nuova = null;
             apri({ nome: 'operazione', id: o.id });
-        },
-        async nuovaGuida() {
-            const g = await salva('guide', { sezione_id: this.id, titolo: '', blocchi: [{ tipo: 'testo', html: '' }], aggiornata: new Date().toISOString() });
-            apri({ nome: 'guida', id: g.id, modifica: true });
-        },
-        async importa(e) {
-            this.caricamento = true;
-            try {
-                for (const file of e.target.files) {
-                    const percorso = await caricaFile(file, 'documenti');
-                    await salva('documenti', { sezione_id: this.id, titolo: file.name.replace(/\.[^.]+$/, ''), nome_file: file.name, percorso, dimensione: file.size });
-                }
-            } catch (err) { alert(`Importazione non riuscita: ${err.message}`); }
-            finally { this.caricamento = false; e.target.value = ''; }
         }
     },
     setup() { return { f }; }

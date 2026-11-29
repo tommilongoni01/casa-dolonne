@@ -2,11 +2,6 @@
 // Usati dai contenuti iniziali; lo script supabase/aggiornamento-6-descrizioni.sql li riporta sui dati esistenti.
 // Fonti: guide della casa (caldaia ETA, fotovoltaico Huawei), scheda tecnica UNIOXY POOL,
 // manuale ETA PelletsCompact, DPR 162/99 (ascensori), norma CEI 79-3 (antintrusione).
-/// Guide da creare nel Manuale insieme ai contenuti iniziali (testo HTML semplice).
-export const GUIDE_EXTRA = [{
-    sezione: 'Caldaia', titolo: 'Carico del pellet e deposito', operazione: 'pellet',
-    html: '<h3>Carico del pellet</h3><ol>' + ["Prima del carico leggi sul pannello ETA i kg presenti nel deposito.", "Usa pellet certificato ENplus A1, asciutto e con pochi residui di polvere.", "Registra l'acquisto (pulsante Acquisto) con quantità, prezzo al quintale, sconto, trasporto, IVA e fornitore.", "Dopo il carico registra una nuova lettura del deposito con i kg indicati dal pannello.", "Durante la stagione registra le letture del deposito con lo stato dei piani (Spa, P-1, P0, P1): così si vede quanto consuma ogni configurazione.", "Sotto i 5 q compare l'avviso di scorta minima.", "Se il pellet finisce, la pompa di calore può scaldare al posto della caldaia (vedi guida \"Gestione priorità\")."].map(p => `<li>${p}</li>`).join('') + '</ol>'
-}];
 
 /// Categorie iniziali dell'impianto speciale "Manutenzioni Generali" (lavori della casa non legati a un impianto).
 export const CATEGORIE_LAVORI = [

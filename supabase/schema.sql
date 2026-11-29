@@ -61,6 +61,7 @@ create table if not exists contatti (
     sezioni uuid[] not null default '{}'
 );
 
+-- Non più usata dall'app (le guide ora sono PDF nella tabella documenti, vedi aggiornamento-18).
 create table if not exists guide (
     id uuid primary key default gen_random_uuid(),
     sezione_id uuid references sezioni(id) on delete cascade,
@@ -77,7 +78,12 @@ create table if not exists documenti (
     nome_file text not null default '',
     percorso text not null default '',
     dimensione bigint not null default 0,
-    aggiunto timestamptz not null default now()
+    aggiunto timestamptz not null default now(),
+    -- Guide in PDF (vedi aggiornamento-18): uso, manutenzione, schede, schemi, certificazioni.
+    categoria text not null default 'schede',
+    versione text not null default '',
+    note text not null default '',
+    operazioni uuid[] not null default '{}'
 );
 
 create table if not exists contratti (

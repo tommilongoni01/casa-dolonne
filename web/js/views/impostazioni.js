@@ -28,7 +28,7 @@ export const Impostazioni = {
         </Gruppo>
 
         <Gruppo v-if="puoModificare() && !db.sezioni.length" titolo="Contenuti iniziali"
-                nota="Crea i sistemi e le operazioni e carica le guide della Caldaia (con foto e PDF) e i 16 carichi di pellet. Va fatto una sola volta.">
+                nota="Crea i sistemi e le operazioni e carica le schede tecniche della Caldaia (PDF) e i 16 carichi di pellet. Va fatto una sola volta.">
           <Riga azione icona="importa" :titolo="avanzamento || 'Carica contenuti iniziali'" :disabilitata="!!avanzamento" @click="inizializza"/>
         </Gruppo>
 
