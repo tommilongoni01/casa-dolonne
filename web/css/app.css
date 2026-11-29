@@ -609,7 +609,9 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .barra-livello i { display: block; height: 100%; background: var(--arancione); border-radius: 2px; }
 .pallino { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .pallino.verde { background: var(--verde); } .pallino.arancione { background: #FFCC00; } .pallino.rosso { background: var(--rosso); }
-@media (hover: hover) and (pointer: fine) { .voce-stato:hover { background: color-mix(in srgb, var(--accento) 10%, transparent); } }
+/* Nessun fondo al passaggio del mouse o dopo il tocco: le voci restano uguali, si scurisce solo l'icona */
+.voce-stato:focus:not(:focus-visible) { outline: none; }
+@media (hover: hover) and (pointer: fine) { .voce-stato:hover .icona-quadrata { filter: brightness(1.12); } }
 /* In programma e attività recenti */
 .calendario-intestazione { display: flex; justify-content: space-between; align-items: center; padding: 0 8px 8px; font-size: 15px; font-weight: 600; }
 .calendario-intestazione .pulsante-testo { font-size: 14px; font-weight: 500; padding: 0; }
@@ -751,3 +753,7 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .voce-stato-andamento { display: block; width: 100%; height: 18px; margin-top: 4px; }
 .mini-linea { width: 100%; height: 100%; display: block; overflow: visible; }
 .cruscotto-impianti > .intestazione-cruscotto:first-child { margin-top: 6px; }
+
+.costi-confronto { font-weight: 500; }
+.costi-confronto.meglio { color: var(--verde); }
+.costi-confronto.peggio { color: var(--rosso); }

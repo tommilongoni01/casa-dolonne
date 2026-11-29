@@ -43,6 +43,7 @@ const P = {
     avviso: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
     andamento: '<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>',
     altro: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    cenere: '<path d="M8.5 9a3.5 3.5 0 0 1 7 0"/><path d="M5 9h14l-1.6 11H6.6z"/><path d="M9 14h.01M12 16h.01M15 13h.01"/>',
     orologio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     stampa: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',

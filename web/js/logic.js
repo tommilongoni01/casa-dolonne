@@ -11,7 +11,7 @@ export const TIPI_OPERAZIONE = {
     ossigeno: { nome: 'Ossigeno', icona: 'bolle' },
     cambioAcqua: { nome: 'Cambio acqua', icona: 'ciclo' },
     pellet: { nome: 'Pellet', icona: 'fiamma' },
-    cenere: { nome: 'Svuotamento cenere', icona: 'cestino' },
+    cenere: { nome: 'Svuotamento cenere', icona: 'cenere' },
     storico: { nome: 'Manutenzioni', icona: 'chiave' },
     lavori: { nome: 'Lavori', icona: 'pennello' },
     bollette: { nome: 'Bollette luce', icona: 'lampadina' },
@@ -19,7 +19,8 @@ export const TIPI_OPERAZIONE = {
 };
 
 /// Simbolo di un'operazione: quello scelto, altrimenti quello del suo tipo.
-export const iconaOperazione = o => o?.icona || TIPI_OPERAZIONE[o?.tipo]?.icona || 'lista';
+// Il vecchio simbolo della cenere era il cestino, che fa pensare a "elimina": diventa il secchio della cenere.
+export const iconaOperazione = o => (o?.tipo === 'cenere' && o?.icona === 'cestino' ? 'cenere' : o?.icona) || TIPI_OPERAZIONE[o?.tipo]?.icona || 'lista';
 
 /// Colore di un impianto (quello della sua icona), usato per i simboli di operazioni e prodotti.
 export const coloreImpianto = sezioneId => COLORE_SEZIONE[db.sezioni.find(s => s.id === sezioneId)?.icona] ?? 'var(--accento)';

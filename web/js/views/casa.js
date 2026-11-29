@@ -467,7 +467,7 @@ export const CasaHome = {
                     <IconaQuadrata nome="carrello" colore="var(--accento)" :dimensione="34"/>
                     <span class="scheda-costi-testi">
                       <span class="secondario">Costi {{ annoCorrente }}</span><b v-conta="f.euro(costiAnno)">{{ f.euro(costiAnno) }}</b>
-                      <span v-if="costiAnnoPrima" class="secondario">{{ confrontoCosti }}</span>
+                      <span v-if="costiAnnoPrima" class="secondario costi-confronto" :class="confrontoCosti.verso" :title="f.euro(costiAnnoPrima) + ' nello stesso periodo del ' + (annoCorrente - 1)">{{ confrontoCosti.testo }}</span>
                     </span>
                     <Icona nome="avanti" :dimensione="16" class="secondario"/>
                   </span>
@@ -526,8 +526,16 @@ export const CasaHome = {
         const oggi = f.giorno(new Date()), fra30 = f.aggiungiGiorni(oggi, 30);
         const annoCorrente = new Date().getFullYear();
         const costiAnno = computed(() => totale(vociCosto(annoCorrente)));
-        const costiAnnoPrima = computed(() => totale(vociCosto(annoCorrente - 1)));
-        const confrontoCosti = computed(() => `${f.euro(costiAnnoPrima.value)} in tutto il ${annoCorrente - 1}`);
+        // Confronto sullo stesso periodo dell'anno prima (dal 1° gennaio allo stesso giorno), non sull'anno intero.
+        const costiAnnoPrima = computed(() => {
+            const d = new Date(), limite = `${annoCorrente - 1}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            return totale(vociCosto(annoCorrente - 1).filter(v => !v.data || v.data <= limite));
+        });
+        const confrontoCosti = computed(() => {
+            const prima = costiAnnoPrima.value, p = Math.round((costiAnno.value - prima) / prima * 100);
+            const testo = p === 0 ? 'Come' : `${p > 0 ? '▲ +' : '▼ −'}${Math.abs(p)}%`;
+            return { testo: `${testo} rispetto allo stesso periodo del ${annoCorrente - 1}`, verso: p > 0 ? 'peggio' : p < 0 ? 'meglio' : '' };
+        });
         const vociAnno = computed(() => vociCosto(annoCorrente));
         /// Spesa dell'anno divisa per tipo (contratti, interventi, prodotti), in percentuale del totale.
         const costiPerTipo = computed(() => {
