@@ -357,7 +357,7 @@ export const ContrattoFoglio = {
         </Gruppo>
         <Gruppo titolo="Avviso di scadenza">
           <Interruttore v-model="b.avviso" etichetta="Avvisami prima della scadenza"/>
-          <Passo v-if="b.avviso" v-model="b.preavviso_giorni" :min="0" :max="180" :passo="5">{{ b.preavviso_giorni }} giorni prima</Passo>
+          <CampoNumero v-if="b.avviso" v-model="b.preavviso_giorni" etichetta="Giorni prima" unita="giorni"/>
         </Gruppo>
         <Gruppo titolo="Costi" nota="Costo per tutta la durata del contratto, IVA esclusa. Nei costi annuali i contratti pluriennali vengono divisi per anno.">
           <CampoNumero v-model="b.costo" etichetta="Costo" unita="€"/>
@@ -413,7 +413,7 @@ export const ContrattoFoglio = {
             const { avviso, ...campi } = this.b;
             const record = {
                 ...(this.contratto ?? {}), ...campi, id: this.contratto?.id, titolo: campi.titolo.trim(), fornitore: campi.fornitore.trim(),
-                preavviso_giorni: avviso ? campi.preavviso_giorni : -1, costo_annuo: 0
+                preavviso_giorni: avviso ? Math.max(0, Math.round(Number(campi.preavviso_giorni) || 0)) : -1, costo_annuo: 0
             };
             if (this.file) record.allegato = await caricaFile(this.file, 'contratti');
             await salva('contratti', record);
@@ -556,8 +556,10 @@ export const SezioniScorta = {
       <Gruppo v-if="conGrafici && prezzi.length > 1" titolo="Prezzo nel tempo" nota="Prezzo del prodotto con IVA, senza trasporto." nota-sempre>
         <Grafico :serie="[{ nome: 'Prezzo', colore: 'var(--verde)', punti: prezzi }]" :formato-y="v => f.numero(v) + ' €'" valori/>
       </Gruppo>
-      <Gruppo v-if="conGrafici && consumiMensili.length > 1" :titolo="nomeMovimento('consumo', prodotto.categoria) + ' per mese'">
-        <Grafico :serie="[{ nome: 'Consumo', colore: 'var(--arancione)', punti: consumiMensili }]"/>
+      <!-- Consumi degli ultimi 12 mesi a barre, con accanto (più chiaro) lo stesso mese dell'anno prima -->
+      <Gruppo v-if="conGrafici && numeroConsumi > 1" :titolo="nomeMovimento('consumo', prodotto.categoria) + ' negli ultimi 12 mesi'"
+              :nota="notaConsumi" nota-sempre>
+        <Barre :voci="consumiMensili" colore="var(--arancione)" :formato="v => f.numero(v)" nome="Ultimi 12 mesi" nome-confronto="Anno prima"/>
       </Gruppo>
       <Gruppo :titolo="'Acquisti e ' + nomeMovimento('consumo', prodotto.categoria).toLowerCase()">
         <Riga v-if="!movimenti.length" titolo="Nessun movimento registrato" class="secondario"/>
@@ -585,21 +587,27 @@ export const SezioniScorta = {
             return this.movimenti.filter(m => m.tipo === 'acquisto').map(m => ({ x: f.giorno(m.data), y: prezzoProdotto(m) }))
                 .filter(p => p.y != null).reverse();
         },
-        /// Totale consumato in ogni mese (dal primo all'ultimo mese con movimenti).
+        numeroConsumi() { return this.movimenti.filter(m => m.tipo === 'consumo').length; },
+        /// Consumo di ciascuno degli ultimi 12 mesi (fino al mese in corso) e dello stesso mese dell'anno prima.
         consumiMensili() {
             const perMese = {};
             for (const m of this.movimenti) if (m.tipo === 'consumo' && m.data) {
                 const k = m.data.slice(0, 7);
                 perMese[k] = (perMese[k] ?? 0) + (Number(m.quantita) || 0);
             }
-            const chiavi = Object.keys(perMese).sort();
-            if (!chiavi.length) return [];
-            const punti = [];
-            for (let d = f.giorno(chiavi[0] + '-01'); d <= f.giorno(chiavi.at(-1) + '-01'); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
-                const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                punti.push({ x: d, y: perMese[k] ?? 0 });
-            }
-            return punti;
+            const oggi = new Date(), chiave = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            const conDati = Object.keys(perMese).sort()[0] ?? chiave(oggi);
+            return Array.from({ length: 12 }, (_, i) => {
+                const d = new Date(oggi.getFullYear(), oggi.getMonth() - 11 + i, 1), prima = new Date(d.getFullYear() - 1, d.getMonth(), 1);
+                return { chiave: chiave(d), etichetta: 'GFMAMGLASOND'[d.getMonth()],
+                         valore: chiave(d) >= conDati ? (perMese[chiave(d)] ?? 0) : null,
+                         confronto: chiave(prima) >= conDati ? (perMese[chiave(prima)] ?? 0) : null };
+            });
+        },
+        notaConsumi() {
+            const tot = this.consumiMensili.reduce((t, m) => t + (m.valore ?? 0), 0), u = this.prodotto.unita || '';
+            const media = this.a.consumoMensile > 0 ? ` · in media ${f.numero(Math.round(this.a.consumoMensile * 10) / 10)} ${u} al mese` : '';
+            return `Totale ultimi 12 mesi: ${f.numero(tot)} ${u}${media}.`;
         },
         azioni() {
             return [

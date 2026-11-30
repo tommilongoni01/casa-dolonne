@@ -182,8 +182,10 @@ export const NotificheOperazione = {
         <template v-if="periodico">
           <Interruttore :etichetta="etichettaPeriodico" :model-value="o.giorni_allarme > 0" :disabilitato="!modifica"
                         @update:model-value="v => aggiorna({ giorni_allarme: v ? giorniPredefiniti : 0 })"/>
-          <Passo v-if="o.giorni_allarme > 0" :model-value="o.giorni_allarme" :min="1" :max="730" :disabilitato="!modifica"
-                 @update:model-value="v => aggiorna({ giorni_allarme: v })">Dopo {{ o.giorni_allarme }} giorni</Passo>
+          <!-- I giorni si scrivono a mano; si salvano solo a fine modifica (uscendo dal campo o con Invio) -->
+          <CampoNumero v-if="o.giorni_allarme > 0 && modifica" etichetta="Dopo" unita="giorni" :model-value="o.giorni_allarme"
+                       @fine="v => v >= 1 && Math.round(v) !== o.giorni_allarme && aggiorna({ giorni_allarme: Math.min(3650, Math.round(v)) })"/>
+          <Riga v-else-if="o.giorni_allarme > 0" titolo="Dopo" :valore="o.giorni_allarme + ' giorni'"/>
         </template>
         <template v-for="p in prodotti" :key="p.id">
           <Interruttore :etichetta="prodotti.length > 1 ? 'Scorta minima · ' + p.nome : 'Avviso di scorta minima'" :model-value="p.scorta_minima > 0"

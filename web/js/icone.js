@@ -44,6 +44,7 @@ const P = {
     andamento: '<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>',
     altro: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     cenere: '<path d="M8.5 9a3.5 3.5 0 0 1 7 0"/><path d="M5 9h14l-1.6 11H6.6z"/><path d="M9 14h.01M12 16h.01M15 13h.01"/>',
+    pdc: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="10" cy="12" r="4"/><path d="M10 8v8M6 12h8"/><path d="M17 9v6"/>',
     orologio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     stampa: '<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',
@@ -79,7 +80,7 @@ const P = {
     importa: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>'
 };
 
-export const ICONE_SEZIONE = ['goccia', 'fulmine', 'fiamma', 'libro', 'sole', 'piscina', 'ascensore', 'ventola',
+export const ICONE_SEZIONE = ['goccia', 'fulmine', 'fiamma', 'pdc', 'libro', 'sole', 'piscina', 'ascensore', 'ventola',
     'vento', 'scudo', 'germoglio', 'pennello', 'casa', 'chiave'];
 
 /// Simboli tra cui scegliere per operazioni e prodotti (lo sfondo prende il colore dell'impianto).
@@ -89,7 +90,7 @@ export const ICONE_SIMBOLI = ['lista', 'chiave', 'occhio', 'spunta', 'provetta',
 
 /// Colore dell'icona di ogni sistema, come nell'app Impostazioni di iOS.
 export const COLORE_SEZIONE = {
-    goccia: '#0A84FF', fulmine: '#FFB800', fiamma: '#FF9500', libro: '#8E8E93', sole: '#34C759',
+    goccia: '#0A84FF', fulmine: '#FFB800', fiamma: '#FF9500', pdc: '#FF2D55', libro: '#8E8E93', sole: '#34C759',
     piscina: '#32ADE6', ascensore: '#5856D6', ventola: '#30B0C7', vento: '#00C7BE', casa: '#A2845E',
     scudo: '#FF3B30', germoglio: '#30A14E', pennello: '#AF52DE',
     chiave: 'var(--accento)'

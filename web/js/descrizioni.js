@@ -116,6 +116,17 @@ export const DESCRIZIONI = {
             ]
         }
     },
+    'Pompa di calore': {
+        storico: {
+            descrizione: "Manutenzione della pompa di calore (PDC): pulizia dell'unità esterna e dei filtri, controllo del circuito e verifica periodica del tecnico.",
+            passaggi: [
+                "Tieni libera da foglie, neve e ghiaccio la griglia dell'unità esterna.",
+                "Controlla sul pannello che non ci siano allarmi e che la pressione dell'impianto sia nella norma.",
+                "Fai fare dal tecnico il controllo annuale (gas refrigerante, scambiatori, scarico della condensa).",
+                "Registra gli interventi e conserva il libretto d'impianto tra i documenti."
+            ]
+        }
+    },
     'Impianto fotovoltaico': {
         storico: {
             descrizione: "Controllo dell'impianto fotovoltaico Huawei: produzione sull'app FusionSolar, stato dell'inverter, pulizia dei pannelli e verifica annuale del tecnico.",

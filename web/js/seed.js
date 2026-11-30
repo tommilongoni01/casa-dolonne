@@ -5,7 +5,7 @@ import { db, salva, salvaMolti, caricaTutto } from './store.js';
 import { DESCRIZIONI, CATEGORIE_LAVORI } from './descrizioni.js';
 
 const SEZIONI = [
-    ['Impianto idraulico', 'goccia'], ['Impianto elettrico', 'fulmine'], ['Caldaia', 'fiamma'],
+    ['Impianto idraulico', 'goccia'], ['Impianto elettrico', 'fulmine'], ['Caldaia', 'fiamma'], ['Pompa di calore', 'pdc'],
     ['Impianto fotovoltaico', 'sole'], ['Piscina', 'piscina'],
     ['Ascensore', 'ascensore'], ['UTA', 'ventola'], ['VMC', 'vento'], ['Antifurto', 'scudo'], ['Giardino', 'germoglio'], ['Manutenzioni Generali', 'pennello', 'generale']
 ];
@@ -42,6 +42,7 @@ export async function inizializzaDati(avanzamento = () => {}) {
         ['UTA', 'Manutenzioni', 'storico', {}, [['Manutenzione', 12]]],
         ['VMC', 'Manutenzioni', 'storico', {}, [['Manutenzione', 12]]],
         ['Ascensore', 'Manutenzioni', 'storico', {}, [['Manutenzione impianto', 6], ['Verifica periodica', 24]]],
+        ['Pompa di calore', 'Manutenzioni', 'storico', {}, PRINCIPALE_CLIENTE],
         ['Impianto fotovoltaico', 'Manutenzioni', 'storico', {}, PRINCIPALE_CLIENTE],
         ['Impianto idraulico', 'Manutenzioni', 'storico', {}, PRINCIPALE_CLIENTE],
         ['Impianto elettrico', 'Bollette luce', 'bollette', { icona: 'lampadina' }],
