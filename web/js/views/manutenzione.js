@@ -9,8 +9,8 @@ import {
     ultimoRiempimento, interventiDi, carichiOrdinati, svuotamentiOrdinati, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
     calcoliAcquisto, fornitoriDi, nomeUnita, prezzoProdotto,
-    conAvviso, costoContratto, costoAnnuoContratto, fineContratto, mesiContratto, fornitoreContratto, quantitaScorta,
-    bolletteOrdinate, nomeBimestre
+    conAvviso, costoContratto, costoAnnuoContratto, fineContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
+    bolletteOrdinate, nomeBimestre, impiantiContratto, contrattoDiImpianto, costiAnniContratto, anniContratto, costoContrattoNellAnno, interventiContrattoNellAnno
 } from '../logic.js';
 import { COLORE_SEZIONE } from '../icone.js';
 import { backend } from '../backend.js';
@@ -229,7 +229,7 @@ export const RigaContratto = {
         <template #fine><BadgeScadenza v-if="fine && conAvviso(contratto)" :data="fine" :stato="stato"/></template>
       </Riga>`,
     computed: {
-        fine() { return fineContratto(this.contratto); },
+        fine() { return scadenzaContratto(this.contratto); },
         dettaglio() {
             const c = this.contratto;
             return [fornitoreContratto(c), c.obbligo_legge ? 'obbligo di legge' : '', costoContratto(c) ? f.euro(costoAnnuoContratto(c)) + '/anno' : '']
@@ -263,8 +263,8 @@ export const Contratti = {
         gruppi() {
             const ordinati = db.contratti.slice().sort((a, b) => a.titolo.localeCompare(b.titolo));
             const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
-                .map(s => ({ id: s.id, nome: s.nome, contratti: ordinati.filter(c => c.sezione_id === s.id) }));
-            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', contratti: ordinati.filter(c => !sezioneDi(c.sezione_id)) });
+                .map(s => ({ id: s.id, nome: s.nome, contratti: ordinati.filter(c => contrattoDiImpianto(c, s.id)) }));
+            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', contratti: ordinati.filter(c => !impiantiContratto(c).some(id => sezioneDi(id))) });
             return gruppi.filter(g => g.contratti.length);
         },
         totale() { return db.contratti.reduce((t, c) => t + costoAnnuoContratto(c), 0); }
@@ -285,24 +285,41 @@ export const ContrattoPagina = {
         </template>
         <Gruppo titolo="Contratto">
           <Riga titolo="Fornitore" :valore="fornitore || '–'"/>
-          <Riga titolo="Impianto" :valore="sezione?.nome || '–'"/>
+          <Riga :titolo="impianti.length > 1 ? 'Impianti' : 'Impianto'" :valore="impianti.map(s => s.nome).join(', ') || '–'"/>
           <Riga v-if="contratto.numero" titolo="Numero" :valore="contratto.numero"/>
           <Riga titolo="Obbligo di legge" :valore="contratto.obbligo_legge ? 'Sì' : 'No'"/>
         </Gruppo>
         <Gruppo titolo="Durata">
           <Riga titolo="Durata" :valore="durata"/>
           <Riga v-if="contratto.inizio" titolo="Inizio" :valore="f.data(contratto.inizio)"/>
-          <Riga v-if="fine" titolo="Fine">
+          <Riga v-if="fine" :titolo="contratto.rinnovo_automatico ? 'Prossimo rinnovo' : 'Fine'">
             <template #fine><BadgeScadenza :data="fine" :stato="stato"/></template>
           </Riga>
           <Riga titolo="Tacito rinnovo" :valore="contratto.rinnovo_automatico ? 'Sì' : 'No'"/>
           <Riga titolo="Avviso di scadenza" :valore="conAvviso(contratto) ? contratto.preavviso_giorni + ' giorni prima' : 'No'"/>
         </Gruppo>
-        <Gruppo titolo="Costi">
-          <Riga v-if="contratto.costo != null" titolo="Costo" :valore="f.euro(contratto.costo)"/>
-          <Riga v-if="contratto.iva_percentuale" titolo="IVA" :valore="f.numero(contratto.iva_percentuale) + '%'"/>
-          <Riga titolo="Costo totale" :valore="f.euro(costoContratto(contratto))" style="font-weight:600"/>
-          <Riga v-if="mesi > 12" titolo="Costo per anno" :valore="f.euro(costoAnnuoContratto(contratto))"/>
+        <!-- Interventi previsti dal contratto e quelli registrati quest'anno (nelle Manutenzioni dell'impianto) -->
+        <Gruppo v-if="contratto.interventi_anno > 0" titolo="Interventi"
+                nota="Contano gli interventi registrati nelle Manutenzioni con questo contratto." nota-sempre>
+          <Riga titolo="Previsti" :valore="testoPrevisti"/>
+          <Riga :titolo="'Fatti nel ' + annoCorrente" :valore="interventiAnno.length + ' di ' + contratto.interventi_anno"
+                :sottotitolo="interventiAnno.map(i => f.dataBreve(i.data)).join(' · ')">
+            <template #fine><span class="pallino" :class="interventiAnno.length >= contratto.interventi_anno ? 'verde' : 'arancione'" style="margin-left:8px"></span></template>
+          </Riga>
+        </Gruppo>
+        <Gruppo titolo="Costi" :nota="impianti.length > 1 ? 'Nei costi degli impianti il contratto è diviso in parti uguali tra ' + impianti.length + ' impianti.' : ''" nota-sempre>
+          <template v-if="righeAnni.length">
+            <Riga v-for="r in righeAnni" :key="r.anno" :titolo="String(r.anno)" :sottotitolo="notaAnno(r)"
+                  :valore="f.euro(r.costo)"/>
+            <Riga v-if="contratto.iva_percentuale" titolo="IVA inclusa" :valore="f.numero(contratto.iva_percentuale) + '%'"/>
+            <Riga titolo="Totale dall'inizio" :valore="f.euro(costoContratto(contratto))" style="font-weight:600"/>
+          </template>
+          <template v-else>
+            <Riga v-if="contratto.costo != null" titolo="Costo" :valore="f.euro(contratto.costo)"/>
+            <Riga v-if="contratto.iva_percentuale" titolo="IVA" :valore="f.numero(contratto.iva_percentuale) + '%'"/>
+            <Riga titolo="Costo totale" :valore="f.euro(costoContratto(contratto))" style="font-weight:600"/>
+            <Riga v-if="mesi > 12" titolo="Costo per anno" :valore="f.euro(costoAnnuoContratto(contratto))"/>
+          </template>
         </Gruppo>
         <Gruppo v-if="contratto.allegato" titolo="Documento">
           <Riga icona="documento" :titolo="contratto.nome_allegato || 'Apri contratto'" freccia @click="apriAllegato"/>
@@ -314,15 +331,32 @@ export const ContrattoPagina = {
     data() { return { modifica: false }; },
     computed: {
         contratto() { return db.contratti.find(c => c.id === this.id); },
-        sezione() { return sezioneDi(this.contratto?.sezione_id); },
+        impianti() { return impiantiContratto(this.contratto).map(id => sezioneDi(id)).filter(Boolean); },
+        annoCorrente() { return new Date().getFullYear(); },
+        testoPrevisti() { return `${this.contratto.interventi_anno} all'anno`; },
+        interventiAnno() { return interventiContrattoNellAnno(this.contratto, this.annoCorrente).sort((a, b) => a.data.localeCompare(b.data)); },
+        /// Costo di ogni anno del contratto (dal più recente): scritto a mano o stimato con l'adeguamento.
+        righeAnni() {
+            const righe = costiAnniContratto(this.contratto);
+            if (!righe.length) return [];
+            return anniContratto(this.contratto).map(anno => {
+                const r = righe.find(x => x.anno === anno);
+                return { anno, costo: costoContrattoNellAnno(this.contratto, anno), stimato: !r, nota: r?.nota ?? '' };
+            }).reverse();
+        },
         fornitore() { return fornitoreContratto(this.contratto); },
-        fine() { return fineContratto(this.contratto); },
+        fine() { return scadenzaContratto(this.contratto); },
         mesi() { return mesiContratto(this.contratto); },
         durata() { return descriviDurata(this.mesi); },
         stato() { return statoScadenza(this.fine, this.contratto.preavviso_giorni); }
     },
     methods: {
         puoModificare, conAvviso, costoContratto, costoAnnuoContratto,
+        notaAnno(r) {
+            if (!r.stimato) return r.nota;
+            const p = Number(this.contratto.adeguamento_percentuale) || 0;
+            return p ? `stimato (+${f.numero(p)}% l'anno)` : 'stimato come l\'anno prima';
+        },
         async apriAllegato() { window.open(await urlFile(this.contratto.allegato), '_blank'); }
     },
     setup() { return { f }; }
@@ -344,9 +378,16 @@ export const ContrattoFoglio = {
         <Gruppo>
           <CampoTesto v-model="b.titolo" etichetta="Nome" segnaposto="es. Manutenzione caldaia"/>
           <CampoTesto v-model="b.fornitore" etichetta="Fornitore" segnaposto="Nome della ditta"/>
-          <CampoScelta v-model="b.sezione_id" etichetta="Impianto" :opzioni="opzioniSezioni"/>
           <CampoTesto v-model="b.numero" etichetta="Numero" segnaposto="facoltativo"/>
           <Interruttore v-model="b.obbligo_legge" etichetta="Obbligo di legge"/>
+        </Gruppo>
+        <!-- Impianti: un contratto può riguardarne più di uno -->
+        <Gruppo titolo="Impianti" nota="Il contratto compare in tutti gli impianti scelti; i suoi costi si dividono in parti uguali tra loro.">
+          <Interruttore v-for="sz in impiantiTutti" :key="sz.id" :etichetta="sz.nome" :model-value="b.sezioni.includes(sz.id)"
+                        @update:model-value="v => b.sezioni = v ? [...b.sezioni, sz.id] : b.sezioni.filter(x => x !== sz.id)"/>
+        </Gruppo>
+        <Gruppo titolo="Interventi" nota="Quanti interventi prevede il contratto ogni anno (es. 2 manutenzioni semestrali). Vuoto se non previsti.">
+          <CampoNumero v-model="b.interventi_anno" etichetta="Interventi all'anno" segnaposto="es. 2"/>
         </Gruppo>
         <Gruppo titolo="Durata" :nota="b.durata_valore ? 'La fine si calcola da inizio e durata; puoi comunque modificarla.' : ''">
           <CampoNumero v-model="b.durata_valore" etichetta="Durata" segnaposto="es. 2"/>
@@ -359,10 +400,24 @@ export const ContrattoFoglio = {
           <Interruttore v-model="b.avviso" etichetta="Avvisami prima della scadenza"/>
           <CampoNumero v-if="b.avviso" v-model="b.preavviso_giorni" etichetta="Giorni prima" unita="giorni"/>
         </Gruppo>
-        <Gruppo titolo="Costi" nota="Costo per tutta la durata del contratto, IVA esclusa. Nei costi annuali i contratti pluriennali vengono divisi per anno.">
-          <CampoNumero v-model="b.costo" etichetta="Costo" unita="€"/>
+        <Gruppo titolo="Costi" :nota="notaCosti">
+          <Interruttore v-model="b.perAnno" etichetta="Il costo cambia ogni anno"/>
+          <template v-if="!b.perAnno">
+            <CampoNumero v-model="b.costo" etichetta="Costo" unita="€"/>
+          </template>
           <CampoNumero v-model="b.iva_percentuale" etichetta="IVA" unita="%" segnaposto="0"/>
-          <Riga titolo="Costo totale" :valore="f.euro(totale)" style="font-weight:600"/>
+          <Riga v-if="!b.perAnno" titolo="Costo totale" :valore="f.euro(totale)" style="font-weight:600"/>
+        </Gruppo>
+        <!-- Costi anno per anno (IVA esclusa): per gli anni senza importo vale l'ultimo, aggiornato con l'adeguamento -->
+        <Gruppo v-if="b.perAnno" titolo="Costo per anno (IVA esclusa)">
+          <div v-for="(r, i) in b.costi_anni" :key="i" class="costo-anno">
+            <CampoNumero v-model="r.anno" etichetta="Anno" segnaposto="es. 2025"/>
+            <CampoNumero v-model="r.importo" etichetta="Importo" unita="€"/>
+            <CampoTesto v-model="r.nota" etichetta="Nota" segnaposto="facoltativa"/>
+            <Riga distruttiva titolo="Togli questo anno" @click="b.costi_anni.splice(i, 1)"/>
+          </div>
+          <Riga azione icona="piuCerchio" titolo="Aggiungi anno" @click="aggiungiAnno"/>
+          <CampoNumero v-model="b.adeguamento_percentuale" etichetta="Adeguamento annuo" unita="%" segnaposto="0"/>
         </Gruppo>
         <Gruppo titolo="Documento">
           <Riga v-if="b.allegato" icona="documento" :titolo="b.nome_allegato"/>
@@ -380,7 +435,12 @@ export const ContrattoFoglio = {
             file: null,
             b: {
                 titolo: c.titolo ?? '', numero: c.numero ?? '', fornitore: c.id ? fornitoreContratto(c) : '',
-                sezione_id: c.sezione_id ?? this.sezioneId ?? null, inizio: c.inizio ?? f.oggiISO(), scadenza: c.scadenza ?? null,
+                sezioni: impiantiContratto(c).length ? [...impiantiContratto(c)] : (this.sezioneId ? [this.sezioneId] : []),
+                interventi_anno: Number(c.interventi_anno) > 0 ? Number(c.interventi_anno) : null,
+                perAnno: costiAnniContratto(c).length > 0,
+                costi_anni: costiAnniContratto(c).map(r => ({ ...r })),
+                adeguamento_percentuale: c.adeguamento_percentuale ?? null,
+                inizio: c.inizio ?? f.oggiISO(), scadenza: c.scadenza ?? null,
                 durata_valore: c.durata_valore ?? null, durata_unita: c.durata_unita || 'anni',
                 avviso: c.id ? conAvviso(c) : true, preavviso_giorni: Math.max(0, Number(c.preavviso_giorni ?? 30)),
                 rinnovo_automatico: c.rinnovo_automatico ?? false, obbligo_legge: c.obbligo_legge ?? false,
@@ -397,8 +457,11 @@ export const ContrattoFoglio = {
     },
     computed: {
         totale() { return (Number(this.b.costo) || 0) * (1 + (Number(this.b.iva_percentuale) || 0) / 100); },
-        opzioniSezioni() {
-            return [{ valore: null, nome: 'Nessuno' }, ...db.sezioni.slice().sort((a, b) => a.ordine - b.ordine).map(s => ({ valore: s.id, nome: s.nome }))];
+        impiantiTutti() { return db.sezioni.slice().sort((a, b) => a.ordine - b.ordine); },
+        notaCosti() {
+            return this.b.perAnno
+                ? "Scrivi l'importo di ogni anno (IVA esclusa). Per gli anni senza importo vale l'ultimo scritto, aumentato dell'adeguamento annuo (es. ISTAT)."
+                : 'Costo per tutta la durata del contratto, IVA esclusa. Nei costi annuali i contratti pluriennali vengono divisi per anno.';
         }
     },
     methods: {
@@ -408,11 +471,21 @@ export const ContrattoFoglio = {
             const d = f.aggiungiMesi(this.b.inizio, mesi);
             this.b.scadenza = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         },
+        aggiungiAnno() {
+            const ultimo = this.b.costi_anni.at(-1);
+            const anno = ultimo?.anno ? Number(ultimo.anno) + 1 : (this.b.inizio ? Number(this.b.inizio.slice(0, 4)) : new Date().getFullYear());
+            this.b.costi_anni.push({ anno, importo: ultimo?.importo ?? (Number(this.b.costo) || null), nota: '' });
+        },
         scegliFile(e) { this.file = e.target.files[0]; if (this.file) { this.b.nome_allegato = this.file.name; this.b.allegato = 'nuovo'; } },
         async salvaContratto() {
-            const { avviso, ...campi } = this.b;
+            const { avviso, perAnno, ...campi } = this.b;
+            const costiAnni = perAnno ? campi.costi_anni.filter(r => r.anno && r.importo != null)
+                .map(r => ({ anno: Math.round(Number(r.anno)), importo: Number(r.importo), nota: (r.nota ?? '').trim() })).sort((a, b) => a.anno - b.anno) : [];
             const record = {
                 ...(this.contratto ?? {}), ...campi, id: this.contratto?.id, titolo: campi.titolo.trim(), fornitore: campi.fornitore.trim(),
+                sezione_id: campi.sezioni[0] ?? null, costi_anni: costiAnni,
+                interventi_anno: Number(campi.interventi_anno) > 0 ? Math.round(Number(campi.interventi_anno)) : 0,
+                adeguamento_percentuale: perAnno ? Number(campi.adeguamento_percentuale) || 0 : 0,
                 preavviso_giorni: avviso ? Math.max(0, Math.round(Number(campi.preavviso_giorni) || 0)) : -1, costo_annuo: 0
             };
             if (this.file) record.allegato = await caricaFile(this.file, 'contratti');

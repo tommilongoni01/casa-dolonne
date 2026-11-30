@@ -282,23 +282,75 @@ export function mesiContratto(c) {
     return 12;
 }
 
+/// Impianti di un contratto (un contratto può riguardare più impianti; i vecchi ne avevano uno solo).
+export const impiantiContratto = c => (c.sezioni?.length ? c.sezioni : (c.sezione_id ? [c.sezione_id] : []));
+export const contrattoDiImpianto = (c, sezioneId) => impiantiContratto(c).includes(sezioneId);
+
+/// Costi anno per anno (IVA esclusa): [{ anno, importo }], dal più vecchio. Vuoto = costo unico per tutta la durata.
+export const costiAnniContratto = c => (c.costi_anni ?? []).filter(r => r.anno && r.importo != null && r.importo !== '')
+    .map(r => ({ anno: Number(r.anno), importo: Number(r.importo), nota: r.nota ?? '' })).sort((a, b) => a.anno - b.anno);
+const conIva = (c, importo) => importo * (1 + (Number(c.iva_percentuale) || 0) / 100);
+
+/// Anni in cui il contratto è attivo: dall'inizio alla fine; con il tacito rinnovo continua fino all'anno in corso.
+export function anniContratto(c) {
+    if (!c.inizio) return [];
+    const primo = giorno(c.inizio).getFullYear();
+    const fine = fineContratto(c);
+    let ultimo = fine ? new Date(fine.getTime() - 86_400_000).getFullYear() : primo;
+    if (c.rinnovo_automatico) ultimo = Math.max(ultimo, new Date().getFullYear());
+    return Array.from({ length: Math.max(1, ultimo - primo + 1) }, (_, i) => primo + i);
+}
+
+/// Costo (IVA inclusa) di un anno per i contratti con costi anno per anno: quello scritto per l'anno,
+/// altrimenti l'ultimo anno precedente aggiornato con l'adeguamento annuo (es. ISTAT).
+function costoAnnoDaElenco(c, anno) {
+    const righe = costiAnniContratto(c);
+    const esatta = righe.find(r => r.anno === anno);
+    if (esatta) return conIva(c, esatta.importo);
+    const prima = righe.filter(r => r.anno < anno).at(-1) ?? righe[0];
+    const aumento = Number(c.adeguamento_percentuale) || 0;
+    const anni = Math.max(0, anno - prima.anno);
+    return conIva(c, prima.importo * (1 + aumento / 100) ** anni);
+}
+
 /// Costo complessivo del contratto con IVA (i vecchi contratti avevano solo il costo annuo).
 export function costoContratto(c) {
+    if (costiAnniContratto(c).length) return anniContratto(c).reduce((t, a) => t + costoAnnoDaElenco(c, a), 0);
     if (c.costo != null) return Number(c.costo) * (1 + (Number(c.iva_percentuale) || 0) / 100);
     return (Number(c.costo_annuo) || 0) * mesiContratto(c) / 12;
 }
 
-export const costoAnnuoContratto = c => costoContratto(c) / mesiContratto(c) * 12;
+/// Costo per anno: con i costi anno per anno è quello dell'anno in corso (o dell'ultimo anno del contratto).
+export function costoAnnuoContratto(c) {
+    if (costiAnniContratto(c).length) {
+        const anni = anniContratto(c), oggi = new Date().getFullYear();
+        return costoAnnoDaElenco(c, anni.includes(oggi) ? oggi : (anni.at(-1) ?? oggi));
+    }
+    return costoContratto(c) / mesiContratto(c) * 12;
+}
 
-/// Fine del contratto: quella indicata, altrimenti inizio + durata.
+/// Interventi registrati con questo contratto in un anno (per confrontarli con quelli previsti).
+export const interventiContrattoNellAnno = (c, anno) => db.interventi.filter(i => i.contratto_id === c.id && i.data && Number(i.data.slice(0, 4)) === anno);
+
+/// Fine del primo periodo del contratto: quella indicata, altrimenti inizio + durata.
 export function fineContratto(c) {
     if (c.scadenza) return giorno(c.scadenza);
     return c.inizio ? aggiungiMesi(c.inizio, mesiContratto(c)) : null;
 }
 
+/// Prossima scadenza: con il tacito rinnovo il contratto si rinnova di periodo in periodo, quindi conta la prossima data futura.
+export function scadenzaContratto(c) {
+    let fine = fineContratto(c);
+    if (!fine || !c.rinnovo_automatico) return fine;
+    const mesi = mesiContratto(c), oggi = giorno(new Date());
+    for (let n = 0; fine < oggi && n < 500; n++) fine = aggiungiMesi(fine, mesi);
+    return fine;
+}
+
 /// Quota del costo del contratto che cade in un anno (i contratti pluriennali si spalmano mese per mese).
 export function costoContrattoNellAnno(c, anno) {
     if (!c.inizio) return 0;
+    if (costiAnniContratto(c).length) return anniContratto(c).includes(anno) ? costoAnnoDaElenco(c, anno) : 0;
     const inizio = giorno(c.inizio), mesi = mesiContratto(c), mensile = costoContratto(c) / mesi;
     let quota = 0;
     for (let i = 0; i < mesi; i++) {
@@ -316,9 +368,13 @@ export function vociCosto(anno) {
     const voci = [];
     for (const c of db.contratti) {
         const importo = costoContrattoNellAnno(c, anno);
-        if (importo > 0) voci.push({ id: 'c' + c.id, tipo: 'contratti', sezione_id: c.sezione_id ?? null, titolo: c.titolo,
-            dettaglio: [fornitoreContratto(c), mesiContratto(c) > 12 ? 'quota annuale' : ''].filter(Boolean).join(' · '),
-            data: c.inizio, importo, pagina: { nome: 'contratto', id: c.id } });
+        if (!(importo > 0)) continue;
+        // Contratto di più impianti: il costo si divide in parti uguali tra gli impianti.
+        const impianti = impiantiContratto(c).length ? impiantiContratto(c) : [null];
+        for (const sid of impianti) voci.push({ id: 'c' + c.id + (sid ?? ''), tipo: 'contratti', sezione_id: sid, titolo: c.titolo,
+            dettaglio: [fornitoreContratto(c), mesiContratto(c) > 12 && !costiAnniContratto(c).length ? 'quota annuale' : '',
+                        impianti.length > 1 ? `diviso tra ${impianti.length} impianti` : ''].filter(Boolean).join(' · '),
+            data: c.inizio, importo: importo / impianti.length, pagina: { nome: 'contratto', id: c.id } });
     }
     for (const i of db.interventi) {
         if (!i.data || Number(i.data.slice(0, 4)) !== anno || !(Number(i.costo) > 0)) continue;
@@ -357,6 +413,7 @@ export function anniCosti() {
     for (const b of db.bollette) if (Number(b.importo) > 0) anni.add(Number(dataBolletta(b).slice(0, 4)));
     for (const c of db.contratti) {
         if (!c.inizio) continue;
+        if (costiAnniContratto(c).length) { for (const a of anniContratto(c)) anni.add(a); continue; }
         const inizio = giorno(c.inizio), mesi = mesiContratto(c);
         for (let k = 0; k < mesi; k += 12) anni.add(new Date(inizio.getFullYear(), inizio.getMonth() + k, 1).getFullYear());
         anni.add(new Date(inizio.getFullYear(), inizio.getMonth() + mesi - 1, 1).getFullYear());
@@ -413,7 +470,7 @@ export function statoOperazione(operazione) {
 export function avvisi({ sezione = null } = {}) {
     const elenco = [];
     const operazioni = sezione ? operazioniDi(sezione) : db.operazioni;
-    const contratti = db.contratti.filter(c => !sezione || c.sezione_id === sezione.id);
+    const contratti = db.contratti.filter(c => !sezione || contrattoDiImpianto(c, sezione.id));
 
     const conCambioAcqua = !sezione || operazioni.some(o => o.tipo === 'cambioAcqua');
     if (conCambioAcqua) {
@@ -437,12 +494,13 @@ export function avvisi({ sezione = null } = {}) {
         }
     }
     for (const c of contratti) {
-        if (!c.scadenza || !conAvviso(c)) continue;
-        const s = statoScadenza(c.scadenza, c.preavviso_giorni);
+        const scad = scadenzaContratto(c);
+        if (!scad || !conAvviso(c)) continue;
+        const s = statoScadenza(scad, c.preavviso_giorni);
         if (s === 'ok') continue;
         elenco.push({
             id: `contratto-${c.id}`, gravita: s === 'scaduta' ? 'scaduto' : 'inScadenza', icona: 'documento',
-            titolo: c.titolo, dettaglio: 'Scadenza contratto', data: giorno(c.scadenza), sezione_id: c.sezione_id,
+            titolo: c.titolo, dettaglio: c.rinnovo_automatico ? 'Rinnovo del contratto' : 'Scadenza contratto', data: scad, sezione_id: impiantiContratto(c)[0] ?? null,
             pagina: { nome: 'contratto', id: c.id }
         });
     }
@@ -475,8 +533,8 @@ export function prossime(giorniAvanti = 30) {
         }
     }
     for (const c of db.contratti) {
-        if (!c.scadenza || !conAvviso(c)) continue;
-        const d = giorno(c.scadenza);
+        const d = scadenzaContratto(c);
+        if (!d || !conAvviso(c)) continue;
         if (statoScadenza(d, c.preavviso_giorni) !== 'ok' || d > limite) continue;
         elenco.push({ id: `contratto-${c.id}`, gravita: 'info', icona: 'documento', titolo: c.titolo,
                       dettaglio: 'Scadenza contratto', data: d, pagina: { nome: 'contratto', id: c.id } });
@@ -579,10 +637,10 @@ export function calendarioScadenze() {
         }
     }
     for (const c of db.contratti) {
-        if (!c.scadenza || !conAvviso(c)) continue;
-        const d = giorno(c.scadenza);
+        const d = scadenzaContratto(c);
+        if (!d || !conAvviso(c)) continue;
         elenco.push({ id: `contratto-${c.id}`, gravita: gravita(statoScadenza(d, c.preavviso_giorni)), icona: 'documento',
-                      titolo: c.titolo, dettaglio: 'Scadenza contratto', data: d, sezione_id: c.sezione_id,
+                      titolo: c.titolo, dettaglio: 'Scadenza contratto', data: d, sezione_id: impiantiContratto(c)[0] ?? null,
                       pagina: { nome: 'contratto', id: c.id } });
     }
     return elenco.sort((a, b) => a.data - b.data);

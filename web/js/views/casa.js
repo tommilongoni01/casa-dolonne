@@ -7,7 +7,7 @@ import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, calendarioScadenze,
-    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati
+    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ContattoFoglio } from './contatti.js';
@@ -778,7 +778,7 @@ export const ImpiantoPagina = {
         categorieGuide() { return guidePerCategoria(this.id); },
         numeroGuide() { return this.categorieGuide.reduce((n, c) => n + c.guide.length, 0); },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
-        contratti() { return db.contratti.filter(c => c.sezione_id === this.id); },
+        contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); },
         daCollegare() {
             return db.contatti.filter(c => !(c.sezioni ?? []).includes(this.id))
                 .sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b)))

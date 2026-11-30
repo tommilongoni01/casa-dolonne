@@ -9,7 +9,7 @@ import {
     prodottoDi, prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, sezioneDi, nomeMovimento, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, PIANI, STATI_PIANO, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
-    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento
+    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto
 } from '../logic.js';
 
 // ---------------------------------------------------------------------
@@ -1072,7 +1072,7 @@ const Storico = {
         },
         spesa() { return this.interventi.reduce((t, i) => t + (Number(i.costo) || 0), 0); },
         sezione() { return sezioneDi(this.operazione.sezione_id); },
-        contratti() { return db.contratti.filter(c => c.sezione_id === this.operazione.sezione_id); }
+        contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.operazione.sezione_id)); }
     },
     methods: {
         apri, puoModificare, coloreImpianto,
@@ -1128,7 +1128,7 @@ const InterventoFoglio = {
       </Foglio>`,
     data() {
         const i = this.intervento ?? {};
-        const contratti = db.contratti.filter(c => c.sezione_id === this.operazione.sezione_id);
+        const contratti = db.contratti.filter(c => contrattoDiImpianto(c, this.operazione.sezione_id));
         return { b: {
             data: i.data ?? f.oggiISO(), tipologia_id: i.tipologia_id ?? tipologieDi(this.operazione)[0]?.id ?? null, note: i.note ?? '',
             contratto_id: i.id ? (i.contratto_id ?? null) : (contratti.length === 1 ? contratti[0].id : null),
@@ -1148,7 +1148,7 @@ const InterventoFoglio = {
         lavori() { return this.operazione.tipo === 'lavori'; },
         tipologie() { return tipologieDi(this.operazione); },
         opzioniContratti() {
-            return [{ valore: null, nome: 'No' }, ...db.contratti.filter(c => c.sezione_id === this.operazione.sezione_id)
+            return [{ valore: null, nome: 'No' }, ...db.contratti.filter(c => contrattoDiImpianto(c, this.operazione.sezione_id))
                 .map(c => ({ valore: c.id, nome: c.titolo }))];
         },
         familiari() {

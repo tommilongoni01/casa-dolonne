@@ -249,6 +249,11 @@ create table if not exists bollette (
 -- Campi aggiunti nel 2026 (vedi aggiornamento-10).
 alter table prodotti add column if not exists fornitori jsonb not null default '[]';
 alter table contratti add column if not exists fornitore text not null default '';
+-- Più impianti, interventi all'anno, costi anno per anno (vedi aggiornamento-20).
+alter table contratti add column if not exists sezioni uuid[] not null default '{}';
+alter table contratti add column if not exists interventi_anno int not null default 0;
+alter table contratti add column if not exists costi_anni jsonb not null default '[]';
+alter table contratti add column if not exists adeguamento_percentuale numeric not null default 0;
 alter table contratti add column if not exists durata_valore int;
 alter table contratti add column if not exists durata_unita text not null default 'anni';
 alter table contratti add column if not exists costo numeric;

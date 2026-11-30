@@ -759,3 +759,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .costi-confronto.peggio { color: var(--rosso); }
 
 .calendario-corpo + .programma-elenco { margin-top: 12px; }
+
+/* Costi anno per anno nel foglio del contratto */
+.costo-anno + .costo-anno, .costo-anno + .riga { border-top: 6px solid var(--sfondo); }
