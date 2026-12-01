@@ -7,7 +7,8 @@ import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, calendarioScadenze,
-    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto
+    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto,
+    TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ContattoFoglio } from './contatti.js';
@@ -285,7 +286,9 @@ function lunedi(d) { const g = new Date(d.getFullYear(), d.getMonth(), d.getDate
 // ---------------------------------------------------------------------
 // Costi della casa e degli impianti
 // ---------------------------------------------------------------------
-const NOMI_VOCE = { contratti: 'Contratti', interventi: 'Interventi', prodotti: 'Prodotti acquistati', bollette: 'Bollette luce' };
+const NOMI_VOCE = Object.fromEntries(TIPI_COSTO.map(t => [t.id, t.nome]));
+const SOGLIA_AUMENTO = 5; // % l'anno oltre la quale un contratto viene segnalato
+const NOMI_MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
 export const CostiPagina = {
     components: { RigaAvviso },
@@ -293,58 +296,148 @@ export const CostiPagina = {
     template: `
       <Pagina :titolo="sezione ? 'Costi · ' + sezione.nome : 'Costi della casa'">
         <div class="segmenti segmenti-anni">
-          <button v-for="a in anni" :key="a" :class="{ attivo: a === anno }" @click="anno = a">{{ a }}</button>
-        </div>
-        <div class="valore-grande totale-costi">
-          <div class="etichetta">{{ sezione ? 'Spesa per ' + sezione.nome : 'Spesa totale della casa' }} nel {{ anno }}</div>
-          <div class="numero" v-conta="f.euro(totale(voci))">{{ f.euro(totale(voci)) }}</div>
+          <button v-for="a in anni" :key="a" :class="{ attivo: a === anno }" @click="anno = a; scelto = null">{{ a }}</button>
         </div>
 
-        <Gruppo titolo="Per voce" nota="I contratti pluriennali sono divisi per anno; i prodotti contano nell'anno in cui li compri." nota-sempre>
-          <Riga v-for="t in tipi" :key="t" :titolo="NOMI_VOCE[t]" :valore="f.euro(totale(voci.filter(v => v.tipo === t)))"/>
+        <!-- Riepilogo: totale, confronto con l'anno prima, fissi / variabili / energia, previsione -->
+        <div class="riepilogo-costi">
+          <small>{{ sezione ? sezione.nome : 'Tutta la casa' }} · {{ anno }}</small>
+          <b v-conta="f.euro(totale(voci))">{{ f.euro(totale(voci)) }}</b>
+          <span v-if="confronto" class="riepilogo-confronto" :class="confronto.percento < -0.5 ? 'meglio' : confronto.percento > 0.5 ? 'peggio' : ''">{{ testoConfronto }}</span>
+          <div class="riepilogo-gruppi">
+            <div v-for="g in gruppi" :key="g.id" :style="{ '--c': g.colore }">
+              <small><i></i>{{ g.nome }}</small>
+              <strong>{{ f.euro(g.importo) }}</strong>
+              <span>{{ g.percento }}% · {{ g.nota }}</span>
+            </div>
+          </div>
+          <div v-if="previsione" class="riepilogo-previsione">Previsione a fine {{ anno }}: <strong>{{ f.euro(previsione.totale) }}</strong>
+            ({{ f.euro(previsione.resto) }} ancora da spendere, in base agli anni scorsi)</div>
+        </div>
+
+        <!-- Negli anni: barre impilate per tipo di spesa -->
+        <Gruppo v-if="colonne.length > 1" titolo="Negli anni" nota="Tocca un anno per vederne il dettaglio." nota-sempre>
+          <BarreImpilate :colonne="colonne" :formato="v => f.numero(Math.round(v / 100) / 10) + 'k'" :scelta="anno" @scegli="a => { anno = a; scelto = null; }"/>
         </Gruppo>
 
-        <Gruppo v-if="!sezione" titolo="Per impianto">
-          <Riga v-if="!perImpianto.length" titolo="Nessun costo in questo anno" class="secondario"/>
-          <Riga v-for="g in perImpianto" :key="g.id" :icona="g.icona" quadrata :titolo="g.nome" :sottotitolo="g.dettaglio"
-                :valore="f.euro(g.totale)" :freccia="g.id !== 'nessuno'" @click="g.id !== 'nessuno' && apri({ nome: 'costi', id: g.id })"/>
+        <!-- Dove vanno i soldi: impianti dal più costoso -->
+        <Gruppo v-if="!sezione && perImpianto.length" titolo="Per impianto">
+          <button v-for="g in perImpianto" :key="g.id" type="button" class="barra-impianto toccabile" @click="g.id !== 'nessuno' && apri({ nome: 'costi', id: g.id })">
+            <IconaQuadrata :nome="g.icona" :colore="g.colore" :dimensione="28"/>
+            <span class="riga-titolo">{{ g.nome }}</span>
+            <span class="costi-impianto-barra"><i :style="{ width: g.percentoMax + '%', background: g.colore }"></i></span>
+            <b>{{ f.euro(g.totale) }}<small>{{ g.percento }}%</small></b>
+          </button>
         </Gruppo>
 
-        <Gruppo v-if="andamento.length > 1" titolo="Negli anni">
-          <Grafico :serie="[{ nome: 'Spesa', colore: 'var(--accento)', punti: andamento }]" :formato-y="v => f.euro(v).replace(',00', '')" valori per-anno/>
+        <!-- Per ridurre i costi -->
+        <h2 v-if="analisi" class="sezione-operazione">Per risparmiare</h2>
+        <Gruppo v-if="rinnovi.length" titolo="Rinnovi nei prossimi 90 giorni" nota="Prima del rinnovo è il momento di chiedere altri preventivi o disdire." nota-sempre>
+          <Riga v-for="r in rinnovi" :key="r.contratto.id" icona="calendario" colore="var(--arancione)" :titolo="r.contratto.titolo"
+                :sottotitolo="f.data(r.data) + ' · ' + (r.contratto.rinnovo_automatico ? 'tacito rinnovo' : 'scadenza')" :valore="r.costo > 0 ? f.euro(r.costo) + '/anno' : ''" freccia
+                @click="apri({ nome: 'contratto', id: r.contratto.id })"/>
         </Gruppo>
-
-        <Gruppo :titolo="'Spese del ' + anno">
-          <Riga v-if="!voci.length" titolo="Nessuna spesa registrata" class="secondario"/>
-          <Riga v-for="v in (tutte ? voci : voci.slice(0, 5))" :key="v.id" :icona="ICONE_VOCE[v.tipo]" :titolo="v.titolo"
-                :sottotitolo="[v.data ? f.dataBreve(v.data) : '', sezione ? '' : nomeImpianto(v.sezione_id), v.dettaglio].filter(Boolean).join(' · ')"
+        <Gruppo v-if="contratti.length" titolo="Andamento dei contratti" :nota="'In arancione i contratti cresciuti più del ' + SOGLIA_AUMENTO + '% l’anno.'" nota-sempre>
+          <Riga v-for="r in contratti" :key="r.contratto.id" icona="andamento" :colore="r.oltre ? 'var(--arancione)' : 'var(--secondario)'" :titolo="r.contratto.titolo"
+                :sottotitolo="r.daAnno + ': ' + f.euro(r.primo) + ' → ' + r.aAnno + ': ' + f.euro(r.ultimo)" freccia @click="apri({ nome: 'contratto', id: r.contratto.id })">
+            <template #fine><span class="riga-valore" :class="{ consiglio: r.oltre }">{{ segno(r.totale) }}<br><small class="secondario">{{ segno(r.annuo) }} l'anno</small></span></template>
+          </Riga>
+        </Gruppo>
+        <Gruppo v-if="extra.length" :titolo="'Interventi extra oltre al contratto · ' + anno"
+                nota="Interventi pagati a parte negli impianti che hanno già un contratto: se sono alti, conviene un contratto più completo." nota-sempre>
+          <Riga v-for="r in extra" :key="r.sezione.id" :icona="r.sezione.icona" quadrata :colore="coloreImpianto(r.sezione.id)" :titolo="r.sezione.nome"
+                :sottotitolo="'Contratto ' + f.euro(r.contratti) + ' + extra ' + f.euro(r.extra) + ' (' + r.numero + (r.numero === 1 ? ' intervento)' : ' interventi)')"
+                :freccia="true" @click="apri({ nome: 'costi', id: r.sezione.id })">
+            <template #fine><span class="riga-valore" :class="{ consiglio: r.percento >= 50 }">+{{ Math.round(r.percento) }}%</span></template>
+          </Riga>
+        </Gruppo>
+        <Gruppo v-if="piuAlte.length > 1" :titolo="'Le spese più alte del ' + anno">
+          <Riga v-for="v in piuAlte" :key="v.id" :icona="iconaTipo(v.tipo)" :colore="coloreTipo(v.tipo)" :titolo="v.titolo"
+                :sottotitolo="[v.data ? f.dataBreve(v.data) : '', sezione ? '' : nomeImpianto(v.sezione_id)].filter(Boolean).join(' · ')"
                 :valore="f.euro(v.importo)" :freccia="!!v.pagina" @click="v.pagina && apri(v.pagina)"/>
-          <Riga v-if="voci.length > 5" azione :icona="tutte ? 'frecciaSu' : 'frecciaGiu'" :titolo="tutte ? 'Mostra meno' : 'Mostra tutte (' + voci.length + ')'" @click="tutte = !tutte"/>
+        </Gruppo>
+
+        <!-- Tutte le spese, filtrabili per tipo e divise per mese -->
+        <h2 class="sezione-operazione">Spese del {{ anno }}</h2>
+        <div class="filtri-costi">
+          <button :class="{ attivo: !filtro }" @click="filtro = null">Tutte</button>
+          <button v-for="t in tipiPresenti" :key="t.id" :class="{ attivo: filtro === t.id }" @click="filtro = t.id">{{ t.nome }}</button>
+        </div>
+        <Gruppo>
+          <Riga v-if="!vociFiltrate.length" titolo="Nessuna spesa registrata" class="secondario"/>
+          <template v-for="m in perMese" :key="m.chiave">
+            <div class="mese-costi"><span>{{ m.nome }}</span><span>{{ f.euro(m.totale) }}</span></div>
+            <Riga v-for="v in m.voci" :key="v.id" :icona="iconaTipo(v.tipo)" :colore="coloreTipo(v.tipo)" :titolo="v.titolo"
+                  :sottotitolo="[sezione ? '' : nomeImpianto(v.sezione_id), v.dettaglio].filter(Boolean).join(' · ')"
+                  :valore="f.euro(v.importo)" :freccia="!!v.pagina" @click="v.pagina && apri(v.pagina)"/>
+          </template>
         </Gruppo>
       </Pagina>`,
-    data() { return { anno: new Date().getFullYear(), tutte: false, NOMI_VOCE, tipi: ['contratti', 'interventi', 'prodotti', 'bollette'],
-                      ICONE_VOCE: { contratti: 'documento', interventi: 'chiave', prodotti: 'carrello', bollette: 'lampadina' } }; },
+    data() { return { anno: new Date().getFullYear(), filtro: null, scelto: null, SOGLIA_AUMENTO }; },
     computed: {
         sezione() { return this.id ? sezioneDi(this.id) : null; },
+        filtroImpianto() { const id = this.sezione?.id; return id ? v => v.sezione_id === id : () => true; },
         anni() { return anniCosti(); },
-        voci() { const v = vociCosto(this.anno); return this.sezione ? v.filter(x => x.sezione_id === this.sezione.id) : v; },
-        perImpianto() {
-            const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine).map(s => ({ id: s.id, nome: s.nome, icona: s.icona, voci: this.voci.filter(v => v.sezione_id === s.id) }));
-            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', icona: 'lista', voci: this.voci.filter(v => !sezioneDi(v.sezione_id)) });
-            return gruppi.filter(g => g.voci.length).map(g => ({
-                ...g, totale: totale(g.voci),
-                dettaglio: this.tipi.map(t => [t, totale(g.voci.filter(v => v.tipo === t))]).filter(([, x]) => x > 0)
-                    .map(([t, x]) => `${NOMI_VOCE[t].split(' ')[0]} ${f.euro(x)}`).join(' · ')
-            })).sort((a, b) => b.totale - a.totale);
+        voci() { return vociCosto(this.anno).filter(this.filtroImpianto); },
+        confronto() { return confrontoCosti(this.anno, this.filtroImpianto); },
+        testoConfronto() {
+            const c = this.confronto, p = Math.round(c.percento);
+            const verso = p === 0 ? 'Come' : `${p > 0 ? '▲ +' : '▼ −'}${Math.abs(p)}%`;
+            return `${verso} rispetto ${c.inCorso ? 'allo stesso periodo del' : 'al'} ${this.anno - 1} (${f.euro(c.prima)})`;
         },
-        andamento() {
-            return [...this.anni].reverse().map(a => {
-                const v = vociCosto(a);
-                return { x: new Date(a, 6, 1), y: totale(this.sezione ? v.filter(x => x.sezione_id === this.sezione.id) : v) };
+        gruppi() {
+            const tot = totale(this.voci) || 1;
+            return GRUPPI_COSTO.map(g => {
+                const importo = totale(this.voci.filter(v => gruppoCosto(v) === g.id));
+                return { ...g, importo, percento: Math.round(importo / tot * 100) };
             });
+        },
+        previsione() { return this.anno === new Date().getFullYear() ? previsioneAnno(this.filtroImpianto) : null; },
+        colonne() {
+            return [...this.anni].reverse().map(a => {
+                const v = vociCosto(a).filter(this.filtroImpianto);
+                return { chiave: a, etichetta: String(a), parti: TIPI_COSTO.map(t => ({ id: t.id, nome: t.nome, colore: t.colore, valore: totale(v.filter(x => x.tipo === t.id)) })) };
+            });
+        },
+        perImpianto() {
+            const gruppi = db.sezioni.slice().map(s => ({ id: s.id, nome: s.nome, icona: s.icona, colore: coloreImpianto(s.id), totale: totale(this.voci.filter(v => v.sezione_id === s.id)) }));
+            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', icona: 'lista', colore: '#8E8E93', totale: totale(this.voci.filter(v => !sezioneDi(v.sezione_id))) });
+            const ordinati = gruppi.filter(g => g.totale > 0).sort((a, b) => b.totale - a.totale);
+            const tot = totale(this.voci) || 1, max = ordinati[0]?.totale || 1;
+            return ordinati.map(g => ({ ...g, percento: Math.round(g.totale / tot * 100), percentoMax: g.totale / max * 100 }));
+        },
+        rinnovi() { return rinnoviInArrivo(90, this.sezione?.id); },
+        contratti() { return andamentoContratti(SOGLIA_AUMENTO, this.sezione?.id); },
+        extra() { return extraOltreContratti(this.anno, this.sezione?.id); },
+        /// Spese per l'elenco: un contratto diviso tra più impianti torna una voce sola (se si guarda tutta la casa).
+        vociElenco() {
+            if (this.sezione) return this.voci;
+            const unite = new Map();
+            for (const v of this.voci) {
+                const k = v.origine ?? v.id, prima = unite.get(k);
+                unite.set(k, prima ? { ...prima, importo: prima.importo + v.importo, sezione_id: null, dettaglio: v.dettaglio } : v);
+            }
+            return [...unite.values()];
+        },
+        piuAlte() { return this.vociElenco.slice().sort((a, b) => b.importo - a.importo).slice(0, 5); },
+        analisi() { return this.rinnovi.length || this.contratti.length || this.extra.length || this.piuAlte.length > 1; },
+        tipiPresenti() { return TIPI_COSTO.filter(t => this.voci.some(v => v.tipo === t.id)); },
+        vociFiltrate() { return this.vociElenco.filter(v => !this.filtro || v.tipo === this.filtro); },
+        perMese() {
+            const mesi = {};
+            for (const v of this.vociFiltrate) { const k = v.data ? v.data.slice(0, 7) : 'senza'; (mesi[k] ??= []).push(v); }
+            return Object.keys(mesi).sort().reverse().map(k => ({
+                chiave: k, nome: k === 'senza' ? 'Senza data' : NOMI_MESI[Number(k.slice(5, 7)) - 1], totale: totale(mesi[k]),
+                voci: mesi[k].sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''))
+            }));
         }
     },
-    methods: { apri, totale, nomeImpianto: id => sezioneDi(id)?.nome ?? '' },
+    methods: {
+        apri, totale, coloreImpianto, nomeImpianto: id => sezioneDi(id)?.nome ?? '',
+        iconaTipo: t => TIPI_COSTO.find(x => x.id === t)?.icona ?? 'lista',
+        coloreTipo: t => TIPI_COSTO.find(x => x.id === t)?.colore,
+        segno: p => `${p >= 0 ? '+' : '−'}${f.numero(Math.abs(Math.round(p)))}%`
+    },
     setup() { return { f }; }
 };
 
@@ -464,7 +557,8 @@ export const CasaHome = {
                     <IconaQuadrata nome="carrello" colore="var(--accento)" :dimensione="34"/>
                     <span class="scheda-costi-testi">
                       <span class="secondario">Costi {{ annoCorrente }}</span><b v-conta="f.euro(costiAnno)">{{ f.euro(costiAnno) }}</b>
-                      <span v-if="costiAnnoPrima" class="secondario costi-confronto" :class="confrontoCosti.verso" :title="f.euro(costiAnnoPrima) + ' nello stesso periodo del ' + (annoCorrente - 1)">{{ confrontoCosti.testo }}</span>
+                      <span v-if="costiAnnoPrima" class="secondario costi-confronto" :class="testoConfrontoCosti.verso" :title="f.euro(costiAnnoPrima) + ' nello stesso periodo del ' + (annoCorrente - 1)">{{ testoConfrontoCosti.testo }}</span>
+                      <span v-if="previsioneCosti" class="secondario">Previsione a fine anno {{ f.euro(previsioneCosti.totale) }}</span>
                     </span>
                     <Icona nome="avanti" :dimensione="16" class="secondario"/>
                   </span>
@@ -524,26 +618,25 @@ export const CasaHome = {
         const annoCorrente = new Date().getFullYear();
         const costiAnno = computed(() => totale(vociCosto(annoCorrente)));
         // Confronto sullo stesso periodo dell'anno prima (dal 1° gennaio allo stesso giorno), non sull'anno intero.
-        const costiAnnoPrima = computed(() => {
-            const d = new Date(), limite = `${annoCorrente - 1}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-            return totale(vociCosto(annoCorrente - 1).filter(v => !v.data || v.data <= limite));
-        });
-        const confrontoCosti = computed(() => {
-            const prima = costiAnnoPrima.value, p = Math.round((costiAnno.value - prima) / prima * 100);
-            const testo = p === 0 ? 'Come' : `${p > 0 ? '▲ +' : '▼ −'}${Math.abs(p)}%`;
-            return { testo: `${testo} rispetto allo stesso periodo del ${annoCorrente - 1}`, verso: p > 0 ? 'peggio' : p < 0 ? 'meglio' : '' };
+        // Confronto con lo stesso periodo dell'anno prima (come nella pagina Costi).
+        const confrontoAnno = computed(() => confrontoCosti(annoCorrente));
+        const costiAnnoPrima = computed(() => confrontoAnno.value?.prima ?? 0);
+        const testoConfrontoCosti = computed(() => {
+            const c = confrontoAnno.value;
+            if (!c) return { testo: '', verso: '' };
+            const p = Math.round(c.percento);
+            return { testo: `${p === 0 ? 'Come' : `${p > 0 ? '▲ +' : '▼ −'}${Math.abs(p)}%`} rispetto allo stesso periodo del ${annoCorrente - 1}`, verso: p > 0 ? 'peggio' : p < 0 ? 'meglio' : '' };
         });
         const vociAnno = computed(() => vociCosto(annoCorrente));
-        /// Spesa dell'anno divisa per tipo (contratti, interventi, prodotti), in percentuale del totale.
+        /// Spesa dell'anno divisa in fissi, variabili ed energia, in percentuale del totale.
         const costiPerTipo = computed(() => {
-            const colori = { contratti: 'var(--blu)', interventi: 'var(--arancione)', prodotti: 'var(--verde)', bollette: '#FFB800' };
-            const nomi = { contratti: 'Contratti', interventi: 'Interventi', prodotti: 'Prodotti', bollette: 'Bollette' };
             const tot = totale(vociAnno.value) || 1;
-            return Object.keys(nomi).map(tipo => {
-                const importo = totale(vociAnno.value.filter(v => v.tipo === tipo));
-                return { tipo, nome: nomi[tipo], colore: colori[tipo], importo, percento: importo / tot * 100 };
+            return GRUPPI_COSTO.map(g => {
+                const importo = totale(vociAnno.value.filter(v => gruppoCosto(v) === g.id));
+                return { tipo: g.id, nome: g.nome, colore: g.colore, importo, percento: importo / tot * 100 };
             }).filter(t => t.importo > 0);
         });
+        const previsioneCosti = computed(() => previsioneAnno());
         /// I quattro impianti che sono costati di più quest'anno.
         const costiImpianti = computed(() => {
             const perImpianto = {};
@@ -569,7 +662,7 @@ export const CasaHome = {
             }
             return [data.charAt(0).toUpperCase() + data.slice(1), ...parti].join(' · ');
         });
-        return { elencoAvvisi, elencoProssime, conteggi, sezioni, scadenze, annoCorrente, costiAnno, costiAnnoPrima, confrontoCosti, costiPerTipo, costiImpianti, sottotitolo, f, oggi, fra30, urgenti };
+        return { elencoAvvisi, elencoProssime, conteggi, sezioni, scadenze, annoCorrente, costiAnno, costiAnnoPrima, testoConfrontoCosti, previsioneCosti, costiPerTipo, costiImpianti, sottotitolo, f, oggi, fra30, urgenti };
     },
     computed: {
         risultati() {

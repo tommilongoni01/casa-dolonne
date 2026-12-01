@@ -615,6 +615,31 @@ export const BarreAnni = {
     }
 };
 
+/// Barre impilate (una per anno, divisa per tipo di spesa). Tocca una colonna per leggerne il dettaglio.
+/// colonne: [{ chiave, etichetta, parti: [{ id, nome, colore, valore }] }]
+export const BarreImpilate = {
+    props: { colonne: Array, formato: { type: Function, default: v => String(Math.round(v)) }, altezza: { type: Number, default: 180 }, scelta: [String, Number] },
+    emits: ['scegli'],
+    template: `
+      <div class="barre">
+        <div class="barre-area" :style="{ height: altezza + 'px' }">
+          <button v-for="c in colonne" :key="c.chiave" type="button" class="barre-colonna" :class="{ scelta: c.chiave === scelta }" @click="$emit('scegli', c.chiave)">
+            <span class="barre-valore">{{ totaleDi(c) ? formato(totaleDi(c)) : '' }}</span>
+            <span class="barre-coppia"><span class="barre-pila" :style="{ height: totaleDi(c) / massimo * 100 + '%' }">
+              <i v-for="p in c.parti.filter(p => p.valore > 0)" :key="p.id" :style="{ flex: p.valore, background: p.colore }"></i>
+            </span></span>
+            <small class="barre-etichetta">{{ c.etichetta }}</small>
+          </button>
+        </div>
+        <div class="grafico-legenda"><span v-for="p in legenda" :key="p.id"><i :style="{ background: p.colore }"></i>{{ p.nome }}</span></div>
+      </div>`,
+    computed: {
+        massimo() { return Math.max(1, ...this.colonne.map(this.totaleDi)); },
+        legenda() { return this.colonne[0]?.parti ?? []; }
+    },
+    methods: { totaleDi: c => c.parti.reduce((t, p) => t + (p.valore || 0), 0) }
+};
+
 /// Grafico a barre: una barra per voce, con accanto (più chiara) quella dello stesso periodo dell'anno prima.
 /// voci: [{ chiave, etichetta, valore, confronto }] (null = dato mancante)
 export const Barre = {
@@ -792,5 +817,5 @@ export const ImmagineFile = {
 
 export const componenti = {
     Icona, IconaQuadrata, Pagina, Gruppo, Riga, BadgeScadenza, Vuoto, Foglio, CampoTesto, CampoNumero,
-    CampoData, CampoScelta, Interruttore, Passo, Azioni, Cronometro, RigaScorrevole, Grafico, GraficoBorsa, Barre, BarreAnni, ImmagineFile, RigaEspandi, SceltaIcona
+    CampoData, CampoScelta, Interruttore, Passo, Azioni, Cronometro, RigaScorrevole, Grafico, GraficoBorsa, Barre, BarreAnni, BarreImpilate, ImmagineFile, RigaEspandi, SceltaIcona
 };

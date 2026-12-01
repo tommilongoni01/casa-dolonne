@@ -381,7 +381,7 @@ export function vociCosto(anno) {
         if (!(importo > 0)) continue;
         // Contratto di più impianti: il costo si divide in parti uguali tra gli impianti.
         const impianti = impiantiContratto(c).length ? impiantiContratto(c) : [null];
-        for (const sid of impianti) voci.push({ id: 'c' + c.id + (sid ?? ''), tipo: 'contratti', sezione_id: sid, titolo: c.titolo,
+        for (const sid of impianti) voci.push({ id: 'c' + c.id + (sid ?? ''), origine: 'c' + c.id, tipo: 'contratti', sezione_id: sid, titolo: c.titolo,
             dettaglio: [fornitoreContratto(c), impianti.length > 1 ? `diviso tra ${impianti.length} impianti` : ''].filter(Boolean).join(' · '),
             data: c.inizio ? `${anno}${c.inizio.slice(4, 10)}` : null, importo: importo / impianti.length, pagina: { nome: 'contratto', id: c.id } });
     }
@@ -398,7 +398,8 @@ export function vociCosto(anno) {
         if (m.tipo !== 'acquisto' || !m.data || Number(m.data.slice(0, 4)) !== anno || !(Number(m.costo) > 0)) continue;
         const p = db.prodotti.find(p => p.id === m.prodotto_id);
         const o = p ? operazioneDiProdotto(p) : null;
-        voci.push({ id: 'm' + m.id, tipo: 'prodotti', sezione_id: o?.sezione_id ?? null, titolo: p?.nome ?? 'Prodotto',
+        // Il pellet è energia (riscaldamento), non un prodotto di manutenzione.
+        voci.push({ id: 'm' + m.id, tipo: p?.categoria === 'pellet' ? 'energia' : 'prodotti', sezione_id: o?.sezione_id ?? null, titolo: p?.nome ?? 'Prodotto',
             dettaglio: [quantita(m.quantita, p?.unita ?? ''), m.fornitore].filter(Boolean).join(' · '), data: m.data,
             importo: Number(m.costo), pagina: o ? { nome: 'operazione', id: o.id } : null });
     }
@@ -406,7 +407,7 @@ export function vociCosto(anno) {
         const data = dataBolletta(b);
         if (Number(data.slice(0, 4)) !== anno || !(Number(b.importo) > 0)) continue;
         const o = db.operazioni.find(o => o.id === b.operazione_id);
-        voci.push({ id: 'b' + b.id, tipo: 'bollette', sezione_id: o?.sezione_id ?? null,
+        voci.push({ id: 'b' + b.id, tipo: 'energia', sezione_id: o?.sezione_id ?? null,
             titolo: eAltroCosto(b) ? (b.note?.trim() || 'Altro costo energia') : `Bolletta luce ${nomeBimestre(b.anno, b.bimestre)}`,
             dettaglio: [b.fornitore, !eAltroCosto(b) && b.kwh ? quantita(b.kwh, 'kWh') : ''].filter(Boolean).join(' · '),
             data, importo: Number(b.importo), pagina: o ? { nome: 'operazione', id: o.id } : null });
@@ -546,6 +547,86 @@ export function prossime(giorniAvanti = 30) {
                       dettaglio: 'Scadenza contratto', data: d, pagina: { nome: 'contratto', id: c.id } });
     }
     return elenco.sort((a, b) => a.data - b.data);
+}
+
+// ---------------------------------------------------------------------
+// Analisi dei costi: fissi, variabili ed energia, previsione, contratti
+// ---------------------------------------------------------------------
+/// Tipi di spesa, nell'ordine dei grafici, con il gruppo a cui appartengono.
+export const TIPI_COSTO = [
+    { id: 'contratti', nome: 'Contratti', gruppo: 'fissi', colore: '#0A84FF', icona: 'documento' },
+    { id: 'interventi', nome: 'Interventi', gruppo: 'variabili', colore: '#FF9F0A', icona: 'chiave' },
+    { id: 'prodotti', nome: 'Prodotti', gruppo: 'variabili', colore: '#30D158', icona: 'carrello' },
+    { id: 'energia', nome: 'Energia', gruppo: 'energia', colore: '#FFCC00', icona: 'fulmine' }
+];
+/// Fissi: contratti. Variabili: interventi e prodotti. Energia: pellet e bollette della luce.
+export const GRUPPI_COSTO = [
+    { id: 'fissi', nome: 'Fissi', colore: '#0A84FF', nota: 'contratti' },
+    { id: 'variabili', nome: 'Variabili', colore: '#FF9F0A', nota: 'interventi e prodotti' },
+    { id: 'energia', nome: 'Energia', colore: '#FFCC00', nota: 'pellet e luce' }
+];
+export const gruppoCosto = v => TIPI_COSTO.find(t => t.id === v.tipo)?.gruppo ?? 'variabili';
+
+/// Data limite "stesso periodo" dell'anno: per l'anno in corso è oggi, per gli anni passati il 31 dicembre.
+const isoOggi = () => isoLocale(new Date());
+const stessoGiornoNellAnno = anno => `${anno}${isoOggi().slice(4)}`;
+
+/// Confronto con lo stesso periodo dell'anno prima (per l'anno in corso fino a oggi, per gli altri l'anno intero).
+export function confrontoCosti(anno, filtro = () => true) {
+    const inCorso = anno === new Date().getFullYear();
+    const limite = inCorso ? stessoGiornoNellAnno(anno - 1) : `${anno - 1}-12-31`;
+    const ora = totale(vociCosto(anno).filter(filtro).filter(v => !inCorso || !v.data || v.data <= isoOggi() || v.tipo === 'contratti'));
+    const prima = totale(vociCosto(anno - 1).filter(filtro).filter(v => !v.data || v.data <= limite || (inCorso && v.tipo === 'contratti')));
+    if (!(prima > 0)) return null;
+    const percento = (ora - prima) / prima * 100;
+    return { prima, percento, inCorso };
+}
+
+/// Previsione della spesa a fine anno in corso: contratti (già per intero), spese fatte finora e,
+/// per i mesi che mancano, la media di quanto si è speso negli stessi mesi dei due anni prima.
+export function previsioneAnno(filtro = () => true) {
+    const anno = new Date().getFullYear(), oggi = isoOggi(), meseOggi = oggi.slice(5);
+    const correnti = vociCosto(anno).filter(filtro);
+    const fatto = totale(correnti.filter(v => v.tipo === 'contratti' || !v.data || v.data <= oggi));
+    const anniPrima = [anno - 1, anno - 2].filter(a => vociCosto(a).some(filtro));
+    if (!anniPrima.length) return null;
+    const resto = anniPrima.map(a => totale(vociCosto(a).filter(filtro).filter(v => v.tipo !== 'contratti' && v.data && v.data.slice(5) > meseOggi)))
+        .reduce((t, x) => t + x, 0) / anniPrima.length;
+    return { totale: fatto + resto, fatto, resto };
+}
+
+/// Contratti che crescono: costo del primo anno, dell'anno in corso e aumento medio annuo.
+export function andamentoContratti(sogliaPercento = 5, sezioneId = null) {
+    const oggi = new Date().getFullYear();
+    return db.contratti.filter(c => !sezioneId || contrattoDiImpianto(c, sezioneId)).map(c => {
+        const anni = anniContratto(c).filter(a => a <= oggi && costoContrattoNellAnno(c, a) > 0);
+        if (anni.length < 2) return null;
+        const primo = costoContrattoNellAnno(c, anni[0]), ultimo = costoContrattoNellAnno(c, anni.at(-1));
+        const annuo = ((ultimo / primo) ** (1 / (anni.at(-1) - anni[0])) - 1) * 100;
+        return { contratto: c, daAnno: anni[0], aAnno: anni.at(-1), primo, ultimo, totale: (ultimo - primo) / primo * 100, annuo, oltre: annuo > sogliaPercento };
+    }).filter(Boolean).sort((a, b) => b.annuo - a.annuo);
+}
+
+/// Spese extra: interventi a pagamento negli impianti che hanno un contratto attivo quell'anno.
+export function extraOltreContratti(anno, sezioneId = null) {
+    const righe = [];
+    for (const s of db.sezioni.filter(s => !sezioneId || s.id === sezioneId)) {
+        const contratti = db.contratti.filter(c => contrattoDiImpianto(c, s.id) && costoContrattoNellAnno(c, anno) > 0);
+        if (!contratti.length) continue;
+        const quota = contratti.reduce((t, c) => t + costoContrattoNellAnno(c, anno) / Math.max(1, impiantiContratto(c).length), 0);
+        const extra = vociCosto(anno).filter(v => v.tipo === 'interventi' && v.sezione_id === s.id);
+        const totaleExtra = totale(extra);
+        if (totaleExtra > 0) righe.push({ sezione: s, contratti: quota, extra: totaleExtra, numero: extra.length, percento: totaleExtra / quota * 100 });
+    }
+    return righe.sort((a, b) => b.percento - a.percento);
+}
+
+/// Contratti che si rinnovano o scadono nei prossimi giorni, con il loro costo annuo.
+export function rinnoviInArrivo(giorni = 90, sezioneId = null) {
+    const limite = aggiungiGiorni(new Date(), giorni), oggi = giorno(new Date());
+    return db.contratti.filter(c => !sezioneId || contrattoDiImpianto(c, sezioneId))
+        .map(c => ({ contratto: c, data: scadenzaContratto(c), costo: costoAnnuoContratto(c) }))
+        .filter(r => r.data && r.data >= oggi && r.data <= limite).sort((a, b) => a.data - b.data);
 }
 
 // ---------------------------------------------------------------------
