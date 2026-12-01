@@ -242,7 +242,9 @@ export const Foglio = {
     emits: ['annulla'],
     template: `
       <Teleport to="body">
-        <div ref="sfondo" class="foglio-sfondo" @click.self="$emit('annulla')">
+        <!-- Si chiude toccando fuori solo se il tocco è iniziato fuori: selezionando il testo di un campo e
+             rilasciando fuori dal foglio il browser genera un clic sullo sfondo, che chiudeva il foglio. -->
+        <div ref="sfondo" class="foglio-sfondo" @pointerdown.self="premutoFuori = true" @click.self="premutoFuori && $emit('annulla'); premutoFuori = false">
           <div class="foglio" :class="{ largo, trascinato: spostamento > 0 }" role="dialog" :aria-label="titolo"
                :style="spostamento ? { transform: 'translateY(' + spostamento + 'px)' } : null">
             <!-- Barretta e intestazione si trascinano verso il basso per chiudere, come i fogli di iOS -->
@@ -258,7 +260,7 @@ export const Foglio = {
           </div>
         </div>
       </Teleport>`,
-    data() { return { inCorso: false, spostamento: 0 }; },
+    data() { return { inCorso: false, spostamento: 0, premutoFuori: false }; },
     methods: {
         inizia(e) {
             if (e.button > 0) return;
@@ -334,9 +336,9 @@ export const CampoData = {
         <span class="campo-etichetta">{{ etichetta }}</span>
         <span class="campo-data-ora">
           <input class="data" :class="{ errata: giornoErrato }" type="text" inputmode="numeric" placeholder="GG/MM/AAAA" maxlength="10"
-                 :value="testoGiorno" @input="scriviGiorno($event)" @blur="normalizza" autocomplete="off">
+                 :value="testoGiorno" @input="scriviGiorno($event)" @blur="esci" autocomplete="off">
           <input v-if="conOra" class="data ora" :class="{ errata: oraErrata }" type="text" inputmode="numeric" placeholder="HH:MM" maxlength="5"
-                 :value="testoOra" @input="scriviOra($event)" @blur="normalizza" autocomplete="off">
+                 :value="testoOra" @input="scriviOra($event)" @blur="esci" autocomplete="off">
           <button type="button" class="adesso" @click="adesso">{{ conOra ? 'Adesso' : 'Oggi' }}</button>
         </span>
       </label>`,
@@ -367,13 +369,20 @@ export const CampoData = {
             const c = e.target.value.replace(/\D/g, '').slice(0, 8);
             this.testoGiorno = [c.slice(0, 2), c.slice(2, 4), c.slice(4)].filter(Boolean).join('/');
             e.target.value = this.testoGiorno;
-            this.emetti();
+            // Mentre si scrive si salva solo la data completa (GG/MM/AAAA): prima "15/03/20" valeva già come 2020.
+            if (c.length === 8) this.emetti();
         },
         scriviOra(e) {
             const c = e.target.value.replace(/\D/g, '').slice(0, 4);
             this.testoOra = c.length > 2 ? `${c.slice(0, 2)}:${c.slice(2)}` : c;
             e.target.value = this.testoOra;
             this.emetti();
+        },
+        /// Uscendo dal campo: data valida (anche con l'anno a due cifre) → salvata; data incompleta o errata → torna quella salvata.
+        esci() {
+            if (this.giorno && (!this.conOra || this.orario)) this.emetti();
+            // Dopo il salvataggio (o se la data non è valida) il campo mostra la data salvata, per intero.
+            this.$nextTick(this.normalizza);
         },
         emetti() {
             const g = this.giorno;

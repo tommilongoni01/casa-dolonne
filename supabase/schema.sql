@@ -254,6 +254,9 @@ alter table contratti add column if not exists sezioni uuid[] not null default '
 alter table contratti add column if not exists interventi_anno int not null default 0;
 alter table contratti add column if not exists costi_anni jsonb not null default '[]';
 alter table contratti add column if not exists adeguamento_percentuale numeric not null default 0;
+-- Voci di costo e variazioni negli anni (vedi aggiornamento-21).
+alter table contratti add column if not exists voci jsonb not null default '[]';
+alter table contratti add column if not exists variazioni jsonb not null default '[]';
 alter table contratti add column if not exists durata_valore int;
 alter table contratti add column if not exists durata_unita text not null default 'anni';
 alter table contratti add column if not exists costo numeric;

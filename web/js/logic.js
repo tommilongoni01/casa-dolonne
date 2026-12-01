@@ -286,47 +286,70 @@ export function mesiContratto(c) {
 export const impiantiContratto = c => (c.sezioni?.length ? c.sezioni : (c.sezione_id ? [c.sezione_id] : []));
 export const contrattoDiImpianto = (c, sezioneId) => impiantiContratto(c).includes(sezioneId);
 
-/// Costi anno per anno (IVA esclusa): [{ anno, importo }], dal più vecchio. Vuoto = costo unico per tutta la durata.
-export const costiAnniContratto = c => (c.costi_anni ?? []).filter(r => r.anno && r.importo != null && r.importo !== '')
-    .map(r => ({ anno: Number(r.anno), importo: Number(r.importo), nota: r.nota ?? '' })).sort((a, b) => a.anno - b.anno);
-const conIva = (c, importo) => importo * (1 + (Number(c.iva_percentuale) || 0) / 100);
+/// Costi del contratto: voci con costo annuo (IVA esclusa) e IVA propria, adeguamento annuo % e variazioni
+/// ("dal 2024 il canone costa 262 €"). I contratti salvati prima avevano un costo totale o i costi anno per anno:
+/// vengono letti come una sola voce.
+export function pianoContratto(c) {
+    const adeguamento = Number(c.adeguamento_percentuale) || 0;
+    const voci = (c.voci ?? []).filter(v => v && (v.nome?.trim() || Number(v.importo) > 0))
+        .map(v => ({ nome: v.nome?.trim() || 'Voce', importo: Number(v.importo) || 0, iva: Number(v.iva) || 0 }));
+    if (voci.length) {
+        const variazioni = (c.variazioni ?? []).filter(v => v.anno && v.importo != null && v.importo !== '' && voci[v.voce ?? 0])
+            .map(v => ({ anno: Number(v.anno), voce: Number(v.voce ?? 0), importo: Number(v.importo), nota: v.nota ?? '' })).sort((x, y) => x.anno - y.anno);
+        return { voci, variazioni, adeguamento };
+    }
+    const iva = Number(c.iva_percentuale) || 0;
+    const vecchi = (c.costi_anni ?? []).filter(r => r.anno && r.importo != null && r.importo !== '')
+        .map(r => ({ anno: Number(r.anno), importo: Number(r.importo), nota: r.nota ?? '' })).sort((x, y) => x.anno - y.anno);
+    if (vecchi.length) return { voci: [{ nome: 'Canone', importo: vecchi[0].importo, iva }],
+                                variazioni: vecchi.slice(1).map(r => ({ ...r, voce: 0 })), adeguamento };
+    if (c.costo != null && Number(c.costo) > 0) return { voci: [{ nome: 'Canone', importo: Number(c.costo) / Math.max(1, mesiContratto(c) / 12), iva }], variazioni: [], adeguamento };
+    if (Number(c.costo_annuo) > 0) return { voci: [{ nome: 'Canone', importo: Number(c.costo_annuo), iva: 0 }], variazioni: [], adeguamento };
+    return { voci: [], variazioni: [], adeguamento };
+}
 
-/// Anni in cui il contratto è attivo: dall'inizio alla fine; con il tacito rinnovo continua fino all'anno in corso.
+/// Anni del contratto (uno per ogni anno di durata, a partire da quello d'inizio); con il tacito rinnovo
+/// continua fino all'anno in corso.
 export function anniContratto(c) {
     if (!c.inizio) return [];
     const primo = giorno(c.inizio).getFullYear();
-    const fine = fineContratto(c);
-    let ultimo = fine ? new Date(fine.getTime() - 86_400_000).getFullYear() : primo;
-    if (c.rinnovo_automatico) ultimo = Math.max(ultimo, new Date().getFullYear());
-    return Array.from({ length: Math.max(1, ultimo - primo + 1) }, (_, i) => primo + i);
+    let n = Math.max(1, Math.round(mesiContratto(c) / 12));
+    if (c.rinnovo_automatico) n = Math.max(n, new Date().getFullYear() - primo + 1);
+    return Array.from({ length: n }, (_, i) => primo + i);
 }
 
-/// Costo (IVA inclusa) di un anno per i contratti con costi anno per anno: quello scritto per l'anno,
-/// altrimenti l'ultimo anno precedente aggiornato con l'adeguamento annuo (es. ISTAT).
-function costoAnnoDaElenco(c, anno) {
-    const righe = costiAnniContratto(c);
-    const esatta = righe.find(r => r.anno === anno);
-    if (esatta) return conIva(c, esatta.importo);
-    const prima = righe.filter(r => r.anno < anno).at(-1) ?? righe[0];
-    const aumento = Number(c.adeguamento_percentuale) || 0;
-    const anni = Math.max(0, anno - prima.anno);
-    return conIva(c, prima.importo * (1 + aumento / 100) ** anni);
+/// Costo annuo di una voce in un anno (IVA esclusa): l'ultima variazione fino a quell'anno, altrimenti il costo
+/// iniziale, aumentati dell'adeguamento per ogni anno trascorso.
+function costoVoceAnno(c, piano, indice, anno) {
+    const variazione = piano.variazioni.filter(v => v.voce === indice && v.anno <= anno).at(-1);
+    const base = variazione ? variazione.importo : piano.voci[indice].importo;
+    const da = variazione ? variazione.anno : (c.inizio ? giorno(c.inizio).getFullYear() : anno);
+    return base * (1 + piano.adeguamento / 100) ** Math.max(0, anno - da);
 }
 
-/// Costo complessivo del contratto con IVA (i vecchi contratti avevano solo il costo annuo).
-export function costoContratto(c) {
-    if (costiAnniContratto(c).length) return anniContratto(c).reduce((t, a) => t + costoAnnoDaElenco(c, a), 0);
-    if (c.costo != null) return Number(c.costo) * (1 + (Number(c.iva_percentuale) || 0) / 100);
-    return (Number(c.costo_annuo) || 0) * mesiContratto(c) / 12;
+/// Dettaglio di un anno: costo di ogni voce IVA esclusa e inclusa (i contratti più brevi di un anno pagano la loro parte).
+export function costiVociAnno(c, anno) {
+    const piano = pianoContratto(c), quota = !c.rinnovo_automatico && mesiContratto(c) < 12 ? mesiContratto(c) / 12 : 1;
+    return piano.voci.map((v, i) => {
+        const netto = costoVoceAnno(c, piano, i, anno) * quota;
+        return { nome: v.nome, netto, lordo: netto * (1 + v.iva / 100), iva: v.iva, variata: piano.variazioni.some(x => x.voce === i && x.anno === anno) };
+    });
 }
 
-/// Costo per anno: con i costi anno per anno è quello dell'anno in corso (o dell'ultimo anno del contratto).
+/// Costo di un anno del contratto, IVA inclusa (0 se il contratto non è attivo quell'anno).
+export function costoContrattoNellAnno(c, anno) {
+    if (!anniContratto(c).includes(anno)) return 0;
+    return costiVociAnno(c, anno).reduce((t, v) => t + v.lordo, 0);
+}
+
+/// Costo complessivo del contratto con IVA: somma di tutti i suoi anni.
+export const costoContratto = c => anniContratto(c).reduce((t, a) => t + costoContrattoNellAnno(c, a), 0);
+
+/// Costo dell'anno in corso (o dell'ultimo anno del contratto), IVA inclusa.
 export function costoAnnuoContratto(c) {
-    if (costiAnniContratto(c).length) {
-        const anni = anniContratto(c), oggi = new Date().getFullYear();
-        return costoAnnoDaElenco(c, anni.includes(oggi) ? oggi : (anni.at(-1) ?? oggi));
-    }
-    return costoContratto(c) / mesiContratto(c) * 12;
+    const anni = anniContratto(c), oggi = new Date().getFullYear();
+    if (!anni.length) return pianoContratto(c).voci.reduce((t, v) => t + v.importo * (1 + v.iva / 100), 0);
+    return costoContrattoNellAnno(c, anni.includes(oggi) ? oggi : anni.at(-1));
 }
 
 /// Interventi registrati con questo contratto in un anno (per confrontarli con quelli previsti).
@@ -347,19 +370,6 @@ export function scadenzaContratto(c) {
     return fine;
 }
 
-/// Quota del costo del contratto che cade in un anno (i contratti pluriennali si spalmano mese per mese).
-export function costoContrattoNellAnno(c, anno) {
-    if (!c.inizio) return 0;
-    if (costiAnniContratto(c).length) return anniContratto(c).includes(anno) ? costoAnnoDaElenco(c, anno) : 0;
-    const inizio = giorno(c.inizio), mesi = mesiContratto(c), mensile = costoContratto(c) / mesi;
-    let quota = 0;
-    for (let i = 0; i < mesi; i++) {
-        const m = new Date(inizio.getFullYear(), inizio.getMonth() + i, 1);
-        if (m.getFullYear() === anno) quota += mensile;
-    }
-    return quota;
-}
-
 // ---------------------------------------------------------------------
 // Costi
 // ---------------------------------------------------------------------
@@ -372,9 +382,8 @@ export function vociCosto(anno) {
         // Contratto di più impianti: il costo si divide in parti uguali tra gli impianti.
         const impianti = impiantiContratto(c).length ? impiantiContratto(c) : [null];
         for (const sid of impianti) voci.push({ id: 'c' + c.id + (sid ?? ''), tipo: 'contratti', sezione_id: sid, titolo: c.titolo,
-            dettaglio: [fornitoreContratto(c), mesiContratto(c) > 12 && !costiAnniContratto(c).length ? 'quota annuale' : '',
-                        impianti.length > 1 ? `diviso tra ${impianti.length} impianti` : ''].filter(Boolean).join(' · '),
-            data: c.inizio, importo: importo / impianti.length, pagina: { nome: 'contratto', id: c.id } });
+            dettaglio: [fornitoreContratto(c), impianti.length > 1 ? `diviso tra ${impianti.length} impianti` : ''].filter(Boolean).join(' · '),
+            data: c.inizio ? `${anno}${c.inizio.slice(4, 10)}` : null, importo: importo / impianti.length, pagina: { nome: 'contratto', id: c.id } });
     }
     for (const i of db.interventi) {
         if (!i.data || Number(i.data.slice(0, 4)) !== anno || !(Number(i.costo) > 0)) continue;
@@ -413,10 +422,7 @@ export function anniCosti() {
     for (const b of db.bollette) if (Number(b.importo) > 0) anni.add(Number(dataBolletta(b).slice(0, 4)));
     for (const c of db.contratti) {
         if (!c.inizio) continue;
-        if (costiAnniContratto(c).length) { for (const a of anniContratto(c)) anni.add(a); continue; }
-        const inizio = giorno(c.inizio), mesi = mesiContratto(c);
-        for (let k = 0; k < mesi; k += 12) anni.add(new Date(inizio.getFullYear(), inizio.getMonth() + k, 1).getFullYear());
-        anni.add(new Date(inizio.getFullYear(), inizio.getMonth() + mesi - 1, 1).getFullYear());
+        for (const a of anniContratto(c)) anni.add(a);
     }
     return [...anni].sort((a, b) => b - a);
 }

@@ -1094,8 +1094,9 @@ const Storico = {
     setup() { return { f }; }
 };
 
-const InterventoFoglio = {
-    props: { operazione: Object, intervento: Object },
+export const InterventoFoglio = {
+    // contrattoIniziale: aperto dalla pagina di un contratto (l'intervento risulta fatto per quel contratto).
+    props: { operazione: Object, intervento: Object, contrattoIniziale: String },
     emits: ['chiudi'],
     template: `
       <Foglio :titolo="lavori ? (intervento ? 'Modifica lavoro' : 'Nuovo lavoro') : (intervento ? 'Modifica intervento' : 'Nuovo intervento')"
@@ -1131,8 +1132,9 @@ const InterventoFoglio = {
         const contratti = db.contratti.filter(c => contrattoDiImpianto(c, this.operazione.sezione_id));
         return { b: {
             data: i.data ?? f.oggiISO(), tipologia_id: i.tipologia_id ?? tipologieDi(this.operazione)[0]?.id ?? null, note: i.note ?? '',
-            contratto_id: i.id ? (i.contratto_id ?? null) : (contratti.length === 1 ? contratti[0].id : null),
-            eseguito_da: i.eseguito_da ?? 'ditta', esecutore: i.esecutore ?? (contratti.length === 1 && !i.id ? fornitoreContratto(contratti[0]) : ''),
+            contratto_id: i.id ? (i.contratto_id ?? null) : (this.contrattoIniziale ?? (contratti.length === 1 ? contratti[0].id : null)),
+            eseguito_da: i.eseguito_da ?? 'ditta',
+            esecutore: i.esecutore ?? (i.id ? '' : this.contrattoIniziale ? fornitoreContratto(db.contratti.find(c => c.id === this.contrattoIniziale) ?? {}) : contratti.length === 1 ? fornitoreContratto(contratti[0]) : ''),
             costo: i.costo ? Number(i.costo) : null, titolo: i.titolo ?? '', allegati: [...(i.allegati ?? [])]
         }, caricamento: false };
     },

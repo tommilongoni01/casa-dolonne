@@ -125,7 +125,7 @@ const App = {
 };
 
 const app = createApp(App);
-const globali = { ...componenti, ...manutenzione.componentiManutenzione, RigaAvviso: manutenzione.RigaAvviso, ...manuale.componentiManuale };
+const globali = { InterventoFoglio: operazione.InterventoFoglio, ...componenti, ...manutenzione.componentiManutenzione, RigaAvviso: manutenzione.RigaAvviso, ...manuale.componentiManuale };
 for (const [nome, componente] of Object.entries(globali)) app.component(nome, componente);
 app.directive('conta', vConta);
 app.config.errorHandler = (errore) => { console.error(errore); mostraErrore(errore?.message ?? String(errore)); };
