@@ -216,16 +216,16 @@ const InProgramma = {
         <!-- Un solo elenco, dalla scadenza più vicina (il titolo compare solo per il giorno scelto nel calendario) -->
         <h4 v-if="scelto && gruppi.length" class="programma-periodo">{{ gruppi[0].nome }}</h4>
         <div v-if="gruppi.length" class="gruppo-celle programma-elenco">
-          <template v-for="g in gruppi" :key="g.nome">
-            <RigaProgramma v-for="v in g.voci" :key="v.id" :voce="v" @apri="p => $emit('apri', p)"/>
-          </template>
+          <RigaProgramma v-for="v in vociMostrate" :key="v.id" :voce="v" @apri="p => $emit('apri', p)"/>
         </div>
+        <button v-if="!scelto && elencoCompleto.length > 6" type="button" class="pulsante-testo programma-altre" @click="tutteProgramma = !tutteProgramma">
+          {{ tutteProgramma ? 'Mostra meno' : 'Mostra tutte (' + elencoCompleto.length + ')' }}</button>
         <div v-if="!gruppi.length" class="gruppo-celle" style="margin-top:12px">
           <Riga :titolo="scelto ? 'Niente in programma in questo giorno' : 'Nessuna scadenza in programma'" class="secondario"/>
         </div>
         <button v-if="scelto" type="button" class="pulsante-testo programma-tutto" @click="scelto = null">Mostra tutto</button>
       </section>`,
-    data() { return { inizio: lunedi(new Date()), mese: false, scelto: null }; },
+    data() { return { inizio: lunedi(new Date()), mese: false, scelto: null, tutteProgramma: false }; },
     computed: {
         futuri() { const oggi = f.giorno(new Date()); return this.voci.filter(v => v.data >= oggi); },
         perGiorno() { const m = {}; for (const v of this.voci) (m[chiaveGiorno(v.data)] ??= []).push(v); return m; },
@@ -252,6 +252,9 @@ const InProgramma = {
             return this.mese ? this.riferimento.getMonth() === oggi.getMonth() && this.riferimento.getFullYear() === oggi.getFullYear()
                 : chiaveGiorno(this.inizio) === chiaveGiorno(lunedi(oggi));
         },
+        elencoCompleto() { return this.gruppi.flatMap(g => g.voci); },
+        /// Le prime sei scadenze (tutte con "Mostra tutte" o per il giorno scelto).
+        vociMostrate() { return this.scelto || this.tutteProgramma ? this.elencoCompleto : this.elencoCompleto.slice(0, 6); },
         /// Elenco: il giorno scelto, oppure le prossime scadenze divise in questa settimana, questo mese e più avanti.
         gruppi() {
             if (this.scelto) {
@@ -263,7 +266,7 @@ const InProgramma = {
             const gruppi = [
                 { nome: 'Questa settimana', voci: this.futuri.filter(v => v.data < fineSettimana) },
                 { nome: 'Questo mese', voci: this.futuri.filter(v => v.data >= fineSettimana && v.data < fineMese) },
-                { nome: 'Più avanti', voci: this.futuri.filter(v => v.data >= fineMese && v.data >= fineSettimana).slice(0, 8) }
+                { nome: 'Più avanti', voci: this.futuri.filter(v => v.data >= fineMese && v.data >= fineSettimana).slice(0, 20) }
             ];
             return gruppi.filter(g => g.voci.length);
         }
@@ -569,14 +572,16 @@ export const CasaHome = {
                       <span v-for="t in costiPerTipo" :key="t.tipo"><i :style="{ background: t.colore }"></i>{{ t.nome }} <b>{{ f.euro(t.importo) }}</b></span>
                     </span>
                   </span>
+                  <!-- I primi tre impianti per spesa e, se c'è, un consiglio per risparmiare -->
                   <span v-if="costiImpianti.length" class="costi-impianti">
-                    <span v-for="c in costiImpianti" :key="c.id" class="costi-impianto">
+                    <span v-for="c in costiImpianti.slice(0, 3)" :key="c.id" class="costi-impianto">
                       <IconaQuadrata :nome="c.icona" :colore="c.colore" :dimensione="24"/>
                       <span class="costi-impianto-nome">{{ c.nome }}</span>
                       <span class="costi-impianto-barra"><i :style="{ width: c.percento + '%', background: c.colore }"></i></span>
                       <b>{{ f.euro(c.importo) }}</b>
                     </span>
                   </span>
+                  <span v-for="c in consigliCosti" :key="c.id" class="consiglio-costi"><Icona :nome="c.icona" :dimensione="16"/>{{ c.testo }}</span>
                 </button>
               </div>
 
@@ -637,6 +642,15 @@ export const CasaHome = {
             }).filter(t => t.importo > 0);
         });
         const previsioneCosti = computed(() => previsioneAnno());
+        /// Consigli per risparmiare (al massimo due): rinnovi vicini e contratti che crescono troppo.
+        const consigliCosti = computed(() => {
+            const elenco = [];
+            const r = rinnoviInArrivo(60)[0];
+            if (r) elenco.push({ id: 'r', icona: 'calendario', testo: `${r.contratto.titolo}: ${r.contratto.rinnovo_automatico ? 'si rinnova' : 'scade'} ${quandoRelativo(r.data)} — chiedi altri preventivi` });
+            const c = andamentoContratti(5).find(x => x.oltre);
+            if (c) elenco.push({ id: 'c', icona: 'andamento', testo: `${c.contratto.titolo}: +${Math.round(c.annuo)}% l'anno dal ${c.daAnno}` });
+            return elenco.slice(0, 2);
+        });
         /// I quattro impianti che sono costati di più quest'anno.
         const costiImpianti = computed(() => {
             const perImpianto = {};
@@ -662,7 +676,7 @@ export const CasaHome = {
             }
             return [data.charAt(0).toUpperCase() + data.slice(1), ...parti].join(' · ');
         });
-        return { elencoAvvisi, elencoProssime, conteggi, sezioni, scadenze, annoCorrente, costiAnno, costiAnnoPrima, testoConfrontoCosti, previsioneCosti, costiPerTipo, costiImpianti, sottotitolo, f, oggi, fra30, urgenti };
+        return { elencoAvvisi, elencoProssime, conteggi, sezioni, scadenze, annoCorrente, costiAnno, costiAnnoPrima, testoConfrontoCosti, previsioneCosti, consigliCosti, costiPerTipo, costiImpianti, sottotitolo, f, oggi, fra30, urgenti };
     },
     computed: {
         risultati() {
