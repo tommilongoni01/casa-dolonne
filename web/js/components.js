@@ -687,7 +687,9 @@ export const Grafico = {
         gradini: Boolean,
         valori: Boolean,           // scrive il valore misurato accanto a ogni punto
         perAnno: Boolean,          // asse orizzontale con un'etichetta per anno (un punto per anno)
-        minY: Number, maxY: Number // estremi fissi dell'asse verticale (es. deposito pellet 0 – 3.600 kg)
+        minY: Number, maxY: Number, // estremi fissi dell'asse verticale (es. deposito pellet 0 – 3.600 kg)
+        // Legenda scelta da chi usa il grafico: [{ nome, colore }] (es. i colori dei tratti del deposito pellet).
+        legenda: Array
     },
     template: `
       <div class="grafico">
@@ -699,8 +701,15 @@ export const Grafico = {
           </g>
           <line v-if="riferimento !== undefined && riferimento !== null" :x1="sx" :x2="L - dx" :y1="y(riferimento)" :y2="y(riferimento)" class="grafico-riferimento"/>
           <g v-for="(s, si) in serie" :key="s.nome">
-            <path :d="percorso(s.punti)" :stroke="s.colore" class="grafico-linea"/>
-            <circle v-for="(p, i) in s.punti" :key="i" :cx="x(p.x)" :cy="y(p.y)" r="3.5" :fill="s.colore"/>
+            <!-- s.segmenti: un colore per ogni tratto tra due punti (in ordine di data); altrimenti una linea sola -->
+            <template v-if="s.segmenti">
+              <path v-for="(t, i) in tratti(s)" :key="'t' + i" :d="t.d" :stroke="t.colore" class="grafico-linea"/>
+              <circle v-for="(p, i) in ordinati(s.punti)" :key="i" :cx="x(p.x)" :cy="y(p.y)" r="3.5" :fill="s.segmenti[Math.min(i, s.segmenti.length - 1)] ?? s.colore"/>
+            </template>
+            <template v-else>
+              <path :d="percorso(s.punti)" :stroke="s.colore" class="grafico-linea"/>
+              <circle v-for="(p, i) in s.punti" :key="i" :cx="x(p.x)" :cy="y(p.y)" r="3.5" :fill="s.colore"/>
+            </template>
             <template v-if="valori">
               <text v-for="e in etichettePunti(s.punti, si)" :key="e.chiave" :x="e.x" :y="e.y" :text-anchor="e.ancora"
                     class="grafico-valore" :fill="s.colore">{{ formatoY(e.valore) }}</text>
@@ -708,8 +717,8 @@ export const Grafico = {
           </g>
           <text v-for="(e, i) in etichetteX" :key="i" :x="e.x" :y="altezza - 6" :text-anchor="e.ancora" class="grafico-etichetta">{{ e.testo }}</text>
         </svg>
-        <div v-if="serie.length > 1" class="grafico-legenda">
-          <span v-for="s in serie" :key="s.nome"><i :style="{ background: s.colore }"></i>{{ s.nome }}</span>
+        <div v-if="legenda?.length || serie.length > 1" class="grafico-legenda">
+          <span v-for="s in (legenda?.length ? legenda : serie)" :key="s.nome"><i :style="{ background: s.colore }"></i>{{ s.nome }}</span>
         </div>
       </div>`,
     // L = larghezza reale del grafico in pixel: così testi e punti non vengono deformati.
@@ -793,6 +802,15 @@ export const Grafico = {
                     y: (scende && y + 16 < this.altezza - this.sotto) || y - 8 < 12 ? y + 16 : y - 8,
                     ancora: x < this.sx + 20 ? 'start' : x > this.L - this.dx - 20 ? 'end' : 'middle'
                 };
+            });
+        },
+        ordinati: punti => [...punti].sort((a, b) => a.x - b.x),
+        tratti(s) {
+            const p = this.ordinati(s.punti);
+            return p.slice(1).map((b, i) => {
+                const a = p[i];
+                const d = `M${this.x(a.x)},${this.y(a.y)}` + (this.gradini ? `H${this.x(b.x)}V${this.y(b.y)}` : `L${this.x(b.x)},${this.y(b.y)}`);
+                return { d, colore: s.segmenti[i] ?? s.colore };
             });
         },
         percorso(punti) {

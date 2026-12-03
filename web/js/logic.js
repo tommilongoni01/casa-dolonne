@@ -71,6 +71,20 @@ export const lettureDeposito = prodotto => db.letture_deposito.filter(l => l.pro
 export const PIANI = ['Spa', 'P-1', 'P0', 'P1'];
 export const STATI_PIANO = [['off', 'Off'], ['standby', 'Stand-by'], ['on', 'On']];
 
+/// Configurazione dell'impianto in una lettura del deposito, per colorare il grafico:
+/// piani 0 e 1 (azzurro), anche la Spa (blu scuro), anche il piano −1 (viola); spento = arancione.
+export const CONFIGURAZIONI_RISCALDAMENTO = [
+    { id: 'spento', nome: 'Piani spenti', colore: '#FF9500' },
+    { id: 'piani', nome: 'P0 e P1', colore: '#5AC8FA' },
+    { id: 'spa', nome: 'Con Spa', colore: '#1D4ED8' },
+    { id: 'p-1', nome: 'Con P-1', colore: '#AF52DE' }
+];
+export function configurazioneRiscaldamento(lettura) {
+    const acceso = p => (lettura?.piani ?? {})[p] === 'on';
+    const id = acceso('P-1') ? 'p-1' : acceso('Spa') ? 'spa' : acceso('P0') || acceso('P1') ? 'piani' : 'spento';
+    return CONFIGURAZIONI_RISCALDAMENTO.find(c => c.id === id);
+}
+
 const isoLocale = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function movimentiDi(prodotto) {

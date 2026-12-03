@@ -9,7 +9,8 @@ import {
     prodottoDi, prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, sezioneDi, nomeMovimento, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, PIANI, STATI_PIANO, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
-    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto
+    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
+    CONFIGURAZIONI_RISCALDAMENTO, configurazioneRiscaldamento
 } from '../logic.js';
 
 // ---------------------------------------------------------------------
@@ -611,8 +612,9 @@ const DepositoPellet = {
               @scegli="t => t === 'acquisto' ? (acquisto = true) : (lettura = {})"/>
       <Gruppo v-if="letture.length > 1" titolo="Andamento del deposito"
               :nota="Number(prodotto.scorta_minima) > 0 ? 'La linea tratteggiata è la scorta minima.' : ''" nota-sempre>
-        <Grafico :serie="[{ nome: 'Deposito', colore: 'var(--arancione)', punti: punti }]" :formato-y="v => f.numero(v) + ' kg'"
-                 :min-y="0" :max-y="3600"
+        <!-- Ogni tratto ha il colore dei piani accesi nella lettura da cui parte -->
+        <Grafico :serie="[{ nome: 'Deposito', colore: 'var(--arancione)', punti: punti, segmenti: coloriTratti }]" :legenda="legendaTratti"
+                 :formato-y="v => f.numero(v) + ' kg'" :min-y="0" :max-y="3600"
                  :riferimento="Number(prodotto.scorta_minima) > 0 ? prodotto.scorta_minima * 100 : null" valori/>
       </Gruppo>
       <Gruppo v-if="letture.length" titolo="Letture del deposito">
@@ -656,6 +658,12 @@ const DepositoPellet = {
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
         basso() { return sottoScorta(this.prodotto); },
         punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); },
+        /// Colore di ogni tratto del grafico: la configurazione dei piani della lettura da cui parte.
+        coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l).colore); },
+        legendaTratti() {
+            const usate = new Set([...this.letture].slice(1).map(l => configurazioneRiscaldamento(l).id));
+            return CONFIGURAZIONI_RISCALDAMENTO.filter(c => usate.has(c.id));
+        },
         statiPiano() { return STATI_PIANO.map(([valore, nome]) => ({ valore, nome })); }
     },
     methods: {
