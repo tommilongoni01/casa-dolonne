@@ -234,23 +234,37 @@ function quandoRelativo(d) {
 
 /// Riga in stile Promemoria: barra nel colore dell'impianto, icona, titolo, impianto e tempo.
 const RigaProgramma = {
-    props: { voce: Object },
+    // avviso: riga di "Da fare" (sottotitolo con impianto e dettaglio, "da 3 giorni" per i ritardi).
+    props: { voce: Object, avviso: Boolean },
     emits: ['apri'],
     template: `
       <button class="riga toccabile riga-programma" :style="{ '--colore-riga': colore }" @click="voce.pagina && $emit('apri', voce.pagina)">
         <IconaQuadrata :nome="voce.icona" :colore="colore" :dimensione="30"/>
         <span class="riga-testi">
-          <span class="riga-titolo">{{ maiuscola(voce.titolo) }}</span>
-          <span class="riga-sottotitolo" :title="voce.dettaglio">{{ sezione?.nome || voce.dettaglio }}</span>
+          <span class="riga-titolo">{{ maiuscola(titolo) }}</span>
+          <span class="riga-sottotitolo" :title="voce.dettaglio">{{ sottotitolo }}</span>
         </span>
-        <span class="programma-quando" :class="{ vicino }">{{ quando }}</span>
+        <span v-if="quando" class="programma-quando" :class="{ vicino }">{{ quando }}</span>
       </button>`,
     methods: { maiuscola },
     computed: {
         sezione() { return sezioneDi(this.voce.sezione_id); },
         colore() { return coloreImpianto(this.voce.sezione_id); },
-        quando() { return quandoRelativo(this.voce.data); },
-        vicino() { return (f.giorno(this.voce.data) - f.giorno(new Date())) / GIORNO_MS <= 7; }
+        titolo() {
+            const nome = this.sezione?.nome;
+            return this.avviso && nome ? this.voce.titolo.replace(` · ${nome}`, '').replace(new RegExp(` ${nome}$`), '') : this.voce.titolo;
+        },
+        sottotitolo() {
+            if (!this.avviso) return this.sezione?.nome || this.voce.dettaglio;
+            return [this.sezione?.nome ?? this.voce.sistema, this.voce.dettaglio].filter(Boolean).join(' · ');
+        },
+        quando() {
+            if (!this.voce.data) return '';
+            const giorni = Math.round((f.giorno(this.voce.data) - f.giorno(new Date())) / GIORNO_MS);
+            if (this.avviso && giorni < 0) return giorni === -1 ? 'da ieri' : `da ${-giorni} giorni`;
+            return quandoRelativo(this.voce.data);
+        },
+        vicino() { return this.voce.data && (f.giorno(this.voce.data) - f.giorno(new Date())) / GIORNO_MS <= 7; }
     }
 };
 
@@ -520,7 +534,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { RigaAvviso, TesseraImpianto, PilloleStato, SchedaAvviso, InProgramma, SchedaMeteo, MeteoFoglio },
+    components: { RigaAvviso, TesseraImpianto, PilloleStato, SchedaAvviso, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -601,11 +615,6 @@ export const CasaHome = {
             <div class="cruscotto">
               <div class="cruscotto-stato">
                 <PilloleStato @apri="apriPagine"/>
-                <!-- Avvisi come schede -->
-                <!-- Solo ciò che è urgente: ritardi, operazioni in corso, scorte basse. Le scadenze future sono in "In programma". -->
-                <TransitionGroup v-if="urgenti.length" tag="div" name="dissolvenza" class="schede-avvisi">
-                  <SchedaAvviso v-for="a in urgenti" :key="a.id" :avviso="a" @apri="p => p?.nome === 'meteo' ? (meteoAperto = true) : apriDaElenco(p)"/>
-                </TransitionGroup>
               </div>
 
               <!-- Impianti -->
@@ -660,6 +669,14 @@ export const CasaHome = {
               <!-- Calendario degli interventi -->
               <div class="cruscotto-calendario">
                 <SchedaMeteo @apri="meteoAperto = true"/>
+                <!-- Da fare: solo ciò che è urgente (ritardi, operazioni in corso, scorte basse, gelo). Le scadenze future sono in "In programma". -->
+                <section v-if="urgenti.length" class="gruppo da-fare">
+                  <div class="calendario-testa"><h3 class="gruppo-titolo" style="margin:0">Da fare</h3></div>
+                  <TransitionGroup tag="div" name="dissolvenza" class="gruppo-celle">
+                    <RigaProgramma v-for="a in urgenti" :key="a.id" :voce="a" avviso :class="'gravita-' + a.gravita"
+                                   @apri="p => p?.nome === 'meteo' ? (meteoAperto = true) : apriDaElenco(p)"/>
+                  </TransitionGroup>
+                </section>
                 <InProgramma :voci="scadenze" @apri="apriPagina"/>
               </div>
               <MeteoFoglio v-if="meteoAperto" @chiudi="meteoAperto = false"/>
@@ -708,7 +725,8 @@ export const CasaHome = {
         }));
         const sezioni = computed(() => db.sezioni.slice().sort((a, b) => a.ordine - b.ordine));
         // Nel calendario anche i giorni di gelo previsti.
-        const scadenze = computed(() => [...calendarioScadenze(), ...periodiGelo(7).map(p => ({
+        // Il gelo dei prossimi giorni è già in "Da fare": nel calendario restano gli altri periodi.
+        const scadenze = computed(() => [...calendarioScadenze(), ...periodiGelo(7).filter(p => !(avvisoGelo.value?.gravita === 'inScadenza' && p.dal === giorniGelo()[0]?.data)).map(p => ({
             id: 'gelo-' + p.dal, gravita: 'info', icona: 'termometro', titolo: `Gelo: minima ${gradiGelo(p.min)}`,
             dettaglio: p.al === p.dal ? 'Meteo di Dolonne' : `Fino a ${new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric' }).format(f.giorno(p.al))}`,
             data: f.giorno(p.dal), sezione_id: null, pagina: null

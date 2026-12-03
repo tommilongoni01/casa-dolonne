@@ -522,7 +522,8 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .cruscotto { display: grid; gap: 22px; margin-top: 4px; }
 .cruscotto-stato { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .cruscotto .calendario-casa { margin-top: 0; }
-.pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "stato stato" "impianti calendario"; align-items: start; gap: 26px; }
+/* Due colonne: a sinistra stato, impianti e costi; a destra meteo, da fare e calendario, allineati in alto */
+.pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr; grid-template-areas: "stato calendario" "impianti calendario"; align-items: start; gap: 22px 26px; }
 /* Le due colonne hanno la stessa altezza: in fondo si allungano la scheda dei costi e l'ultimo elenco di In programma */
 .pieno .cruscotto-impianti, .pieno .cruscotto-calendario { align-self: stretch; }
 .pieno .cruscotto-stato { grid-area: stato; }
@@ -820,3 +821,18 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .meteo-riga-gradi small { color: var(--secondario); font-weight: 400; margin-right: 6px; }
 .meteo-riga.gelo .meteo-riga-gradi small { color: var(--blu); font-weight: 600; }
 .controllo-fatto .riga-titolo { color: var(--secondario); text-decoration: line-through; }
+
+/* Colonna di destra: meteo, da fare, in programma */
+.cruscotto-calendario .scheda-meteo { margin-bottom: 0; }
+.cruscotto-calendario > * + * { margin-top: 22px; }
+.da-fare .riga-programma.gravita-scaduto::after { background: var(--rosso); }
+.da-fare .riga-programma.gravita-scaduto .programma-quando { color: var(--rosso); font-weight: 600; }
+.da-fare .riga-programma.gravita-inScadenza::after { background: var(--arancione); }
+.da-fare .riga-programma.gravita-inCorso::after { background: var(--blu); }
+/* Su iPhone e iPad in verticale: meteo, da fare e calendario subito sotto lo stato */
+.app:not(.pieno) .cruscotto-calendario { order: -1; }
+.app:not(.pieno) .cruscotto-stato { order: -2; }
+
+/* Barra di stato nella colonna di sinistra: le voci vanno a capo invece di scorrere */
+.pieno .pillole-stato { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); overflow: visible; }
+.pieno .voce-stato { min-width: 0; }
