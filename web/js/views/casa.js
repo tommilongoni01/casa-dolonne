@@ -13,6 +13,7 @@ import {
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ContattoFoglio } from './contatti.js';
 import { guidePerCategoria } from './manuale.js';
+import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
 
@@ -126,7 +127,7 @@ const SchedaAvviso = {
       <button class="scheda-avviso" :class="'gravita-' + avviso.gravita" @click="$emit('apri', avviso.pagina)">
         <span class="scheda-avviso-testa">
           <IconaQuadrata :nome="sezione?.icona ?? avviso.icona" :dimensione="28"/>
-          <span class="scheda-avviso-sistema">{{ sezione?.nome ?? '' }}</span>
+          <span class="scheda-avviso-sistema">{{ sezione?.nome ?? avviso.sistema ?? '' }}</span>
           <Cronometro v-if="avviso.gravita === 'inCorso'" :da="avviso.data" class="scheda-avviso-quando"/>
           <span v-else-if="avviso.data" class="scheda-avviso-quando">{{ quando }}</span>
         </span>
@@ -147,6 +148,77 @@ const SchedaAvviso = {
             return giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : `tra ${giorni} giorni`;
         }
     }
+};
+
+// ---------------------------------------------------------------------
+// Meteo di Dolonne (come l'app Meteo): scheda in home e previsione dei 7 giorni con i controlli antigelo
+// ---------------------------------------------------------------------
+const nomeGiornoBreve = (iso, i) => i === 0 ? 'Oggi' : maiuscola(new Intl.DateTimeFormat('it-IT', { weekday: 'short' }).format(f.giorno(iso))).replace('.', '');
+const gradi = v => v < 0 && v > -1 ? `−${Math.abs(v).toFixed(1).replace('.', ',')}°` : `${v < 0 ? '−' : ''}${Math.abs(Math.round(v))}°`;
+
+const SchedaMeteo = {
+    emits: ['apri'],
+    template: `
+      <button v-if="meteo.dati" type="button" class="scheda-meteo" :class="'cielo-' + cielo" @click="$emit('apri')">
+        <span class="meteo-testa">
+          <span><small>Dolonne</small><b>{{ gradi(meteo.dati.ora.temperatura) }}</b></span>
+          <span class="meteo-oggi"><Icona :nome="tempo.icona" :dimensione="26"/><small>{{ tempo.testo }}</small>
+            <small>Max {{ gradi(oggi.max) }} · Min {{ gradi(oggi.min) }}</small></span>
+        </span>
+        <span class="meteo-giorni">
+          <span v-for="(g, i) in meteo.dati.giorni.slice(0, 5)" :key="g.data" class="meteo-giorno" :class="{ gelo: g.min < SOGLIA_GELO }">
+            <small>{{ nomeGiornoBreve(g.data, i) }}</small><Icona :nome="descriviTempo(g.codice).icona" :dimensione="20"/>
+            <span>{{ gradi(g.max) }}</span><small>{{ gradi(g.min) }}</small>
+          </span>
+        </span>
+      </button>`,
+    computed: {
+        meteo() { return meteo; },
+        oggi() { return meteo.dati.giorni[0]; },
+        tempo() { return descriviTempo(meteo.dati.ora.codice); },
+        /// Colore del cielo della scheda: sereno, coperto, pioggia o neve.
+        cielo() { const i = this.tempo.icona; return i === 'sole' || i === 'soleNuvola' ? 'sereno' : i === 'neve' ? 'neve' : i === 'pioggia' || i === 'temporale' ? 'pioggia' : 'coperto'; }
+    },
+    methods: { gradi, nomeGiornoBreve, descriviTempo },
+    setup() { return { SOGLIA_GELO }; }
+};
+
+const MeteoFoglio = {
+    emits: ['chiudi'],
+    template: `
+      <Foglio titolo="Meteo di Dolonne" solo-chiudi @annulla="$emit('chiudi')">
+        <Gruppo v-if="gelo.length" titolo="Gelo previsto" :nota="'Minima sotto ' + SOGLIA_GELO + ' °C nei prossimi giorni: spunta i controlli quando li hai fatti.'" nota-sempre>
+          <Riga v-for="v in controlli" :key="v" :icona="fatti.includes(v) ? 'spuntaCerchio' : 'cerchio'" :colore="fatti.includes(v) ? 'var(--verde)' : 'var(--secondario)'"
+                :titolo="v" :class="{ 'controllo-fatto': fatti.includes(v) }" @click="puoModificare() && segna(v)"/>
+        </Gruppo>
+        <Gruppo titolo="Prossimi 7 giorni" nota="Previsioni Open-Meteo per Dolonne (1.210 m), aggiornate ogni ora." nota-sempre>
+          <div v-for="(g, i) in meteo.dati?.giorni ?? []" :key="g.data" class="riga meteo-riga" :class="{ gelo: g.min < SOGLIA_GELO }">
+            <span class="meteo-riga-giorno">{{ nomeGiornoBreve(g.data, i) }}</span>
+            <Icona :nome="descriviTempo(g.codice).icona" :dimensione="22"/>
+            <span class="meteo-riga-testo">{{ descriviTempo(g.codice).testo }}<small v-if="g.neve > 0"> · neve {{ f.numero(g.neve) }} cm</small><small v-else-if="g.pioggia > 0.4"> · {{ f.numero(g.pioggia) }} mm</small></span>
+            <span class="meteo-riga-gradi"><small>{{ gradi(g.min) }}</small> {{ gradi(g.max) }}</span>
+          </div>
+        </Gruppo>
+        <Gruppo v-if="puoModificare()" titolo="Controlli quando gela" nota="Un controllo per riga. Valgono per tutta la famiglia.">
+          <CampoTesto :model-value="testoControlli" multilinea segnaposto="Verifica grondaie" @update:model-value="v => bozza = v"/>
+          <Riga v-if="bozza !== null && bozza !== testoControlli" azione icona="spunta" titolo="Salva i controlli" @click="salvaControlli"/>
+        </Gruppo>
+      </Foglio>`,
+    data() { return { bozza: null }; },
+    computed: {
+        meteo() { return meteo; },
+        gelo() { return giorniGelo(); },
+        inizioGelo() { return this.gelo[0]?.data; },
+        controlli() { return controlliGelo(); },
+        fatti() { return this.inizioGelo ? spunteGelo(this.inizioGelo) : []; },
+        testoControlli() { return this.controlli.join('\n'); }
+    },
+    methods: {
+        puoModificare, gradi, nomeGiornoBreve, descriviTempo,
+        segna(v) { segnaControllo(this.inizioGelo, v, !this.fatti.includes(v)); },
+        async salvaControlli() { await salvaControlliGelo(this.bozza.split('\n').map(x => x.trim()).filter(Boolean)); this.bozza = null; }
+    },
+    setup() { return { f, SOGLIA_GELO }; }
 };
 
 /// "oggi", "domani", "tra 3 giorni", "12 dic".
@@ -448,7 +520,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { RigaAvviso, TesseraImpianto, PilloleStato, SchedaAvviso, InProgramma },
+    components: { RigaAvviso, TesseraImpianto, PilloleStato, SchedaAvviso, InProgramma, SchedaMeteo, MeteoFoglio },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -532,7 +604,7 @@ export const CasaHome = {
                 <!-- Avvisi come schede -->
                 <!-- Solo ciò che è urgente: ritardi, operazioni in corso, scorte basse. Le scadenze future sono in "In programma". -->
                 <TransitionGroup v-if="urgenti.length" tag="div" name="dissolvenza" class="schede-avvisi">
-                  <SchedaAvviso v-for="a in urgenti" :key="a.id" :avviso="a" @apri="apriDaElenco"/>
+                  <SchedaAvviso v-for="a in urgenti" :key="a.id" :avviso="a" @apri="p => p?.nome === 'meteo' ? (meteoAperto = true) : apriDaElenco(p)"/>
                 </TransitionGroup>
               </div>
 
@@ -587,8 +659,10 @@ export const CasaHome = {
 
               <!-- Calendario degli interventi -->
               <div class="cruscotto-calendario">
+                <SchedaMeteo @apri="meteoAperto = true"/>
                 <InProgramma :voci="scadenze" @apri="apriPagina"/>
               </div>
+              <MeteoFoglio v-if="meteoAperto" @chiudi="meteoAperto = false"/>
             </div>
           </template>
         </template>
@@ -607,17 +681,38 @@ export const CasaHome = {
           <Gruppo v-if="modifica"><Riga distruttiva titolo="Elimina impianto" @click="eliminaImpianto"/></Gruppo>
         </Foglio>
       </Pagina>`,
-    data() { return { guidaRicerca: null, menu: false, ricerca: '', cercando: false, recenti: JSON.parse(localStorage.getItem('ricercheRecenti') || '[]'), nuova: null, modifica: null, modificaImpianti: false, icone: ICONE_SEZIONE }; },
+    // Previsioni all'apertura e poi ogni ora (finché la home resta aperta).
+    mounted() { aggiornaMeteo(); this.timerMeteo = setInterval(aggiornaMeteo, 60 * 60 * 1000); },
+    unmounted() { clearInterval(this.timerMeteo); },
+    data() { return { meteoAperto: false, guidaRicerca: null, menu: false, ricerca: '', cercando: false, recenti: JSON.parse(localStorage.getItem('ricercheRecenti') || '[]'), nuova: null, modifica: null, modificaImpianti: false, icone: ICONE_SEZIONE }; },
     setup() {
         const elencoAvvisi = computed(() => avvisi());
-        const urgenti = computed(() => elencoAvvisi.value.filter(a => a.gravita === 'scaduto' || a.gravita === 'inCorso' || !a.data));
+        /// Gelo previsto nei prossimi tre giorni: avviso con i controlli ancora da fare.
+        const avvisoGelo = computed(() => {
+            const gelo = giorniGelo();
+            if (!gelo.length) return null;
+            const piuFreddo = gelo.reduce((a, g) => (g.min < a.min ? g : a));
+            const mancano = controlliGelo().filter(v => !spunteGelo(gelo[0].data).includes(v));
+            return { id: 'gelo', sistema: 'Meteo di Dolonne', gravita: mancano.length ? 'inScadenza' : 'info', icona: 'termometro', data: f.giorno(gelo[0].data),
+                     titolo: `Gelo previsto: ${gradiGelo(piuFreddo.min)}`, pagina: { nome: 'meteo' },
+                     dettaglio: mancano.length ? mancano.join(' · ') : 'Controlli fatti' };
+        });
+        const urgenti = computed(() => [
+            ...(avvisoGelo.value?.gravita === 'inScadenza' ? [avvisoGelo.value] : []),
+            ...elencoAvvisi.value.filter(a => a.gravita === 'scaduto' || a.gravita === 'inCorso' || !a.data)
+        ]);
         const elencoProssime = computed(() => prossime());
         const conteggi = computed(() => ({
             scaduti: elencoAvvisi.value.filter(a => a.gravita === 'scaduto').length,
             inScadenza: elencoAvvisi.value.filter(a => a.gravita === 'inScadenza' || a.gravita === 'inCorso').length
         }));
         const sezioni = computed(() => db.sezioni.slice().sort((a, b) => a.ordine - b.ordine));
-        const scadenze = computed(() => calendarioScadenze());
+        // Nel calendario anche i giorni di gelo previsti.
+        const scadenze = computed(() => [...calendarioScadenze(), ...periodiGelo(7).map(p => ({
+            id: 'gelo-' + p.dal, gravita: 'info', icona: 'termometro', titolo: `Gelo: minima ${gradiGelo(p.min)}`,
+            dettaglio: p.al === p.dal ? 'Meteo di Dolonne' : `Fino a ${new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric' }).format(f.giorno(p.al))}`,
+            data: f.giorno(p.dal), sezione_id: null, pagina: null
+        }))].sort((a, b) => a.data - b.data));
         // Prossima scadenza futura non ancora in allarme (per il riquadro dello stato).
         const oggi = f.giorno(new Date()), fra30 = f.aggiungiGiorni(oggi, 30);
         const annoCorrente = new Date().getFullYear();

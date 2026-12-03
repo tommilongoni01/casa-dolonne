@@ -795,3 +795,28 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .consiglio-costi .icona { flex: none; }
 /* In programma: l'elenco ha la sua altezza (niente riquadro vuoto); se servono più righe c'è "Mostra tutte" */
 .programma-altre { display: block; margin: 8px auto 0; font-size: 14px; }
+
+/* Meteo di Dolonne, come l'app Meteo */
+.scheda-meteo { display: flex; flex-direction: column; gap: 12px; width: 100%; margin-bottom: 10px; padding: 14px 16px; border-radius: var(--raggio);
+    color: #fff; text-align: left; box-shadow: var(--ombra); background: linear-gradient(160deg, var(--c1), var(--c2)); transition: transform .15s; }
+.scheda-meteo:active { transform: scale(0.985); }
+.scheda-meteo.cielo-sereno { --c1: #3D8BFD; --c2: #2563C9; }
+.scheda-meteo.cielo-coperto { --c1: #7C8A9C; --c2: #556273; }
+.scheda-meteo.cielo-pioggia { --c1: #5B6F86; --c2: #3C4C60; }
+.scheda-meteo.cielo-neve { --c1: #8FA9C4; --c2: #5E7894; }
+.meteo-testa { display: flex; justify-content: space-between; align-items: flex-start; }
+.meteo-testa small { display: block; font-size: 13px; opacity: .9; font-weight: 500; }
+.meteo-testa b { display: block; font-size: 42px; font-weight: 300; line-height: 1.05; letter-spacing: -1px; }
+.meteo-oggi { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.meteo-giorni { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding-top: 10px; border-top: 0.5px solid rgba(255,255,255,.3); }
+.meteo-giorno { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.meteo-giorno small { font-size: 12px; font-weight: 500; opacity: .85; }
+.meteo-giorno.gelo small:last-child { color: #BFE3FF; opacity: 1; font-weight: 700; }
+.meteo-riga { gap: 12px; }
+.meteo-riga-giorno { width: 48px; font-weight: 600; }
+.meteo-riga-testo { flex: 1; min-width: 0; color: var(--testo); }
+.meteo-riga-testo small { color: var(--secondario); }
+.meteo-riga-gradi { font-variant-numeric: tabular-nums; font-weight: 600; }
+.meteo-riga-gradi small { color: var(--secondario); font-weight: 400; margin-right: 6px; }
+.meteo-riga.gelo .meteo-riga-gradi small { color: var(--blu); font-weight: 600; }
+.controllo-fatto .riga-titolo { color: var(--secondario); text-decoration: line-through; }

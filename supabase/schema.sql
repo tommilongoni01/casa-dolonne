@@ -246,6 +246,13 @@ create table if not exists bollette (
     note text not null default ''
 );
 
+-- Impostazioni condivise, es. i controlli da fare quando gela (vedi aggiornamento-22).
+create table if not exists impostazioni (
+    id uuid primary key default gen_random_uuid(),
+    chiave text not null unique,
+    valore jsonb not null default '{}'
+);
+
 -- Campi aggiunti nel 2026 (vedi aggiornamento-10).
 alter table prodotti add column if not exists fornitori jsonb not null default '[]';
 alter table contratti add column if not exists fornitore text not null default '';
@@ -282,7 +289,7 @@ begin
     foreach tabella in array array[
         'membri', 'sezioni', 'contatti', 'guide', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'carichi_pellet',
-        'svuotamenti_cenere', 'letture_deposito', 'bollette'
+        'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni'
     ] loop
         execute format('alter table %I enable row level security', tabella);
         execute format('drop policy if exists "lettura familiari" on %I', tabella);
