@@ -1,9 +1,9 @@
 // Componenti dell'interfaccia in stile iOS (liste raggruppate, pannelli, campi, grafici).
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { computed, ref, reactive, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { svg, COLORE_SEZIONE, ICONE_SIMBOLI } from './icone.js';
 import { leggiNumero, numeroCampo, dataBreve } from './format.js';
 import { indietro, nav, pila, diviso } from './nav.js';
-import { puoModificare, elimina } from './store.js';
+import { puoModificare, elimina, urlFile } from './store.js';
 
 export const Icona = {
     props: { nome: String, dimensione: { type: Number, default: 22 } },
@@ -154,6 +154,57 @@ export const vConta = {
         if (!nodo) return;
         if (value == null || oldValue == null) { cancelAnimationFrame(nodo._conta ?? 0); return; }
         if (value !== oldValue) animaNumero(nodo, String(oldValue), String(value));
+    }
+};
+
+// ---------------------------------------------------------------------
+// Visore degli allegati (PDF e foto) dentro l'app
+// ---------------------------------------------------------------------
+// Nell'app installata sulla schermata Home, aprire un file nella stessa finestra la "blocca" (non c'è il tasto
+// per tornare indietro). Qui il file si vede sopra l'app, con Chiudi; "Apri" lo apre in Safari per stampare o condividere.
+export const visore = reactive({ url: '', nome: '', tipo: '', caricamento: false, errore: '' });
+
+/// Apre un allegato salvato (percorso nello spazio file) o un indirizzo web.
+export async function apriAllegato(percorso, nome = '') {
+    Object.assign(visore, { url: '', nome: nome || percorso.split('/').pop(), tipo: '', caricamento: true, errore: '' });
+    try {
+        const url = /^https?:\/\//i.test(percorso) ? percorso : await urlFile(percorso);
+        const nomeFile = (nome || percorso).toLowerCase();
+        visore.tipo = /\.(jpe?g|png|gif|heic|webp)(\?|$)/.test(nomeFile) ? 'immagine' : /\.pdf(\?|$)/.test(nomeFile) ? 'pdf' : 'altro';
+        visore.url = url;
+    } catch (e) {
+        visore.errore = 'Non riesco ad aprire il file: ' + (e?.message ?? e);
+    } finally { visore.caricamento = false; }
+}
+
+export const VisoreAllegato = {
+    components: { Icona },
+    template: `
+      <Teleport to="body">
+        <div v-if="visore.url || visore.caricamento || visore.errore" class="visore" role="dialog" :aria-label="visore.nome">
+          <header class="visore-barra">
+            <button type="button" class="pulsante-testo forte" @click="chiudi">Chiudi</button>
+            <span class="visore-titolo">{{ visore.nome }}</span>
+            <a v-if="visore.url" class="pulsante-testo" :href="visore.url" target="_blank" rel="noopener">Apri</a>
+            <span v-else></span>
+          </header>
+          <div class="visore-corpo">
+            <div v-if="visore.caricamento" class="vuoto"><div class="vuoto-titolo">Caricamento…</div></div>
+            <div v-else-if="visore.errore" class="vuoto"><div class="vuoto-testo">{{ visore.errore }}</div></div>
+            <img v-else-if="visore.tipo === 'immagine'" :src="visore.url" :alt="visore.nome">
+            <iframe v-else-if="visore.tipo === 'pdf'" :src="visore.url" :title="visore.nome"></iframe>
+            <div v-else class="vuoto"><Icona nome="documento" :dimensione="44"/>
+              <div class="vuoto-titolo">{{ visore.nome }}</div>
+              <div class="vuoto-testo">Questo tipo di file si apre con "Apri" in alto a destra.</div></div>
+          </div>
+        </div>
+      </Teleport>`,
+    setup() { return { visore }; },
+    mounted() { addEventListener('keydown', this.tasto); },
+    unmounted() { removeEventListener('keydown', this.tasto); },
+    methods: {
+        chiudi() { Object.assign(visore, { url: '', nome: '', tipo: '', caricamento: false, errore: '' }); },
+        tasto(e) { if (e.key === 'Escape' && (visore.url || visore.errore)) this.chiudi(); }
     }
 };
 

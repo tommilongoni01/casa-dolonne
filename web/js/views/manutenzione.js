@@ -1,6 +1,6 @@
 // Manutenzione: stato della casa, sistemi, contratti e prodotti a scorta.
 import { computed } from 'vue';
-import { db, salva, elimina, caricaFile, urlFile, puoModificare } from '../store.js';
+import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { nav, pila, apri, apriDaElenco, indietro, stessaPagina } from '../nav.js';
 import * as f from '../format.js';
 import {
@@ -14,6 +14,7 @@ import {
 } from '../logic.js';
 import { COLORE_SEZIONE } from '../icone.js';
 import { backend } from '../backend.js';
+import { apriAllegato } from '../components.js';
 
 const COLORE_GRAVITA = { scaduto: 'var(--rosso)', inScadenza: 'var(--arancione)', inCorso: 'var(--blu)', info: 'var(--secondario)' };
 const STATO_GRAVITA = { scaduto: 'scaduta', inScadenza: 'inScadenza', inCorso: 'inScadenza', info: 'ok' };
@@ -366,7 +367,7 @@ export const ContrattoPagina = {
     methods: {
         puoModificare, conAvviso, costoContratto, costoAnnuoContratto,
         operazioneDi(i) { return (i && db.operazioni.find(o => o.id === i.operazione_id)) || this.operazioneManutenzioni; },
-        async apriAllegato() { window.open(await urlFile(this.contratto.allegato), '_blank'); }
+        apriAllegato() { apriAllegato(this.contratto.allegato, this.contratto.nome_allegato || 'Contratto.pdf'); }
     },
     setup() { return { f }; }
 };

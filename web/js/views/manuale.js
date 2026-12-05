@@ -1,6 +1,7 @@
 // Guide degli impianti: file PDF divisi per categoria, collegabili alle operazioni (tabella "documenti").
-import { db, salva, elimina, caricaFile, urlFile, puoModificare } from '../store.js';
+import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import * as f from '../format.js';
+import { apriAllegato } from '../components.js';
 
 /// Categorie delle guide, uguali per tutti gli impianti (nell'ordine in cui compaiono).
 export const CATEGORIE_GUIDE = [
@@ -26,12 +27,8 @@ export function guidePerCategoria(sezioneId) {
 /// Guide collegate a un'operazione.
 export const guideOperazione = o => db.documenti.filter(d => (d.operazioni ?? []).includes(o.id)).sort(ordinaTitoli);
 
-/// Apre un file in una nuova finestra (aperta subito, nel gesto del tocco, poi le si assegna l'indirizzo firmato).
-async function apriFile(percorso) {
-    const finestra = window.open('', '_blank');
-    const url = await urlFile(percorso);
-    if (finestra) finestra.location = url; else location.href = url;
-}
+/// Apre il file nel visore dentro l'app (con Chiudi), così l'app installata non resta bloccata sul PDF.
+function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
 
 // ---------------------------------------------------------------------
 // Riga di una guida: tocco = apre il PDF; scorrendo, Modifica ed Elimina.
@@ -41,13 +38,13 @@ export const RigaDocumento = {
     props: { documento: Object, conImpianto: Boolean, operazione: String },
     emits: ['modifica'],
     template: `
-      <Riga v-if="operazione" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso)">
+      <Riga v-if="operazione" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)">
         <template v-if="puoModificare()" #fine>
           <button type="button" class="scollega" @click.stop="scollega" :aria-label="'Scollega ' + documento.titolo">−</button>
         </template>
       </Riga>
       <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
-        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso)"/>
+        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
       </RigaScorrevole>`,
     computed: {
         icona() { return /\.(jpe?g|png|heic|gif)$/i.test(this.documento.nome_file) ? 'foto' : 'documento'; },

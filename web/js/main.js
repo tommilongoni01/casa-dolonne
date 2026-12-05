@@ -1,6 +1,6 @@
 // Avvio della web app Casa Dolonne.
 import { createApp, computed } from 'vue';
-import { componenti, vConta } from './components.js';
+import { componenti, vConta, VisoreAllegato } from './components.js';
 import { db, stato, avvia, puoModificare } from './store.js';
 import { nav, pila, cambiaScheda, SCHEDE, diviso } from './nav.js';
 import { avvisi } from './logic.js';
@@ -62,7 +62,7 @@ const PaginaDellaPila = {
 };
 
 const App = {
-    components: { Accesso, NonAutorizzato, PaginaDellaPila },
+    components: { Accesso, NonAutorizzato, PaginaDellaPila, VisoreAllegato },
     template: `
       <div v-if="!stato.pronto" class="caricamento">Caricamento…</div>
       <Accesso v-else-if="!stato.utente"/>
@@ -107,6 +107,7 @@ const App = {
             <span v-if="s === 'casa' && numeroAvvisi" class="contatore-avvisi">{{ numeroAvvisi }}</span>
           </button>
         </nav>
+        <VisoreAllegato/>
       </div>`,
     setup() {
         const cima = computed(() => pila().at(-1));

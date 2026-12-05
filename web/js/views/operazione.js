@@ -1,6 +1,7 @@
 // Scheda di un'operazione (pH, ossigeno, cambio acqua, pellet, cenere, storico manutenzioni, generica).
-import { db, stato, salva, elimina, caricaFile, urlFile, puoModificare } from '../store.js';
+import { db, stato, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { riduciFoto, guideOperazione } from './manuale.js';
+import { apriAllegato } from '../components.js';
 import { nav, apri, apriDaElenco, indietro } from '../nav.js';
 import * as f from '../format.js';
 import {
@@ -1178,10 +1179,8 @@ export const InterventoFoglio = {
             } catch (err) { alert('Caricamento non riuscito: ' + (err?.message ?? err)); }
             finally { this.caricamento = false; e.target.value = ''; }
         },
-        async apriAllegato(a) {
-            const finestra = window.open('', '_blank');
-            const url = await urlFile(a.percorso);
-            if (finestra) finestra.location = url; else location.href = url;
+        apriAllegato(a) {
+            apriAllegato(a.percorso, a.nome);
         },
         async salvaIntervento() {
             await salva('interventi', { ...(this.intervento ?? {}), ...this.b, id: this.intervento?.id, operazione_id: this.operazione.id,
@@ -1211,9 +1210,7 @@ const AllegatiFoglio = {
       </Foglio>`,
     methods: {
         async apri(a) {
-            const finestra = window.open('', '_blank');
-            const url = await urlFile(a.percorso);
-            if (finestra) finestra.location = url; else location.href = url;
+            apriAllegato(a.percorso, a.nome);
         }
     },
     setup() { return { f }; }
