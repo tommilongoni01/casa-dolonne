@@ -177,8 +177,121 @@ export async function apriAllegato(percorso, nome = '') {
     } finally { visore.caricamento = false; }
 }
 
+// PDF disegnato pagina per pagina con PDF.js (Safari dentro un riquadro mostra solo la prima pagina, rimpicciolita).
+// Le pagine si disegnano quando si avvicinano allo schermo e si liberano quando si allontanano, per non esaurire
+// la memoria dell'iPad con i manuali lunghi. Zoom con due dita o con − e +.
+let pdfjs = null;
+async function caricaPdfjs() {
+    if (!pdfjs) {
+        pdfjs = await import(new URL('../vendor/pdfjs-pdf.min.mjs', import.meta.url).href);
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs-pdf.worker.min.mjs', import.meta.url).href;
+    }
+    return pdfjs;
+}
+const ZOOM_MIN = 1, ZOOM_MAX = 4;
+
+export const PaginePdf = {
+    props: { url: String },
+    template: `
+      <div class="pdf" ref="scorri" @scroll.passive="scorrendo"
+           @gesturestart.prevent="inizioPinza" @gesturechange.prevent="pinza" @gestureend.prevent="finePinza">
+        <div v-if="errore" class="vuoto"><div class="vuoto-testo">{{ errore }}</div></div>
+        <div v-else-if="!pagine.length" class="vuoto"><div class="vuoto-titolo">Caricamento…</div></div>
+        <div class="pdf-pagine" ref="pagine" :style="{ width: zoom * 100 + '%' }">
+          <div v-for="(p, i) in pagine" :key="i" class="pdf-pagina" :data-indice="i" :style="{ aspectRatio: p.larghezza + ' / ' + p.altezza }">
+            <canvas></canvas>
+          </div>
+        </div>
+      </div>
+      <div v-if="pagine.length" class="pdf-comandi">
+        <button type="button" @click="cambiaZoom(zoom / 1.5)" :disabled="zoom <= ZOOM_MIN" aria-label="Rimpicciolisci">−</button>
+        <span>{{ pagina }} di {{ pagine.length }}</span>
+        <button type="button" @click="cambiaZoom(zoom * 1.5)" :disabled="zoom >= ZOOM_MAX" aria-label="Ingrandisci">+</button>
+      </div>`,
+    data() { return { pagine: [], pagina: 1, zoom: 1, errore: '', ZOOM_MIN, ZOOM_MAX }; },
+    async mounted() {
+        this.lavori = new Map();
+        this.visibili = new Set();
+        try {
+            const lib = await caricaPdfjs();
+            this.doc = await lib.getDocument({ url: this.url }).promise;
+            const pagine = [];
+            for (let n = 1; n <= this.doc.numPages; n++) {
+                const v = (await this.doc.getPage(n)).getViewport({ scale: 1 });
+                pagine.push({ larghezza: v.width, altezza: v.height });
+            }
+            this.pagine = pagine;
+            await nextTick();
+            this.osservatore = new IntersectionObserver(voci => {
+                for (const v of voci) {
+                    const i = Number(v.target.dataset.indice);
+                    if (v.isIntersecting) { this.visibili.add(i); this.disegna(i); }
+                    else { this.visibili.delete(i); this.libera(i); }
+                }
+            }, { root: this.$refs.scorri, rootMargin: '150% 0px' });
+            this.$refs.pagine.querySelectorAll('.pdf-pagina').forEach(el => this.osservatore.observe(el));
+        } catch (e) {
+            this.errore = 'Non riesco a mostrare il PDF: usa "Apri" in alto a destra.';
+        }
+    },
+    unmounted() {
+        this.osservatore?.disconnect();
+        this.doc?.destroy();
+    },
+    methods: {
+        tela(i) { return this.$refs.pagine?.querySelector('[data-indice="' + i + '"] canvas'); },
+        async disegna(i) {
+            const tela = this.tela(i);
+            if (!tela || !this.doc || tela.dataset.zoom === String(this.zoom)) return;
+            this.lavori.get(i)?.cancel();
+            const pagina = await this.doc.getPage(i + 1);
+            const { larghezza, altezza } = this.pagine[i];
+            // Nitida sullo schermo Retina, ma entro ~12 milioni di pixel per pagina (limite delle tele su iPad).
+            let scala = tela.parentElement.clientWidth * (window.devicePixelRatio || 1) / larghezza;
+            scala = Math.min(scala, Math.sqrt(12e6 / (larghezza * altezza)));
+            const viewport = pagina.getViewport({ scale: scala });
+            const lavoro = pagina.render({ canvasContext: tela.getContext('2d'), viewport,
+                                           canvas: Object.assign(tela, { width: Math.floor(viewport.width), height: Math.floor(viewport.height) }) });
+            this.lavori.set(i, lavoro);
+            try { await lavoro.promise; tela.dataset.zoom = String(this.zoom); } catch { /* annullato da un nuovo disegno */ }
+        },
+        libera(i) {
+            this.lavori.get(i)?.cancel();
+            const tela = this.tela(i);
+            if (tela) { tela.width = 0; tela.height = 0; delete tela.dataset.zoom; }
+        },
+        scorrendo() {
+            const s = this.$refs.scorri, centro = s.scrollTop + s.clientHeight / 2;
+            const el = [...this.$refs.pagine.children].find(p => p.offsetTop + p.offsetHeight > centro);
+            if (el) this.pagina = Number(el.dataset.indice) + 1;
+        },
+        /// Cambia lo zoom tenendo fermo il punto al centro dello schermo.
+        async cambiaZoom(nuovo) {
+            nuovo = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, nuovo));
+            const s = this.$refs.scorri;
+            const fx = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth, fy = (s.scrollTop + s.clientHeight / 2) / s.scrollHeight;
+            this.zoom = nuovo;
+            await nextTick();
+            s.scrollLeft = fx * s.scrollWidth - s.clientWidth / 2;
+            s.scrollTop = fy * s.scrollHeight - s.clientHeight / 2;
+            clearTimeout(this.attesa);
+            this.attesa = setTimeout(() => this.visibili.forEach(i => this.disegna(i)), 150);
+        },
+        // Pinza con due dita (eventi "gesture" di Safari): anteprima con transform, poi zoom vero alla fine.
+        inizioPinza() { this.$refs.pagine.style.transformOrigin = 'center ' + (this.$refs.scorri.scrollTop + this.$refs.scorri.clientHeight / 2) + 'px'; },
+        pinza(e) {
+            const scala = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * e.scale)) / this.zoom;
+            this.$refs.pagine.style.transform = 'scale(' + scala + ')';
+        },
+        finePinza(e) {
+            this.$refs.pagine.style.transform = '';
+            this.cambiaZoom(this.zoom * e.scale);
+        }
+    }
+};
+
 export const VisoreAllegato = {
-    components: { Icona },
+    components: { Icona, PaginePdf },
     template: `
       <Teleport to="body">
         <div v-if="visore.url || visore.caricamento || visore.errore" class="visore" role="dialog" :aria-label="visore.nome">
@@ -192,7 +305,7 @@ export const VisoreAllegato = {
             <div v-if="visore.caricamento" class="vuoto"><div class="vuoto-titolo">Caricamento…</div></div>
             <div v-else-if="visore.errore" class="vuoto"><div class="vuoto-testo">{{ visore.errore }}</div></div>
             <img v-else-if="visore.tipo === 'immagine'" :src="visore.url" :alt="visore.nome">
-            <iframe v-else-if="visore.tipo === 'pdf'" :src="visore.url" :title="visore.nome"></iframe>
+            <PaginePdf v-else-if="visore.tipo === 'pdf'" :key="visore.url" :url="visore.url"/>
             <div v-else class="vuoto"><Icona nome="documento" :dimensione="44"/>
               <div class="vuoto-titolo">{{ visore.nome }}</div>
               <div class="vuoto-testo">Questo tipo di file si apre con "Apri" in alto a destra.</div></div>

@@ -846,7 +846,18 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .visore-barra > :first-child { justify-self: start; }
 .visore-barra > :last-child { justify-self: end; text-decoration: none; }
 .visore-titolo { text-align: center; font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.visore-corpo { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: center; justify-content: center;
+.visore-corpo { position: relative; flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; display: flex; align-items: center; justify-content: center;
     padding-bottom: env(safe-area-inset-bottom); }
-.visore-corpo iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.pdf { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+.pdf > .vuoto { height: 100%; }
+.pdf-pagine { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 10px calc(70px + env(safe-area-inset-bottom));
+    box-sizing: border-box; min-width: 100%; }
+.pdf-pagina { width: 100%; max-width: none; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
+.pdf-pagina canvas { display: block; width: 100%; height: 100%; }
+.pdf-comandi { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--barra);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: var(--ombra-alta); font-size: 14px; font-variant-numeric: tabular-nums; }
+.pdf-comandi span { min-width: 70px; text-align: center; color: var(--secondario); }
+.pdf-comandi button { width: 36px; height: 36px; border-radius: 50%; font-size: 22px; color: var(--accento); }
+.pdf-comandi button:disabled { color: var(--terziario); }
 .visore-corpo img { max-width: 100%; max-height: 100%; object-fit: contain; }
