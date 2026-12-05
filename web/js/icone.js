@@ -1,6 +1,10 @@
 // Icone SVG semplici in stile SF Symbols (tratto arrotondato, 24×24).
 const P = {
     // sistemi
+    accensione: '<path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+    letto: '<path d="M3 19v-9M21 19v-5a3 3 0 0 0-3-3h-8v6M3 17h18"/><circle cx="6.5" cy="12.5" r="1.8"/>',
+    divano: '<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v4H3z"/><path d="M5 17v2M19 17v2"/>',
+    scrivania: '<path d="M3 9h18M5 9v11M19 9v11M13 9v6h6"/><path d="M8 9V5h5v4"/>',
     goccia: '<path d="M12 3c3.5 4.5 6 7.8 6 11a6 6 0 0 1-12 0c0-3.2 2.5-6.5 6-11z"/>',
     fulmine: '<path d="M13 2 5 13h6l-1 9 8-11h-6l1-9z"/>',
     fiamma: '<path d="M12 2c.6 3.4 2.9 5.4 4.7 7.9C18.2 12 19 13.7 19 15.6a7 7 0 0 1-14 0c0-2.6 1.3-4.7 3.1-6.3.2 2 1 3.4 2.4 4.2-.4-3.8.3-7.6 1.5-11.5z"/>',

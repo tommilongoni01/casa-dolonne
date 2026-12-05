@@ -227,6 +227,15 @@ create table if not exists letture_deposito (
     note text not null default ''
 );
 
+-- Stanze del riscaldamento: stato di tutte le stanze dopo ogni cambio (vedi aggiornamento-23).
+create table if not exists riscaldamento (
+    id uuid primary key default gen_random_uuid(),
+    momento timestamptz not null default now(),
+    stanze jsonb not null default '{}',
+    autore text not null default '',
+    note text not null default ''
+);
+
 -- Bollette luce, una per bimestre (vedi aggiornamento-14).
 create table if not exists bollette (
     id uuid primary key default gen_random_uuid(),
@@ -289,7 +298,7 @@ begin
     foreach tabella in array array[
         'membri', 'sezioni', 'contatti', 'guide', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'carichi_pellet',
-        'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni'
+        'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento'
     ] loop
         execute format('alter table %I enable row level security', tabella);
         execute format('drop policy if exists "lettura familiari" on %I', tabella);

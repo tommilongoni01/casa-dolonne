@@ -8,11 +8,12 @@ import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
     statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati, consumoCenere,
     prodottoDi, prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, sezioneDi, nomeMovimento, nomeEsecuzione,
-    coloreImpianto, fornitoreContratto, lettureDeposito, PIANI, STATI_PIANO, analisiScorta, sottoScorta,
+    coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    CONFIGURAZIONI_RISCALDAMENTO, configurazioneRiscaldamento
+    CONFIGURAZIONI_RISCALDAMENTO, configurazioneRiscaldamento, cronologiaRiscaldamento
 } from '../logic.js';
+import { StanzeRiscaldamento } from './riscaldamento.js';
 
 // ---------------------------------------------------------------------
 // Pagina principale
@@ -49,6 +50,10 @@ export const OperazionePagina = {
           </template>
 
           <!-- Gestione scorte: giacenza, acquisti, consumi e grafici -->
+          <template v-if="o.tipo === 'pellet'">
+            <h2 class="sezione-operazione">Riscaldamento</h2>
+            <StanzeRiscaldamento/>
+          </template>
           <template v-if="usaProdotti && prodottoScelto">
             <h2 class="sezione-operazione">Gestione scorte</h2>
             <div v-if="prodottiScorta.length > 1" class="segmenti">
@@ -637,20 +642,17 @@ const DepositoPellet = {
           <CampoData v-model="b.momento" etichetta="Data e ora" con-ora/>
           <CampoNumero v-model="b.kg" etichetta="Pellet nel deposito" unita="kg"/>
         </Gruppo>
-        <Gruppo titolo="Impianto">
-          <CampoScelta v-for="p in PIANI" :key="p" v-model="b.piani[p]" :etichetta="p" :opzioni="statiPiano"/>
-        </Gruppo>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
-    data() { return { acquisto: false, lettura: null, tutti: false, b: {}, PIANI }; },
+    data() { return { acquisto: false, lettura: null, tutti: false, b: {} }; },
     watch: {
         lettura(v) {
             if (!v) return;
-            const l = v.voce ?? {}, ultima = this.letture[0];
-            // Nuova lettura: data e ora di adesso, stato dei piani come nell'ultima lettura.
-            const piani = Object.fromEntries(PIANI.map(p => [p, (l.piani ?? ultima?.piani ?? {})[p] ?? 'off']));
-            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, piani, note: l.note ?? '' };
+            const l = v.voce ?? {};
+            // Nuova lettura: data e ora di adesso. Le stanze accese si segnano nella sezione Riscaldamento;
+            // le vecchie letture tengono lo stato per piano con cui erano state salvate.
+            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, piani: l.piani ?? {}, note: l.note ?? '' };
         }
     },
     computed: {
@@ -659,22 +661,21 @@ const DepositoPellet = {
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
         basso() { return sottoScorta(this.prodotto); },
         punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); },
-        /// Colore di ogni tratto del grafico: la configurazione dei piani della lettura da cui parte.
-        coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l).colore); },
+        cronologia() { return cronologiaRiscaldamento(); },
+        /// Colore di ogni tratto del grafico: le stanze accese al momento della lettura da cui parte.
+        coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l, this.cronologia).colore); },
         legendaTratti() {
-            const usate = new Set([...this.letture].slice(1).map(l => configurazioneRiscaldamento(l).id));
+            const usate = new Set([...this.letture].slice(1).map(l => configurazioneRiscaldamento(l, this.cronologia).id));
             return CONFIGURAZIONI_RISCALDAMENTO.filter(c => usate.has(c.id));
-        },
-        statiPiano() { return STATI_PIANO.map(([valore, nome]) => ({ valore, nome })); }
+        }
     },
     methods: {
         puoModificare, quantitaScorta, calcoliCarico,
         /// Consumo rispetto alla lettura precedente (positivo = pellet bruciato).
         delta(i) { const prima = this.letture[i + 1]; return prima ? Number(prima.kg) - Number(this.letture[i].kg) : null; },
         descriviPiani(l) {
-            const nomi = Object.fromEntries(STATI_PIANO);
-            const accesi = PIANI.filter(p => (l.piani ?? {})[p] && l.piani[p] !== 'off').map(p => `${p} ${nomi[l.piani[p]].toLowerCase()}`);
-            return [accesi.join(' · ') || (Object.keys(l.piani ?? {}).length ? 'Tutto spento' : ''), l.note].filter(Boolean).join(' · ');
+            const conStato = this.cronologia.some(c => new Date(c.momento) <= new Date(l.momento));
+            return [conStato ? configurazioneRiscaldamento(l, this.cronologia).nome : '', l.note].filter(Boolean).join(' · ');
         },
         async salvaLettura() {
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
@@ -1217,7 +1218,7 @@ const AllegatiFoglio = {
 };
 
 // Le sezioni vengono registrate come componenti locali della pagina operazione.
-OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, DepositoPellet };
+OperazionePagina.components = { StanzeRiscaldamento, MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, DepositoPellet };
 CambioAcqua.components = { AvvioFoglio };
 MisurePH.components = { MisuraFoglio };
 Storico.components = { InterventoFoglio, AllegatiFoglio };
