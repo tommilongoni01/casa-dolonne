@@ -169,7 +169,8 @@ export async function apriAllegato(percorso, nome = '') {
     Object.assign(visore, { url: '', nome: nome || percorso.split('/').pop(), tipo: '', caricamento: true, errore: '' });
     try {
         const url = /^https?:\/\//i.test(percorso) ? percorso : await urlFile(percorso);
-        const nomeFile = (nome || percorso).toLowerCase();
+        // Il tipo si capisce dal file salvato (il nome mostrato può mancare o essere generico).
+        const nomeFile = (/\.\w{3,4}(\?|$)/.test(percorso.split('?')[0]) ? percorso.split('?')[0] : nome || percorso).toLowerCase();
         visore.tipo = /\.(jpe?g|png|gif|heic|webp)(\?|$)/.test(nomeFile) ? 'immagine' : /\.pdf(\?|$)/.test(nomeFile) ? 'pdf' : 'altro';
         visore.url = url;
     } catch (e) {
@@ -211,49 +212,77 @@ export const PaginePdf = {
     data() { return { pagine: [], pagina: 1, zoom: 1, errore: '', ZOOM_MIN, ZOOM_MAX }; },
     async mounted() {
         this.lavori = new Map();
+        this.turni = {};
         this.visibili = new Set();
         try {
             const lib = await caricaPdfjs();
-            this.doc = await lib.getDocument({ url: this.url }).promise;
+            if (this.chiuso) return;
+            // Niente OffscreenCanvas: su Safari per iPad dà problemi di memoria con le scansioni.
+            this.doc = await lib.getDocument({ url: this.url, isOffscreenCanvasSupported: false }).promise;
             const pagine = [];
             for (let n = 1; n <= this.doc.numPages; n++) {
                 const v = (await this.doc.getPage(n)).getViewport({ scale: 1 });
+                if (this.chiuso) return;
                 pagine.push({ larghezza: v.width, altezza: v.height });
             }
             this.pagine = pagine;
             await nextTick();
+            if (this.chiuso || !this.$refs.pagine) return;
             this.osservatore = new IntersectionObserver(voci => {
                 for (const v of voci) {
                     const i = Number(v.target.dataset.indice);
                     if (v.isIntersecting) { this.visibili.add(i); this.disegna(i); }
                     else { this.visibili.delete(i); this.libera(i); }
                 }
-            }, { root: this.$refs.scorri, rootMargin: '150% 0px' });
+            }, { root: this.$refs.scorri, rootMargin: '100% 0px' });
             this.$refs.pagine.querySelectorAll('.pdf-pagina').forEach(el => this.osservatore.observe(el));
         } catch (e) {
-            this.errore = 'Non riesco a mostrare il PDF: usa "Apri" in alto a destra.';
+            if (!this.chiuso) this.errore = 'Non riesco a mostrare il PDF: usa "Apri" in alto a destra.';
         }
     },
     unmounted() {
+        // Chiuso anche a metà caricamento: i passaggi ancora in corso si fermano.
+        this.chiuso = true;
         this.osservatore?.disconnect();
+        this.lavori.forEach(l => l.cancel());
+        this.$refs.pagine?.querySelectorAll('canvas').forEach(t => { t.width = 0; t.height = 0; });
         this.doc?.destroy();
     },
     methods: {
         tela(i) { return this.$refs.pagine?.querySelector('[data-indice="' + i + '"] canvas'); },
-        async disegna(i) {
+        /// Disegna una pagina. Se l'iPad non ha più memoria per le tele (getContext restituisce null)
+        /// libera le pagine lontane e riprova a risoluzione più bassa.
+        async disegna(i, riduzione = 1) {
             const tela = this.tela(i);
-            if (!tela || !this.doc || tela.dataset.zoom === String(this.zoom)) return;
+            if (!tela || !this.doc || this.chiuso || tela.dataset.zoom === String(this.zoom)) return;
             this.lavori.get(i)?.cancel();
-            const pagina = await this.doc.getPage(i + 1);
-            const { larghezza, altezza } = this.pagine[i];
-            // Nitida sullo schermo Retina, ma entro ~12 milioni di pixel per pagina (limite delle tele su iPad).
-            let scala = tela.parentElement.clientWidth * (window.devicePixelRatio || 1) / larghezza;
-            scala = Math.min(scala, Math.sqrt(12e6 / (larghezza * altezza)));
-            const viewport = pagina.getViewport({ scale: scala });
-            const lavoro = pagina.render({ canvasContext: tela.getContext('2d'), viewport,
-                                           canvas: Object.assign(tela, { width: Math.floor(viewport.width), height: Math.floor(viewport.height) }) });
-            this.lavori.set(i, lavoro);
-            try { await lavoro.promise; tela.dataset.zoom = String(this.zoom); } catch { /* annullato da un nuovo disegno */ }
+            const turno = (this.turni[i] = (this.turni[i] ?? 0) + 1);
+            try {
+                const pagina = await this.doc.getPage(i + 1);
+                if (this.chiuso || turno !== this.turni[i] || !tela.isConnected) return;
+                const { larghezza, altezza } = this.pagine[i];
+                // Nitida sullo schermo Retina, ma entro ~6 milioni di pixel per pagina (memoria delle tele su iPad).
+                let scala = tela.parentElement.clientWidth * (window.devicePixelRatio || 1) / larghezza;
+                scala = Math.min(scala, Math.sqrt(6e6 / (larghezza * altezza))) * riduzione;
+                const viewport = pagina.getViewport({ scale: scala });
+                tela.width = Math.floor(viewport.width); tela.height = Math.floor(viewport.height);
+                const contesto = tela.getContext('2d');
+                if (!contesto) throw new Error('memoria');
+                const lavoro = pagina.render({ canvasContext: contesto, viewport });
+                this.lavori.set(i, lavoro);
+                await lavoro.promise;
+                tela.dataset.zoom = String(this.zoom);
+            } catch (e) {
+                if (e?.name === 'RenderingCancelledException' || this.chiuso || turno !== this.turni[i]) return;
+                if (riduzione > 0.3) {
+                    this.$refs.pagine?.querySelectorAll('.pdf-pagina').forEach(el => {
+                        const j = Number(el.dataset.indice);
+                        if (!this.visibili.has(j)) this.libera(j);
+                    });
+                    tela.width = 0; tela.height = 0;
+                    return this.disegna(i, riduzione / 2);
+                }
+            }
         },
         libera(i) {
             this.lavori.get(i)?.cancel();
@@ -261,6 +290,7 @@ export const PaginePdf = {
             if (tela) { tela.width = 0; tela.height = 0; delete tela.dataset.zoom; }
         },
         scorrendo() {
+            if (!this.$refs.pagine) return;
             const s = this.$refs.scorri, centro = s.scrollTop + s.clientHeight / 2;
             const el = [...this.$refs.pagine.children].find(p => p.offsetTop + p.offsetHeight > centro);
             if (el) this.pagina = Number(el.dataset.indice) + 1;
@@ -269,6 +299,7 @@ export const PaginePdf = {
         async cambiaZoom(nuovo) {
             nuovo = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, nuovo));
             const s = this.$refs.scorri;
+            if (!s) return;
             const fx = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth, fy = (s.scrollTop + s.clientHeight / 2) / s.scrollHeight;
             this.zoom = nuovo;
             await nextTick();
@@ -278,12 +309,14 @@ export const PaginePdf = {
             this.attesa = setTimeout(() => this.visibili.forEach(i => this.disegna(i)), 150);
         },
         // Pinza con due dita (eventi "gesture" di Safari): anteprima con transform, poi zoom vero alla fine.
-        inizioPinza() { this.$refs.pagine.style.transformOrigin = 'center ' + (this.$refs.scorri.scrollTop + this.$refs.scorri.clientHeight / 2) + 'px'; },
+        inizioPinza() { if (this.$refs.pagine) this.$refs.pagine.style.transformOrigin = 'center ' + (this.$refs.scorri.scrollTop + this.$refs.scorri.clientHeight / 2) + 'px'; },
         pinza(e) {
+            if (!this.$refs.pagine) return;
             const scala = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * e.scale)) / this.zoom;
             this.$refs.pagine.style.transform = 'scale(' + scala + ')';
         },
         finePinza(e) {
+            if (!this.$refs.pagine) return;
             this.$refs.pagine.style.transform = '';
             this.cambiaZoom(this.zoom * e.scale);
         }

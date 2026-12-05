@@ -297,7 +297,7 @@ export const ContrattoPagina = {
             <template #fine><BadgeScadenza :data="fine" :stato="stato"/></template>
           </Riga>
           <Riga titolo="Tacito rinnovo" :valore="contratto.rinnovo_automatico ? 'Sì' : 'No'"/>
-          <Riga titolo="Avviso di scadenza" :valore="conAvviso(contratto) ? contratto.preavviso_giorni + ' giorni prima' : 'No'"/>
+          <Riga titolo="Avviso di scadenza" :valore="conAvviso(contratto) ? (contratto.preavviso_giorni ?? 30) + ' giorni prima' : 'No'"/>
         </Gruppo>
         <!-- Interventi previsti dal contratto e quelli registrati quest'anno (nelle Manutenzioni dell'impianto) -->
         <Gruppo v-if="contratto.interventi_anno > 0" titolo="Interventi"
