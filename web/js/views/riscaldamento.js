@@ -4,8 +4,8 @@
 import { db, stato, salva, elimina, puoModificare } from '../store.js';
 import * as f from '../format.js';
 import {
-    PIANI_CASA, STANZE, STATI_STANZA, nomeStatoStanza, statoStanza, cronologiaRiscaldamento,
-    configurazioneStanze, riepilogoStanze
+    PIANI_CASA, STANZE, PISCINA, STATI_STANZA, nomeStatoStanza, statoStanza, cronologiaRiscaldamento,
+    configurazioneStanze, riepilogoStanze, nomeCombinazione
 } from '../logic.js';
 
 const ICONE_STATO = { on: 'fiamma', antigelo: 'neve', off: 'accensione' };
@@ -18,9 +18,11 @@ const SCENE = [
 ];
 
 /// "Accese: Sala, Studio · Antigelo: Piscina" (solo le stanze cambiate rispetto a prima).
+const TUTTE = [...STANZE, PISCINA];
+
 function descriviDifferenze(prima, dopo) {
-    const cambiate = STANZE.filter(s => statoStanza(prima, s.id) !== statoStanza(dopo, s.id));
-    if (!cambiate.length) return riepilogoStanze(dopo);
+    const cambiate = TUTTE.filter(s => statoStanza(prima, s.id) !== statoStanza(dopo, s.id));
+    if (!cambiate.length) return nomeCombinazione(dopo);
     const scena = SCENE.find(sc => STANZE.every(s => statoStanza(dopo, s.id) === sc.stato));
     if (scena && cambiate.length > 2) return scena.nome;
     const gruppi = { on: 'Accese', antigelo: 'Antigelo', off: 'Spente' };
@@ -35,7 +37,7 @@ export const StanzeRiscaldamento = {
         <div class="stanze-riepilogo">
           <span class="stanze-pallino" :style="{ background: configurazione.colore }"></span>
           <div>
-            <div class="stanze-stato">{{ riepilogo }}</div>
+            <div class="stanze-stato">{{ configurazione.nome }}</div>
             <div class="stanze-quando">{{ sottotitolo }}</div>
           </div>
         </div>
@@ -64,6 +66,21 @@ export const StanzeRiscaldamento = {
           </div>
         </section>
         <p v-if="puoModificare()" class="stanze-nota">{{ notaUso }}</p>
+
+        <!-- Piscina: impianto a parte (non a pavimento) che consuma pellet; un tocco la accende o la spegne -->
+        <section class="stanze-piano">
+          <div class="stanze-piano-testa"><span>Piscina</span></div>
+          <div class="stanze-griglia">
+            <button type="button" class="stanza" :class="'stato-' + st(PISCINA.id)" :disabled="!puoModificare()" @click="applica({ [PISCINA.id]: st(PISCINA.id) === 'on' ? 'off' : 'on' })">
+              <span class="stanza-icona"><Icona :nome="PISCINA.icona"/></span>
+              <span class="stanza-testi">
+                <span class="stanza-nome">Riscaldamento piscina</span>
+                <span class="stanza-stato">{{ st(PISCINA.id) === 'on' ? 'Acceso' : 'Spento' }}</span>
+              </span>
+            </button>
+          </div>
+        </section>
+        <p class="stanze-nota">Impianto a parte, non a pavimento: anche lui consuma pellet.</p>
 
         <Gruppo v-if="cambi.length" titolo="Cronologia">
           <RigaScorrevole v-for="c in (tutti ? cambi : cambi.slice(0, 3))" :key="c.id" tabella="riscaldamento" :id="c.id" cosa="il cambio"
@@ -98,11 +115,14 @@ export const StanzeRiscaldamento = {
           <Gruppo v-for="p in PIANI_CASA" :key="p.piano" :titolo="p.nome">
             <CampoScelta v-for="s in p.stanze" :key="s.id" v-model="b.stanze[s.id]" :etichetta="s.nome" :opzioni="opzioniStato"/>
           </Gruppo>
+          <Gruppo titolo="Piscina">
+            <CampoScelta v-model="b.stanze[PISCINA.id]" etichetta="Riscaldamento piscina" :opzioni="opzioniPiscina"/>
+          </Gruppo>
           <Gruppo><Riga distruttiva titolo="Elimina cambio" @click="eliminaCambio"/></Gruppo>
         </Foglio>
       </div>`,
     data() {
-        return { scheda: null, modifica: null, b: {}, tutti: false, PIANI_CASA, STATI_STANZA, SCENE, ICONE_STATO,
+        return { scheda: null, modifica: null, b: {}, tutti: false, PIANI_CASA, PISCINA, STATI_STANZA, SCENE, ICONE_STATO,
                  notaUso: "Tocca una stanza per accenderla o spegnerla; tienila premuta per scegliere l'antigelo." };
     },
     computed: {
@@ -113,8 +133,8 @@ export const StanzeRiscaldamento = {
         configurazione() { return configurazioneStanze(this.attuali); },
         riepilogo() { return riepilogoStanze(this.attuali); },
         sottotitolo() {
-            const parti = [this.configurazione.nome === this.riepilogo ? '' : this.configurazione.nome, this.ultimo ? this.testoUltimo : ''];
-            return parti.filter(Boolean).join(' · ') || 'Nessun cambio registrato';
+            const parti = [this.riepilogo === this.configurazione.nome ? '' : this.riepilogo, this.ultimo ? this.testoUltimo : 'Nessun cambio registrato'];
+            return parti.filter(Boolean).join(' · ');
         },
         testoUltimo() { return 'dal ' + f.dataOra(this.ultimo.momento) + (this.ultimo.autore ? ' · ' + this.ultimo.autore : ''); },
         statoScheda() {
@@ -131,7 +151,8 @@ export const StanzeRiscaldamento = {
             });
             return elenco.reverse().slice(0, 5);
         },
-        opzioniStato() { return STATI_STANZA.map(([valore, nome]) => ({ valore, nome })); }
+        opzioniStato() { return STATI_STANZA.map(([valore, nome]) => ({ valore, nome })); },
+        opzioniPiscina() { return [{ valore: 'on', nome: 'Acceso' }, { valore: 'off', nome: 'Spento' }]; }
     },
     methods: {
         puoModificare, nomeStatoStanza,
@@ -158,8 +179,8 @@ export const StanzeRiscaldamento = {
         },
         tutte(v) { this.applica(Object.fromEntries(STANZE.map(s => [s.id, v]))); },
         async applica(nuove) {
-            const stanze = { ...Object.fromEntries(STANZE.map(s => [s.id, this.st(s.id)])), ...nuove };
-            if (STANZE.every(s => stanze[s.id] === this.st(s.id))) return;
+            const stanze = { ...Object.fromEntries(TUTTE.map(s => [s.id, this.st(s.id)])), ...nuove };
+            if (TUTTE.every(s => stanze[s.id] === this.st(s.id))) return;
             const autore = stato.membro?.nome || stato.utente?.email || '';
             const adesso = new Date().toISOString(), ultimo = this.cronologia[0];
             // Più tocchi di seguito (entro 3 minuti, della stessa persona) diventano un solo cambio nella cronologia.
@@ -167,7 +188,7 @@ export const StanzeRiscaldamento = {
             await salva('riscaldamento', unisci ? { ...ultimo, momento: adesso, stanze } : { momento: adesso, stanze, autore, note: '' });
         },
         modificaCambio(c) {
-            this.b = { momento: c.momento, stanze: Object.fromEntries(STANZE.map(s => [s.id, statoStanza(c.stanze, s.id)])) };
+            this.b = { momento: c.momento, stanze: Object.fromEntries(TUTTE.map(s => [s.id, statoStanza(c.stanze, s.id)])) };
             this.modifica = c;
         },
         async salvaModifica() {

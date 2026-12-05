@@ -891,7 +891,7 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .stato-on .stanza-stato { color: var(--arancione); font-weight: 500; }
 .stato-antigelo .stanza-icona { background: #5AC8FA; color: #fff; }
 .stato-antigelo .stanza-stato { color: #2F9BD0; font-weight: 500; }
-.stanze-nota { margin: -6px 4px 4px; font-size: 13px; color: var(--secondario); }
+.stanze-nota { margin: -6px 4px 22px; font-size: 13px; color: var(--secondario); }
 .casa-stanze > .gruppo { margin-left: -16px; margin-right: -16px; }
 .stati-stanza { display: flex; flex-direction: column; gap: 10px; margin: 6px 16px 8px; }
 .stato-stanza { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra);

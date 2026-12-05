@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    CONFIGURAZIONI_RISCALDAMENTO, configurazioneRiscaldamento, cronologiaRiscaldamento
+    configurazioneRiscaldamento, cronologiaRiscaldamento
 } from '../logic.js';
 import { StanzeRiscaldamento } from './riscaldamento.js';
 
@@ -664,9 +664,14 @@ const DepositoPellet = {
         cronologia() { return cronologiaRiscaldamento(); },
         /// Colore di ogni tratto del grafico: le stanze accese al momento della lettura da cui parte.
         coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l, this.cronologia).colore); },
+        /// Una voce per ogni combinazione usata nei tratti (l'ultima lettura non apre un tratto), in ordine di tempo.
         legendaTratti() {
-            const usate = new Set([...this.letture].slice(1).map(l => configurazioneRiscaldamento(l, this.cronologia).id));
-            return CONFIGURAZIONI_RISCALDAMENTO.filter(c => usate.has(c.id));
+            const usate = new Map();
+            for (const l of [...this.letture].slice(1).reverse()) {
+                const c = configurazioneRiscaldamento(l, this.cronologia);
+                if (!usate.has(c.nome)) usate.set(c.nome, c);
+            }
+            return [...usate.values()];
         }
     },
     methods: {

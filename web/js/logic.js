@@ -67,28 +67,30 @@ export const quantitaScorta = (p, valore) => quantita(Number(valore) * unitaScor
 export const lettureDeposito = prodotto => db.letture_deposito.filter(l => l.prodotto_id === prodotto.id)
     .sort((a, b) => b.momento.localeCompare(a.momento));
 
-/// Stanze riscaldate dall'impianto a pellet, per piano (dall'alto in basso, come in Casa di Apple).
+/// Stanze del riscaldamento a pavimento, per piano (dall'alto in basso, come in Casa di Apple).
+/// "f" = nome femminile, "plurale" = più stanze (per scrivere "Sala accesa", "Studio acceso", "Camere Ospiti accese").
 export const PIANI_CASA = [
-    { piano: 1, nome: 'Piano +1', stanze: [
+    { piano: 1, nome: 'Piano +1', breve: '+1', stanze: [
+        { id: 'matrimoniale', nome: 'Camera Matrimoniale', icona: 'letto', f: true },
         { id: 'studio', nome: 'Studio', icona: 'scrivania' },
-        { id: 'ragazzi', nome: 'Camera Ragazzi', icona: 'letto' },
-        { id: 'matrimoniale', nome: 'Camera Matrimoniale', icona: 'letto' }] },
-    { piano: 0, nome: 'Piano terra', stanze: [
-        { id: 'sala', nome: 'Sala', icona: 'divano' }] },
-    { piano: -1, nome: 'Piano −1', stanze: [
-        { id: 'spa', nome: 'Taverna/Spa', icona: 'bolle' },
-        { id: 'piscina', nome: 'Piscina', icona: 'piscina' },
-        { id: 'ospiti', nome: 'Camere Ospiti', icona: 'letto' }] }
+        { id: 'ragazzi', nome: 'Camera Ragazzi', icona: 'letto', f: true }] },
+    { piano: 0, nome: 'Piano terra', breve: 'terra', stanze: [
+        { id: 'sala', nome: 'Sala', icona: 'divano', f: true }] },
+    { piano: -1, nome: 'Piano −1', breve: '−1', stanze: [
+        { id: 'spa', nome: 'Taverna/Spa', icona: 'bolle', f: true },
+        { id: 'ospiti', nome: 'Camere Ospiti', icona: 'letto', f: true, plurale: true }] }
 ];
 export const STANZE = PIANI_CASA.flatMap(p => p.stanze.map(s => ({ ...s, piano: p.piano })));
+/// Riscaldamento della piscina: impianto a parte (non a pavimento) che consuma pellet; solo acceso o spento.
+export const PISCINA = { id: 'piscina', nome: 'Piscina', icona: 'piscina', f: true };
 export const STATI_STANZA = [['on', 'Acceso'], ['antigelo', 'Antigelo'], ['off', 'Spento']];
 export const nomeStatoStanza = st => Object.fromEntries(STATI_STANZA)[st] ?? 'Spento';
 
 /// Le vecchie letture del deposito avevano lo stato per piano: P0 = Sala, P1 = le tre stanze del +1,
-/// Spa = Taverna/Spa, P-1 = Camere Ospiti; Stand-by = Antigelo. La Piscina allora non c'era.
+/// Spa = Taverna/Spa, P-1 = Camere Ospiti; Stand-by = Antigelo. La Piscina allora non si segnava.
 const STANZE_DEI_PIANI = { P0: ['sala'], P1: ['studio', 'ragazzi', 'matrimoniale'], Spa: ['spa'], 'P-1': ['ospiti'] };
 export function stanzeDaPiani(piani) {
-    const stanze = { piscina: 'off' };
+    const stanze = { [PISCINA.id]: 'off' };
     for (const [piano, ids] of Object.entries(STANZE_DEI_PIANI)) {
         const v = piani?.[piano];
         for (const id of ids) stanze[id] = v === 'on' ? 'on' : v === 'standby' ? 'antigelo' : 'off';
@@ -112,31 +114,66 @@ export function stanzeAl(momento, cronologia = cronologiaRiscaldamento()) {
 }
 export const statoStanza = (stanze, id) => stanze?.[id] ?? 'off';
 
-/// Configurazione del riscaldamento, per colorare il grafico del deposito:
-/// piano terra e +1 (azzurro), anche Taverna/Spa (blu scuro), anche Piano −1 (viola),
-/// solo antigelo (grigio-azzurro), tutto spento (arancione).
-export const CONFIGURAZIONI_RISCALDAMENTO = [
-    { id: 'spento', nome: 'Tutto spento', colore: '#FF9500' },
-    { id: 'antigelo', nome: 'Solo antigelo', colore: '#8FA3B8' },
-    { id: 'piani', nome: 'Piano terra e +1', colore: '#5AC8FA' },
-    { id: 'spa', nome: 'Con Taverna/Spa', colore: '#1D4ED8' },
-    { id: 'p-1', nome: 'Con Piano −1', colore: '#AF52DE' }
-];
+const elenco = nomi => nomi.length > 1 ? nomi.slice(0, -1).join(', ') + ' e ' + nomi.at(-1) : nomi[0];
+
+/// Nome della combinazione, per piani: "Piano terra e +1 accesi", "Piano +1 acceso · Piano −1 antigelo",
+/// "Sala e Studio accesi · resto antigelo", "Tutto in antigelo", "Solo Piscina", "… + Piscina".
+export function nomeCombinazione(stanze) {
+    const piscina = statoStanza(stanze, PISCINA.id) === 'on';
+    const con = STANZE.filter(s => statoStanza(stanze, s.id) === 'on');
+    const gelo = STANZE.filter(s => statoStanza(stanze, s.id) === 'antigelo');
+    let nome;
+    if (!con.length && !gelo.length) return piscina ? 'Solo Piscina' : 'Tutto spento';
+    if (gelo.length === STANZE.length) nome = 'Tutto in antigelo';
+    else if (con.length === STANZE.length) nome = 'Tutto acceso';
+    else {
+        // Un piano tutto nello stesso stato si chiama per nome ("Piano terra e +1"), altrimenti le sue stanze.
+        const ordine = [0, 1, -1].map(n => PIANI_CASA.find(p => p.piano === n));
+        const descrivi = (scelte, st) => {
+            let piani = ordine.filter(p => p.stanze.every(s => statoStanza(stanze, s.id) === st));
+            // Il piano terra da solo (ha solo la Sala) si chiama con il nome della stanza.
+            if (piani.length === 1 && piani[0].stanze.length === 1) piani = [];
+            const posizione = s => ordine.findIndex(p => p.piano === s.piano);
+            const sciolte = scelte.filter(s => !piani.some(p => p.piano === s.piano)).sort((x, y) => posizione(x) - posizione(y));
+            const parti = [];
+            if (piani.length) parti.push('Piano ' + elenco(piani.map(p => p.breve)));
+            if (sciolte.length) parti.push(elenco(sciolte.map(s => s.nome)));
+            const unita = piani.length + sciolte.length;
+            return { testo: elenco(parti), plurale: unita > 1 || sciolte.some(s => s.plurale),
+                     femminile: !piani.length && sciolte.every(s => s.f) };
+        };
+        const parti = [];
+        if (con.length) {
+            const d = descrivi(con, 'on');
+            parti.push(d.testo + ' ' + (d.plurale ? (d.femminile ? 'accese' : 'accesi') : (d.femminile ? 'accesa' : 'acceso')));
+        }
+        if (gelo.length) parti.push(con.length && con.length + gelo.length === STANZE.length ? 'resto antigelo' : descrivi(gelo, 'antigelo').testo + ' antigelo');
+        nome = parti.join(' · ');
+    }
+    return piscina ? nome + ' + Piscina' : nome;
+}
+
+/// Colore della combinazione nel grafico del deposito: piano terra e +1 (azzurro), anche Taverna/Spa (blu scuro),
+/// anche Camere Ospiti (viola), solo antigelo (grigio-azzurro), solo Piscina (verde acqua), tutto spento (arancione).
+export const COLORI_RISCALDAMENTO = {
+    spento: '#FF9500', piscina: '#30B0C7', antigelo: '#8FA3B8', piani: '#5AC8FA', spa: '#1D4ED8', 'p-1': '#AF52DE'
+};
 export function configurazioneStanze(stanze) {
     const acceso = id => statoStanza(stanze, id) === 'on';
-    const id = acceso('ospiti') || acceso('piscina') ? 'p-1' : acceso('spa') ? 'spa'
-        : ['sala', 'studio', 'ragazzi', 'matrimoniale'].some(acceso) ? 'piani'
-        : STANZE.some(s => statoStanza(stanze, s.id) === 'antigelo') ? 'antigelo' : 'spento';
-    return CONFIGURAZIONI_RISCALDAMENTO.find(c => c.id === id);
+    const id = acceso('ospiti') ? 'p-1' : acceso('spa') ? 'spa'
+        : STANZE.some(s => acceso(s.id)) ? 'piani'
+        : STANZE.some(s => statoStanza(stanze, s.id) === 'antigelo') ? 'antigelo'
+        : acceso(PISCINA.id) ? 'piscina' : 'spento';
+    return { id, nome: nomeCombinazione(stanze), colore: COLORI_RISCALDAMENTO[id] };
 }
 /// Configurazione in vigore al momento di una lettura del deposito.
 export const configurazioneRiscaldamento = (lettura, cronologia) => configurazioneStanze(stanzeAl(lettura.momento, cronologia));
 
-/// Riepilogo breve: "3 accese · 2 in antigelo", "Tutto spento".
+/// Riepilogo breve delle stanze: "3 stanze accese · 2 in antigelo" (vuoto se sono tutte spente).
 export function riepilogoStanze(stanze) {
     const conta = st => STANZE.filter(s => statoStanza(stanze, s.id) === st).length;
     const on = conta('on'), gelo = conta('antigelo');
-    return [on ? `${on} ${on === 1 ? 'accesa' : 'accese'}` : '', gelo ? `${gelo} in antigelo` : ''].filter(Boolean).join(' · ') || 'Tutto spento';
+    return [on ? `${on} ${on === 1 ? 'stanza accesa' : 'stanze accese'}` : '', gelo ? `${gelo} in antigelo` : ''].filter(Boolean).join(' · ');
 }
 
 const isoLocale = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
