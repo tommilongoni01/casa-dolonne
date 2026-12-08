@@ -12,9 +12,16 @@ export const nomeCategoriaGuida = c => (CATEGORIE_GUIDE.find(([id]) => id === (c
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
 
-/// Guide di un impianto, divise per categoria (solo le categorie con almeno una guida).
+/// Impianti di una guida (le guide di prima ne avevano uno solo, in sezione_id). Le guide "generali" valgono per tutti.
+export const impiantiGuida = d => (d.sezioni?.length ? d.sezioni : (d.sezione_id ? [d.sezione_id] : []));
+export const guidaDiImpianto = (d, sezioneId) => !d.prodotto_id && (d.generale || impiantiGuida(d).includes(sezioneId));
+/// "Generale" oppure i nomi degli impianti della guida.
+export const nomiImpiantiGuida = d => d.generale ? 'Generale'
+    : impiantiGuida(d).map(id => db.sezioni.find(s => s.id === id)?.nome).filter(Boolean).join(', ');
+
+/// Guide di un impianto (anche quelle generali), divise per categoria (solo le categorie con almeno una guida).
 export function guidePerCategoria(sezioneId) {
-    const guide = db.documenti.filter(d => d.sezione_id === sezioneId && !d.prodotto_id).sort(ordinaTitoli);
+    const guide = db.documenti.filter(d => guidaDiImpianto(d, sezioneId)).sort(ordinaTitoli);
     return CATEGORIE_GUIDE
         .map(([id, nome]) => ({ id, nome, guide: guide.filter(g => categoriaGuida(g) === id) }))
         .filter(c => c.guide.length);
@@ -28,7 +35,8 @@ function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
 // ---------------------------------------------------------------------
 export const RigaDocumento = {
     // conImpianto: mostra anche l'impianto (es. nei risultati della ricerca); conCategoria: anche la categoria.
-    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean },
+    // altriImpianti: id dell'impianto del gruppo in cui compare; se la guida vale anche per altri, li elenca.
+    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean, altriImpianti: String },
     emits: ['modifica'],
     template: `
       <RigaScorrevole tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
@@ -38,9 +46,11 @@ export const RigaDocumento = {
         icona() { return /\.(jpe?g|png|heic|gif)$/i.test(this.documento.nome_file) ? 'foto' : 'documento'; },
         dettaglio() {
             const d = this.documento;
-            const impianto = this.conImpianto ? db.sezioni.find(s => s.id === d.sezione_id)?.nome : '';
+            const impianto = this.conImpianto ? nomiImpiantiGuida(d) : '';
             const categoria = this.conImpianto || this.conCategoria ? nomeCategoriaGuida(categoriaGuida(d)) : '';
-            return [impianto, categoria, d.versione, d.note, f.dimensioneFile(d.dimensione)].filter(Boolean).join(' · ');
+            const altri = this.altriImpianti && !d.generale && impiantiGuida(d).length > 1
+                ? 'anche ' + impiantiGuida(d).filter(id => id !== this.altriImpianti).map(id => db.sezioni.find(s => s.id === id)?.nome).filter(Boolean).join(', ') : '';
+            return [impianto, categoria, altri, d.versione, d.note, f.dimensioneFile(d.dimensione)].filter(Boolean).join(' · ');
         }
     },
     methods: { apriFile }
@@ -53,7 +63,7 @@ export const GuidaFoglio = {
     props: { sezioneId: String, guida: Object },
     emits: ['chiudi'],
     template: `
-      <Foglio :titolo="guida ? 'Modifica guida' : 'Nuova guida'" :conferma-disabilitata="!b.titolo.trim() || !b.sezione_id || (!guida && !file) || caricamento"
+      <Foglio :titolo="guida ? 'Modifica guida' : 'Nuova guida'" :conferma-disabilitata="!b.titolo.trim() || (!b.generale && !b.sezioni.length) || (!guida && !file) || caricamento"
               @annulla="$emit('chiudi')" @conferma="salvaGuida">
         <Gruppo>
           <CampoTesto v-model="b.titolo" etichetta="Titolo" segnaposto="Es. Manuale d'uso caldaia"/>
@@ -69,8 +79,12 @@ export const GuidaFoglio = {
             <input type="file" accept="application/pdf,image/*" hidden @change="e => scegliFile(e.target.files[0])">
           </label>
         </Gruppo>
-        <Gruppo>
-          <CampoScelta v-model="b.sezione_id" etichetta="Impianto" :opzioni="impianti"/>
+        <Gruppo titolo="Impianti" :nota="b.generale ? 'La guida compare in tutti gli impianti.' : 'Scegli uno o più impianti.'" nota-sempre>
+          <Interruttore v-model="b.generale" etichetta="Generale (tutti gli impianti)"/>
+          <template v-if="!b.generale">
+            <Interruttore v-for="sz in impianti" :key="sz.id" :etichetta="sz.nome" :model-value="b.sezioni.includes(sz.id)"
+                          @update:model-value="v => cambiaImpianto(sz.id, v)"/>
+          </template>
         </Gruppo>
         <Gruppo titolo="Nota"><CampoTesto v-model="b.note" multilinea segnaposto="Facoltativa: a cosa serve, quando usarla…"/></Gruppo>
         <Gruppo v-if="guida"><Riga distruttiva titolo="Elimina guida" @click="eliminaGuida"/></Gruppo>
@@ -81,16 +95,15 @@ export const GuidaFoglio = {
             file: null, caricamento: false,
             categorie: CATEGORIE_GUIDE.map(([valore, , nome]) => ({ valore, nome })),
             b: { titolo: g.titolo ?? '', categoria: this.guida ? categoriaGuida(g) : 'manuale',
-                 versione: g.versione ?? '', note: g.note ?? '', sezione_id: g.sezione_id ?? this.sezioneId ?? null }
+                 versione: g.versione ?? '', note: g.note ?? '', generale: !!g.generale,
+                 sezioni: this.guida ? [...impiantiGuida(g)] : (this.sezioneId ? [this.sezioneId] : []) }
         };
     },
     computed: {
-        impianti() {
-            const elenco = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine).map(s => ({ valore: s.id, nome: s.nome }));
-            return this.b.sezione_id ? elenco : [{ valore: null, nome: 'Scegli' }, ...elenco];
-        }
+        impianti() { return db.sezioni.slice().sort((a, b) => a.ordine - b.ordine); }
     },
     methods: {
+        cambiaImpianto(id, attivo) { this.b.sezioni = attivo ? [...this.b.sezioni, id] : this.b.sezioni.filter(x => x !== id); },
         scegliFile(file) {
             if (!file) return;
             this.file = file;
@@ -99,7 +112,10 @@ export const GuidaFoglio = {
         async salvaGuida() {
             this.caricamento = true;
             try {
-                const dati = { ...(this.guida ?? {}), sezione_id: this.b.sezione_id, titolo: this.b.titolo.trim(), categoria: this.b.categoria,
+                // sezione_id: il primo impianto, per le parti dell'app che ne guardano uno solo.
+                const sezioni = this.b.generale ? [] : this.impianti.map(s => s.id).filter(id => this.b.sezioni.includes(id));
+                const dati = { ...(this.guida ?? {}), generale: this.b.generale, sezioni, sezione_id: sezioni[0] ?? null,
+                               titolo: this.b.titolo.trim(), categoria: this.b.categoria,
                                versione: this.b.versione.trim(), note: this.b.note.trim() };
                 if (this.file) Object.assign(dati, { percorso: await caricaFile(this.file, 'documenti'), nome_file: this.file.name, dimensione: this.file.size, aggiunto: new Date().toISOString() });
                 await salva('documenti', dati);
@@ -132,7 +148,7 @@ export const GuideElenco = {
           </div>
           <div class="ricerca-guide"><Icona nome="ricerca" :dimensione="16"/><input v-model="cerca" type="search" placeholder="Cerca una guida"></div>
           <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
-            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria @modifica="d => foglio = { guida: d }"/>
+            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria :altri-impianti="g.id" @modifica="d => foglio = { guida: d }"/>
           </Gruppo>
           <Vuoto v-if="!gruppi.length" compatto icona="ricerca" titolo="Nessuna guida trovata"/>
         </template>
@@ -148,9 +164,11 @@ export const GuideElenco = {
                 .filter(d => this.filtro === 'tutte' || categoriaGuida(d) === this.filtro)
                 .filter(d => !testo || [d.titolo, d.versione, d.note].some(t => (t ?? '').toLowerCase().includes(testo)))
                 .sort(ordinaTitoli);
-            const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
-                .map(s => ({ id: s.id, nome: s.nome, guide: scelte.filter(d => d.sezione_id === s.id) }));
-            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', guide: scelte.filter(d => !db.sezioni.some(s => s.id === d.sezione_id)) });
+            // Prima le guide generali, poi un gruppo per impianto (una guida di più impianti compare in ognuno).
+            const gruppi = [{ id: 'generale', nome: 'Generale', guide: scelte.filter(d => d.generale) },
+                ...db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
+                    .map(s => ({ id: s.id, nome: s.nome, guide: scelte.filter(d => !d.generale && impiantiGuida(d).includes(s.id)) }))];
+            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', guide: scelte.filter(d => !d.generale && !impiantiGuida(d).some(id => db.sezioni.some(s => s.id === id))) });
             return gruppi.filter(g => g.guide.length);
         }
     },

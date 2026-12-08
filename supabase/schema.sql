@@ -73,7 +73,7 @@ create table if not exists guide (
 
 create table if not exists documenti (
     id uuid primary key default gen_random_uuid(),
-    sezione_id uuid references sezioni(id) on delete cascade,
+    sezione_id uuid references sezioni(id) on delete set null,
     titolo text not null default '',
     nome_file text not null default '',
     percorso text not null default '',
@@ -83,7 +83,10 @@ create table if not exists documenti (
     categoria text not null default 'schede',
     versione text not null default '',
     note text not null default '',
-    operazioni uuid[] not null default '{}'
+    operazioni uuid[] not null default '{}',
+    -- Impianti della guida (vedi aggiornamento-30); "generale" = vale per tutti gli impianti.
+    sezioni jsonb not null default '[]',
+    generale boolean not null default false
 );
 
 create table if not exists contratti (
