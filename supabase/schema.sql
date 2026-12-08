@@ -236,6 +236,8 @@ create table if not exists riscaldamento (
     note text not null default ''
 );
 
+-- Fotovoltaico (produzione letta da FusionSolar): tabelle, lettura automatica e regole in aggiornamento-24.
+
 -- Bollette luce, una per bimestre (vedi aggiornamento-14).
 create table if not exists bollette (
     id uuid primary key default gen_random_uuid(),

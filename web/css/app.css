@@ -899,3 +899,19 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .stato-stanza.attivo { border-color: var(--accento); }
 .stato-stanza-nome { flex: 1; text-align: left; }
 .stato-stanza-spunta { color: var(--accento); }
+
+/* Fotovoltaico: potenza del momento e giornata */
+.fv-adesso { display: flex; align-items: center; justify-content: space-between; margin: 26px 16px 0; padding: 16px; border-radius: var(--raggio);
+    background: linear-gradient(135deg, color-mix(in srgb, #34C759 16%, var(--cella)), var(--cella)); box-shadow: var(--ombra); }
+.fv-potenza { display: flex; flex-direction: column; gap: 1px; }
+.fv-potenza small { font-size: 13px; color: var(--secondario); font-weight: 500; }
+.fv-potenza b { font-size: 34px; font-weight: 700; letter-spacing: -0.7px; font-variant-numeric: tabular-nums; }
+.fv-potenza span { font-size: 13px; color: var(--secondario); }
+.fv-sole { width: 58px; height: 58px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--riempimento); color: var(--secondario); }
+.fv-sole.attivo { background: #FFCC00; color: #fff; box-shadow: 0 0 0 8px color-mix(in srgb, #FFCC00 22%, transparent); }
+.fv-numeri { margin: 12px 16px 0; grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 600px) { .fv-numeri { grid-template-columns: repeat(2, 1fr); } }
+.fv-numeri, .fotovoltaico .scheda-borsa { margin-left: 16px; margin-right: 16px; }
+.fv-giorno { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-weight: 600; font-size: 15px; }
+.fv-giorno .pulsante-barra:disabled { opacity: .3; }

@@ -12,6 +12,7 @@ import {
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ContattoFoglio } from './contatti.js';
+import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { guidePerCategoria } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -888,7 +889,7 @@ export const CasaHome = {
 const schedaScelta = {};
 
 export const ImpiantoPagina = {
-    components: { RigaAvviso, ContattoFoglio },
+    components: { RigaAvviso, ContattoFoglio, ProduzioneFotovoltaico },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -918,6 +919,9 @@ export const ImpiantoPagina = {
             {{ s.nome }}<span v-if="s.numero" class="segmento-numero">{{ s.numero }}</span>
           </button>
         </div>
+
+        <!-- Fotovoltaico: produzione letta in automatico da FusionSolar -->
+        <ProduzioneFotovoltaico v-if="schedaAttiva === 'produzione'"/>
 
         <!-- Operazioni -->
         <template v-if="schedaAttiva === 'operazioni'">
@@ -982,7 +986,7 @@ export const ImpiantoPagina = {
       </Pagina>
       <PaginaMancante v-else/>`,
     data() { return { nuova: null, nuovoContratto: false, nuovoContatto: false, guidaFoglio: null, scheda: null }; },
-    created() { this.scheda = schedaScelta[this.id] ?? (this.operazioni.length ? 'operazioni' : 'manuale'); },
+    created() { this.scheda = schedaScelta[this.id] ?? (this.fotovoltaico ? 'produzione' : this.operazioni.length ? 'operazioni' : 'manuale'); },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -1004,14 +1008,17 @@ export const ImpiantoPagina = {
                 .sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b)))
                 .map(c => ({ valore: c.id, nome: [nomeContatto(c), c.azienda && nomeContatto(c) !== c.azienda ? c.azienda : ''].filter(Boolean).join(' · ') }));
         },
+        /// Impianto fotovoltaico (simbolo del sole): ha la scheda Produzione.
+        fotovoltaico() { return this.sezione?.icona === 'sole'; },
         schede() {
             const tutte = [
+                ...(this.fotovoltaico ? [{ id: 'produzione', nome: 'Produzione', sempre: true }] : []),
                 { id: 'operazioni', nome: this.generale ? 'Categorie' : 'Operazioni', numero: this.operazioni.length },
                 { id: 'documenti', nome: 'Documenti', numero: this.contratti.length + this.numeroGuide },
                 { id: 'contatti', nome: 'Contatti', numero: this.contatti.length }
             ];
             // Chi ha sola lettura non vede le schede vuote.
-            return puoModificare() ? tutte : tutte.filter(s => s.numero > 0);
+            return puoModificare() ? tutte : tutte.filter(s => s.sempre || s.numero > 0);
         },
         /// Scheda mostrata: quella scelta, se ancora disponibile, altrimenti la prima.
         schedaAttiva() { return this.schede.some(s => s.id === this.scheda) ? this.scheda : this.schede[0]?.id; }

@@ -695,7 +695,9 @@ export const GraficoBorsa = {
     props: { punti: Array, colore: { type: String, default: 'var(--accento)' }, formato: { type: Function, default: v => String(Math.round(v)) },
              altezza: { type: Number, default: 210 }, media: Number,
              zero: { type: Boolean, default: true },   // false: l'asse parte vicino al valore più basso (es. prezzo)
-             unita: String },                          // unità dell'asse, scritta sopra i valori (es. kWh)
+             unita: String,                            // unità dell'asse, scritta sopra i valori (es. kWh)
+             formatoX: Function,                       // etichette dell'asse orizzontale (predefinito: "gen 26")
+             quanteX: Number },                        // quante etichette sull'asse orizzontale (predefinito: 6, o 4 se stretto)
     emits: ['scorri'],
     template: `
       <div class="grafico-borsa">
@@ -754,10 +756,11 @@ export const GraficoBorsa = {
         etichetteX() {
             const n = this.punti.length;
             if (!n) return [];
-            const quante = Math.min(n, this.L > 520 ? 6 : 4);
+            const quante = Math.min(n, this.L > 520 ? (this.quanteX ?? 6) : 4);
             const f = new Intl.DateTimeFormat('it-IT', { month: 'short', year: '2-digit' });
             const indici = [...new Set(Array.from({ length: quante }, (_, k) => Math.round(k * (n - 1) / Math.max(1, quante - 1))))];
-            return indici.map((i, k) => ({ x: this.x(i), testo: f.format(this.punti[i].x), ancora: k === 0 ? 'start' : k === indici.length - 1 ? 'end' : 'middle' }));
+            const testo = this.formatoX ?? (d => f.format(d));
+            return indici.map((i, k) => ({ x: this.x(i), testo: testo(this.punti[i].x), ancora: k === 0 ? 'start' : k === indici.length - 1 ? 'end' : 'middle' }));
         }
     },
     methods: {
@@ -849,7 +852,7 @@ export const Barre = {
       <div class="barre">
         <div class="barre-area" :style="{ height: altezza + 'px' }">
           <div v-for="v in voci" :key="v.chiave" class="barre-colonna">
-            <span class="barre-valore">{{ v.valore !== null && v.valore !== undefined ? formato(v.valore) : '' }}</span>
+            <span class="barre-valore">{{ v.testo ?? (v.valore !== null && v.valore !== undefined ? formato(v.valore) : '') }}</span>
             <span class="barre-coppia">
               <i v-if="conConfronto" class="barre-barra confronto" :style="stile(v.confronto, true)"></i>
               <i class="barre-barra" :style="stile(v.valore)"></i>
