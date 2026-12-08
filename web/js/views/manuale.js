@@ -36,10 +36,12 @@ function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
 export const RigaDocumento = {
     // conImpianto: mostra anche l'impianto (es. nei risultati della ricerca); conCategoria: anche la categoria.
     // altriImpianti: id dell'impianto del gruppo in cui compare; se la guida vale anche per altri, li elenca.
-    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean, altriImpianti: String },
+    // solaLettura: niente Modifica/Elimina scorrendo (es. nella dashboard dell'impianto).
+    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean, altriImpianti: String, solaLettura: Boolean },
     emits: ['modifica'],
     template: `
-      <RigaScorrevole tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
+      <Riga v-if="solaLettura" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
+      <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
         <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
       </RigaScorrevole>`,
     computed: {

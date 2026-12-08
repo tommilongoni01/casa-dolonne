@@ -6,12 +6,11 @@ import { nav, pila, apri, apriDaElenco, stessaPagina, cambiaScheda } from '../na
 import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
-    avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, calendarioScadenze,
+    avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, iniziali, calendarioScadenze,
     iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto,
     TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
-import { ContattoFoglio } from './contatti.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { guidePerCategoria } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -886,15 +885,24 @@ export const CasaHome = {
 // Pagina di un impianto
 // ---------------------------------------------------------------------
 /// Ultima scheda scelta per ogni impianto (resta finché l'app è aperta).
-const schedaScelta = {};
 
 export const ImpiantoPagina = {
-    components: { RigaAvviso, ContattoFoglio, ProduzioneFotovoltaico },
+    components: { RigaAvviso },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
         <template #azioni>
           <button class="pulsante-barra" @click="apri({ nome: 'codiciQR', id: sezione.id })" aria-label="Codice QR"><Icona nome="qr" :dimensione="20"/></button>
+          <!-- Creare operazioni o categorie serve di rado: sta nel menu … -->
+          <span v-if="puoModificare()" class="menu-contenitore">
+            <button class="pulsante-barra" @click="menu = !menu" aria-label="Altro"><Icona nome="altro" :dimensione="20"/></button>
+            <template v-if="menu">
+              <div class="menu-sfondo" @click="menu = false"></div>
+              <div class="menu-tendina" role="menu">
+                <button role="menuitem" @click="menu = false; nuova = { titolo: '', icona: '' }"><Icona nome="piu" :dimensione="18"/>{{ generale ? 'Nuova categoria' : 'Nuova operazione' }}</button>
+              </div>
+            </template>
+          </span>
         </template>
 
         <!-- Intestazione: icona, stato e dati principali -->
@@ -914,62 +922,66 @@ export const ImpiantoPagina = {
           <RigaAvviso v-for="a in elencoAvvisi" :key="a.id" :avviso="a" @apri="apri"/>
         </Gruppo>
 
-        <div v-if="schede.length > 1" class="segmenti segmenti-impianto">
-          <button v-for="s in schede" :key="s.id" :class="{ attivo: schedaAttiva === s.id }" @click="scegli(s.id)">
-            {{ s.nome }}<span v-if="s.numero" class="segmento-numero">{{ s.numero }}</span>
-          </button>
-        </div>
+        <!-- Fotovoltaico: riquadro con la produzione, apre la pagina completa -->
+        <button v-if="fotovoltaico" type="button" class="cruscotto-fv" @click="apri({ nome: 'produzione', id: sezione.id })">
+          <span class="fv-sole" :class="{ attivo: potenzaFv > 0.05 }"><Icona nome="sole" :dimensione="26"/></span>
+          <span class="cruscotto-fv-testi">
+            <small>Produzione</small>
+            <b>{{ statoFv ? kw(potenzaFv) : 'Non collegato' }}</b>
+            <span v-if="statoFv">Oggi {{ f.numero(Math.round((Number(statoFv.oggi_kwh) || 0) * 10) / 10) }} kWh · quest'anno {{ f.numero(Math.round((Number(statoFv.anno_kwh) || 0))) }} kWh</span>
+          </span>
+          <Icona nome="avanti" :dimensione="18" class="cruscotto-freccia"/>
+        </button>
 
-        <!-- Fotovoltaico: produzione letta in automatico da FusionSolar -->
-        <ProduzioneFotovoltaico v-if="schedaAttiva === 'produzione'"/>
-
-        <!-- Operazioni -->
-        <template v-if="schedaAttiva === 'operazioni'">
-          <Gruppo>
-            <Riga v-if="!operazioni.length" :titolo="generale ? 'Nessuna categoria' : 'Nessuna operazione per questo impianto'" class="secondario"/>
-            <Riga v-for="o in operazioni" :key="o.id" :icona="iconaOperazione(o)" quadrata :colore="coloreOperazione(o)"
-                  :titolo="o.titolo" :sottotitolo="riepilogoOperazione(o)" freccia @click="apri({ nome: 'operazione', id: o.id })"/>
-            <Riga v-if="puoModificare()" azione icona="piuCerchio" :titolo="generale ? 'Nuova categoria' : 'Nuova operazione'" @click="nuova = { titolo: '', icona: '' }"/>
-          </Gruppo>
-          <Gruppo>
-            <Riga icona="carrello" titolo="Costi dell'impianto" :valore="f.euro(costiImpianto)" freccia @click="apri({ nome: 'costi', id: sezione.id })"/>
-          </Gruppo>
+        <!-- Operazioni come riquadri, stile app Casa -->
+        <template v-if="operazioni.length">
+          <h2 class="sezione-operazione">{{ generale ? 'Categorie' : 'Operazioni' }}</h2>
+          <div class="griglia-operazioni">
+            <button v-for="o in operazioni" :key="o.id" type="button" class="tessera-operazione" :class="'stato-' + statoOperazione(o)"
+                    @click="apri({ nome: 'operazione', id: o.id })">
+              <span class="tessera-operazione-icona" :style="{ background: coloreOperazione(o) }"><Icona :nome="iconaOperazione(o)" :dimensione="20"/></span>
+              <span class="tessera-operazione-titolo">{{ o.titolo }}</span>
+              <span class="tessera-operazione-stato">{{ riepilogoOperazione(o) || '—' }}</span>
+            </button>
+          </div>
         </template>
 
-        <!-- Documenti: contratti e guide (PDF) divise per categoria -->
-        <template v-if="schedaAttiva === 'documenti'">
-          <Gruppo v-if="contratti.length || puoModificare()" titolo="Contratti">
-            <Riga v-if="!contratti.length" titolo="Nessun contratto" class="secondario"/>
+        <Gruppo>
+          <Riga icona="carrello" :titolo="'Costi ' + anno" :valore="f.euro(costiImpianto)" freccia @click="apri({ nome: 'costi', id: sezione.id })"/>
+        </Gruppo>
+
+        <!-- Documenti: contratti e guide -->
+        <template v-if="contratti.length || guide.length">
+          <h2 class="sezione-operazione">Documenti</h2>
+          <Gruppo v-if="contratti.length" titolo="Contratti">
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
-            <Riga v-if="puoModificare()" azione icona="documento" titolo="Aggiungi contratto" @click="nuovoContratto = true"/>
           </Gruppo>
-          <h2 class="sezione-operazione">Guide</h2>
-          <Vuoto v-if="!categorieGuide.length" compatto icona="libro" :colore="coloreImpianto(id)" titolo="Nessuna guida"
-                 testo="Carica manuali e schede tecniche in PDF: li ritrovi qui e nel menu Guide."
-                 azione="Aggiungi la prima guida" @azione="guidaFoglio = {}"/>
-          <Gruppo v-for="c in categorieGuide" :key="c.id" :titolo="c.nome">
-            <RigaDocumento v-for="d in c.guide" :key="d.id" :documento="d" @modifica="g => guidaFoglio = { guida: g }"/>
+          <Gruppo v-if="guide.length" :titolo="titoloGuide">
+            <RigaDocumento v-for="d in (tutteGuide ? guide : guide.slice(0, 4))" :key="d.id" :documento="d" con-categoria sola-lettura/>
+            <Riga v-if="guide.length > 4" azione :icona="tutteGuide ? 'frecciaSu' : 'frecciaGiu'"
+                  :titolo="tutteGuide ? 'Mostra meno' : 'Mostra tutte (' + guide.length + ')'" @click="tutteGuide = !tutteGuide"/>
           </Gruppo>
-          <Gruppo v-if="categorieGuide.length && puoModificare()">
-            <Riga azione icona="piuCerchio" titolo="Aggiungi guida (PDF)" @click="guidaFoglio = {}"/>
-          </Gruppo>
-          <GuidaFoglio v-if="guidaFoglio" :sezione-id="id" :guida="guidaFoglio.guida" @chiudi="guidaFoglio = null"/>
         </template>
 
-        <!-- Contatti dell'impianto -->
-        <template v-if="schedaAttiva === 'contatti'">
-          <Gruppo v-if="contatti.length || puoModificare()">
-            <Riga v-if="!contatti.length" titolo="Nessun contatto" class="secondario"/>
-            <Riga v-for="c in contatti" :key="c.id" icona="persona" :titolo="nomeContatto(c)" :sottotitolo="sottotitoloContatto(c)" freccia
-                  @click="apri({ nome: 'contatto', id: c.id })">
-              <template v-if="puoModificare()" #fine>
-                <button type="button" class="scollega" @click.stop="scollega(c)" :aria-label="'Scollega ' + nomeContatto(c)">−</button>
-              </template>
-            </Riga>
-            <CampoScelta v-if="puoModificare() && daCollegare.length" etichetta="Collega dalla rubrica" :model-value="null"
-                         :opzioni="[{ valore: null, nome: 'Scegli' }, ...daCollegare]" @update:model-value="collega"/>
-            <Riga v-if="puoModificare()" azione icona="piuCerchio" titolo="Nuovo contatto" @click="nuovoContatto = true"/>
-          </Gruppo>
+        <!-- Contatti: schede con chiamata, WhatsApp ed email -->
+        <template v-if="contatti.length">
+          <h2 class="sezione-operazione">Contatti</h2>
+          <div class="biglietti-contatti">
+            <div v-for="c in contatti" :key="c.id" class="biglietto-contatto">
+              <button type="button" class="biglietto-testa" @click="apri({ nome: 'contatto', id: c.id })">
+                <span class="avatar">{{ iniziali(c) }}</span>
+                <span class="biglietto-testi">
+                  <b>{{ nomeContatto(c) }}</b>
+                  <small>{{ sottotitoloContatto(c) || ' ' }}</small>
+                </span>
+              </button>
+              <div class="biglietto-azioni">
+                <a v-if="telefono(c)" :href="'tel:' + telefono(c)" aria-label="Chiama"><Icona nome="telefono" :dimensione="18"/></a>
+                <a v-if="c.cellulare" :href="'https://wa.me/' + whatsapp(c)" target="_blank" rel="noopener" aria-label="WhatsApp"><Icona nome="whatsapp" :dimensione="18"/></a>
+                <a v-if="c.email" :href="'mailto:' + c.email" aria-label="Email"><Icona nome="posta" :dimensione="18"/></a>
+              </div>
+            </div>
+          </div>
         </template>
 
         <Foglio v-if="nuova" :titolo="generale ? 'Nuova categoria' : 'Nuova operazione'" :conferma-disabilitata="!nuova.titolo.trim()"
@@ -981,12 +993,9 @@ export const ImpiantoPagina = {
             <SceltaIcona v-model="nuova.icona" :colore="coloreImpianto(sezione.id)" :predefinita="generale ? 'pennello' : 'lista'"/>
           </Gruppo>
         </Foglio>
-        <ContrattoFoglio v-if="nuovoContratto" :sezione-id="sezione.id" @chiudi="nuovoContratto = false"/>
-        <ContattoFoglio v-if="nuovoContatto" :sezione-id="sezione.id" @chiudi="nuovoContatto = false"/>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, nuovoContratto: false, nuovoContatto: false, guidaFoglio: null, scheda: null }; },
-    created() { this.scheda = schedaScelta[this.id] ?? (this.fotovoltaico ? 'produzione' : this.operazioni.length ? 'operazioni' : 'manuale'); },
+    data() { return { nuova: null, menu: false, tutteGuide: false, anno: new Date().getFullYear() }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -994,46 +1003,30 @@ export const ImpiantoPagina = {
         notaNuova() {
             return this.generale
                 ? "Una categoria di lavori (es. Verniciature): dentro registri ogni lavoro con descrizione, costo, chi l'ha eseguito, foto e fatture."
-                : "Un'operazione con descrizione, prodotti, gestione scorte, avvisi e guide collegate.";
+                : "Un'operazione con descrizione, prodotti, gestione scorte e avvisi.";
         },
-        costiImpianto() { return totale(vociCosto(new Date().getFullYear()).filter(v => v.sezione_id === this.id)); },
+        costiImpianto() { return totale(vociCosto(this.anno).filter(v => v.sezione_id === this.id)); },
         operazioni() { return this.sezione ? operazioniDi(this.sezione) : []; },
         elencoAvvisi() { return this.sezione ? avvisi({ sezione: this.sezione }) : []; },
-        categorieGuide() { return guidePerCategoria(this.id); },
-        numeroGuide() { return this.categorieGuide.reduce((n, c) => n + c.guide.length, 0); },
+        /// Guide dell'impianto (comprese le generali): prima i manuali, poi le schede tecniche.
+        guide() { return guidePerCategoria(this.id).flatMap(c => c.guide); },
+        titoloGuide() {
+            const conta = id => guidePerCategoria(this.id).find(c => c.id === id)?.guide.length ?? 0;
+            const m = conta('manuale'), s = conta('scheda');
+            return 'Guide · ' + [m ? m + (m === 1 ? ' manuale' : ' manuali') : '', s ? s + (s === 1 ? ' scheda tecnica' : ' schede tecniche') : ''].filter(Boolean).join(', ');
+        },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
         contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); },
-        daCollegare() {
-            return db.contatti.filter(c => !(c.sezioni ?? []).includes(this.id))
-                .sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b)))
-                .map(c => ({ valore: c.id, nome: [nomeContatto(c), c.azienda && nomeContatto(c) !== c.azienda ? c.azienda : ''].filter(Boolean).join(' · ') }));
-        },
-        /// Impianto fotovoltaico (simbolo del sole): ha la scheda Produzione.
+        /// Impianto fotovoltaico (simbolo del sole): ha il riquadro Produzione.
         fotovoltaico() { return this.sezione?.icona === 'sole'; },
-        schede() {
-            const tutte = [
-                ...(this.fotovoltaico ? [{ id: 'produzione', nome: 'Produzione', sempre: true }] : []),
-                { id: 'operazioni', nome: this.generale ? 'Categorie' : 'Operazioni', numero: this.operazioni.length },
-                { id: 'documenti', nome: 'Documenti', numero: this.contratti.length + this.numeroGuide },
-                { id: 'contatti', nome: 'Contatti', numero: this.contatti.length }
-            ];
-            // Chi ha sola lettura non vede le schede vuote.
-            return puoModificare() ? tutte : tutte.filter(s => s.sempre || s.numero > 0);
-        },
-        /// Scheda mostrata: quella scelta, se ancora disponibile, altrimenti la prima.
-        schedaAttiva() { return this.schede.some(s => s.id === this.scheda) ? this.scheda : this.schede[0]?.id; }
+        statoFv() { return db.fotovoltaico_stato?.[0]?.aggiornato ? db.fotovoltaico_stato[0] : null; },
+        potenzaFv() { return Number(this.statoFv?.potenza_kw) || 0; }
     },
     methods: {
-        apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto,
-        scegli(id) { this.scheda = schedaScelta[this.id] = id; },
-        async collega(id) {
-            const c = db.contatti.find(c => c.id === id);
-            if (c) await salva('contatti', { ...c, sezioni: [...(c.sezioni ?? []), this.id] });
-        },
-        async scollega(c) {
-            if (!confirm(`Scollegare ${nomeContatto(c)} da ${this.sezione.nome}? Il contatto resta in rubrica.`)) return;
-            await salva('contatti', { ...c, sezioni: (c.sezioni ?? []).filter(id => id !== this.id) });
-        },
+        apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto, statoOperazione, iniziali,
+        kw: v => f.numero(Math.round(v * 100) / 100) + ' kW',
+        telefono: c => (c.cellulare || c.telefono || '').replace(/[^\d+]/g, ''),
+        whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },
         tipo: o => TIPI_OPERAZIONE[o.tipo] ?? TIPI_OPERAZIONE.generica,
         coloreOperazione(o) {
             const s = statoOperazione(o);
@@ -1051,4 +1044,10 @@ export const ImpiantoPagina = {
         }
     },
     setup() { return { f }; }
+};
+
+/// Pagina completa della produzione del fotovoltaico (si apre dal riquadro nella dashboard dell'impianto).
+export const ProduzionePagina = {
+    components: { ProduzioneFotovoltaico },
+    template: `<Pagina titolo="Produzione"><ProduzioneFotovoltaico/></Pagina>`
 };

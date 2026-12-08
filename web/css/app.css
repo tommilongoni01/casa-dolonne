@@ -939,3 +939,37 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .ricerca-guide { display: flex; align-items: center; gap: 8px; margin: 12px 16px 0; padding: 8px 12px; border-radius: 10px;
     background: var(--riempimento); color: var(--secondario); }
 .ricerca-guide input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 16px; color: var(--testo); outline: none; min-width: 0; }
+
+/* Dashboard dell'impianto: produzione FV, operazioni in riquadri (stile app Casa), contatti in biglietti */
+.cruscotto-fv { display: flex; align-items: center; gap: 14px; width: calc(100% - 32px); margin: 22px 16px 0; padding: 14px 16px;
+    border-radius: var(--raggio); text-align: left; box-shadow: var(--ombra);
+    background: linear-gradient(135deg, color-mix(in srgb, #34C759 16%, var(--cella)), var(--cella)); }
+.cruscotto-fv .fv-sole { width: 48px; height: 48px; flex: none; }
+.cruscotto-fv-testi { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.cruscotto-fv-testi small { font-size: 13px; color: var(--secondario); font-weight: 500; }
+.cruscotto-fv-testi b { font-size: 24px; font-weight: 700; letter-spacing: -0.4px; color: var(--testo); font-variant-numeric: tabular-nums; }
+.cruscotto-fv-testi span { font-size: 13px; color: var(--secondario); }
+.cruscotto-freccia { color: var(--terziario); }
+.griglia-operazioni { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 10px 16px 0; }
+.tessera-operazione { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 108px; padding: 12px;
+    border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); text-align: left; transition: transform .12s; }
+.tessera-operazione:active, .cruscotto-fv:active { transform: scale(.97); }
+.tessera-operazione-icona { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; margin-bottom: 4px; }
+.tessera-operazione-titolo { font-size: 15px; font-weight: 600; color: var(--testo); line-height: 1.2; }
+.tessera-operazione-stato { font-size: 13px; color: var(--secondario); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical; overflow: hidden; }
+.tessera-operazione.stato-scaduta .tessera-operazione-stato { color: var(--rosso); }
+.tessera-operazione.stato-inScadenza .tessera-operazione-stato { color: var(--arancione); }
+.biglietti-contatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 10px 16px 0; }
+.biglietto-contatto { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); }
+.biglietto-testa { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; }
+.biglietto-testa .avatar { width: 40px; height: 40px; flex: none; font-size: 15px; background: linear-gradient(180deg, #A1A1AA, #71717A); }
+.biglietto-testi { display: flex; flex-direction: column; min-width: 0; }
+.biglietto-testi b { font-size: 15px; font-weight: 600; color: var(--testo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.biglietto-testi small { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.biglietto-azioni { display: flex; gap: 8px; }
+.biglietto-azioni a { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 34px; border-radius: 10px;
+    background: var(--riempimento); color: var(--accento); }
+.pagina-barra .menu-contenitore, .barra-azioni .menu-contenitore { position: relative; }
+.sezione-operazione + .griglia-operazioni, .sezione-operazione + .biglietti-contatti { margin-top: 28px; }

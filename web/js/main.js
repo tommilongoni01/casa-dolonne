@@ -45,7 +45,8 @@ const PAGINE = {
     contatto: contatti.ContattoPagina,
     famiglia: impostazioni.Famiglia,
     codiciQR: manutenzione.CodiciQR,
-    costi: casa.CostiPagina
+    costi: casa.CostiPagina,
+    produzione: casa.ProduzionePagina
 };
 
 const ETICHETTE = {
