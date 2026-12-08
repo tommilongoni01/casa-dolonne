@@ -178,7 +178,13 @@ export const StanzeRiscaldamento = {
             this.scheda = null;
         },
         tutte(v) { this.applica(Object.fromEntries(STANZE.map(s => [s.id, v]))); },
-        async applica(nuove) {
+        /// I cambi si salvano uno alla volta, in ordine: con tocchi rapidi ognuno parte dallo stato già aggiornato
+        /// dal tocco precedente (prima un tocco poteva cancellare quello appena fatto).
+        applica(nuove) {
+            this.coda = (this.coda ?? Promise.resolve()).then(() => this.applicaOra(nuove)).catch(e => alert('Non riesco a salvare: ' + (e?.message ?? e)));
+            return this.coda;
+        },
+        async applicaOra(nuove) {
             const stanze = { ...Object.fromEntries(TUTTE.map(s => [s.id, this.st(s.id)])), ...nuove };
             if (TUTTE.every(s => stanze[s.id] === this.st(s.id))) return;
             const autore = stato.membro?.nome || stato.utente?.email || '';

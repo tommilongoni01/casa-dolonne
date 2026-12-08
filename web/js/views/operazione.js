@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    configurazioneRiscaldamento, cronologiaRiscaldamento
+    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl
 } from '../logic.js';
 import { StanzeRiscaldamento } from './riscaldamento.js';
 
@@ -642,6 +642,9 @@ const DepositoPellet = {
           <CampoData v-model="b.momento" etichetta="Data e ora" con-ora/>
           <CampoNumero v-model="b.kg" etichetta="Pellet nel deposito" unita="kg"/>
         </Gruppo>
+        <Gruppo :nota="lettura.voce ? '' : notaRiscaldamento" nota-sempre>
+          <Riga titolo="Riscaldamento" :sottotitolo="riscaldamentoLettura"/>
+        </Gruppo>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
@@ -662,6 +665,12 @@ const DepositoPellet = {
         basso() { return sottoScorta(this.prodotto); },
         punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); },
         cronologia() { return cronologiaRiscaldamento(); },
+        /// Nel foglio della lettura: le stanze di adesso (lettura nuova) o quelle registrate (lettura salvata).
+        riscaldamentoLettura() {
+            const v = this.lettura?.voce;
+            return configurazioneStanze(v ? stanzeAl(v.momento, this.cronologia) : (this.cronologia[0]?.stanze ?? {})).nome;
+        },
+        notaRiscaldamento() { return 'Stato attuale delle stanze, salvato con la lettura. Se non è giusto, cambialo prima nella sezione Riscaldamento.'; },
         /// Colore di ogni tratto del grafico: le stanze accese al momento della lettura da cui parte.
         coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l, this.cronologia).colore); },
         /// Una voce per ogni combinazione usata nei tratti (l'ultima lettura non apre un tratto), in ordine di tempo.
@@ -683,8 +692,10 @@ const DepositoPellet = {
             return [conStato ? configurazioneRiscaldamento(l, this.cronologia).nome : '', l.note].filter(Boolean).join(' · ');
         },
         async salvaLettura() {
+            // Una lettura nuova si porta dietro lo stato attuale delle stanze (com'è nella sezione Riscaldamento).
+            const piani = this.lettura.voce ? this.b.piani : { stanze: { ...(this.cronologia[0]?.stanze ?? {}) } };
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
-                                             momento: this.b.momento, kg: this.b.kg, piani: this.b.piani, note: this.b.note.trim() });
+                                             momento: this.b.momento, kg: this.b.kg, piani, note: this.b.note.trim() });
             this.lettura = null;
         },
         async eliminaLettura() {

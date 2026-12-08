@@ -99,11 +99,13 @@ export function stanzeDaPiani(piani) {
 }
 
 /// Cronologia dello stato delle stanze, dal più recente: i cambi registrati (tabella "riscaldamento")
-/// più le vecchie letture del deposito che avevano lo stato per piano.
+/// più le letture del deposito con lo stato delle stanze (o, quelle vecchie, per piano).
 export function cronologiaRiscaldamento() {
     const cambi = (db.riscaldamento ?? []).map(r => ({ ...r, stanze: r.stanze ?? {} }));
+    // Le letture nuove salvano lo stato delle stanze del momento in cui sono state inserite ("piani.stanze");
+    // quelle vecchie avevano lo stato per piano.
     const vecchie = db.letture_deposito.filter(l => Object.keys(l.piani ?? {}).length)
-        .map(l => ({ id: 'l' + l.id, momento: l.momento, stanze: stanzeDaPiani(l.piani), daLettura: true }));
+        .map(l => ({ id: 'l' + l.id, momento: l.momento, stanze: l.piani.stanze ?? stanzeDaPiani(l.piani), daLettura: true }));
     return [...cambi, ...vecchie].sort((a, b) => b.momento.localeCompare(a.momento));
 }
 
