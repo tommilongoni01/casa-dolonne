@@ -809,6 +809,8 @@ export function serieEnergia() {
 /// (Scontrino dell'energia → prezzo medio, senza imposte) + accisa, con l'IVA. Le quote fisse e di potenza
 /// si pagano comunque, quindi non contano. Valori di legge per uso domestico (2026): accisa 0,0227 €/kWh, IVA 10%.
 export const ACCISA_KWH = 0.0227, IVA_ENERGIA = 0.10;
+/// Quota per consumi del contratto attuale (Plenitude "PerNoi luce", 2024–2026), proposta nelle bollette nuove.
+export const PREZZO_KWH_PREDEFINITO = 0.179295;
 export const prezzoEffettivoKwh = prezzo => (Number(prezzo) + ACCISA_KWH) * (1 + IVA_ENERGIA);
 
 /// Prezzo effettivo del kWh in un giorno ("AAAA-MM-GG"): la bolletta che copre quel giorno, altrimenti la più

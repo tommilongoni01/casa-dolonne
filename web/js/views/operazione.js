@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl, prezzoEffettivoKwh
+    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO
 } from '../logic.js';
 import { StanzeRiscaldamento } from './riscaldamento.js';
 
@@ -904,7 +904,7 @@ const Bollette = {
         /// Nota sotto il prezzo: dove trovarlo e quanto vale un kWh con accise e IVA.
         notaPrezzo() {
             const p = Number(this.b.prezzo_kwh);
-            const effettivo = p > 0 ? ` Con accisa e IVA un kWh costa ${f.numero(Math.round(prezzoEffettivoKwh(p) * 10000) / 10000)} €: è il valore usato per il risparmio del fotovoltaico.` : ' Serve per calcolare il risparmio del fotovoltaico.';
+            const effettivo = p > 0 ? ` Con accisa e IVA un kWh costa ${prezzoEffettivoKwh(p).toLocaleString('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} €: è il valore usato per il risparmio del fotovoltaico.` : ' Serve per calcolare il risparmio del fotovoltaico.';
             return 'Scontrino dell’energia → Quota per consumi → Prezzo medio (senza imposte).' + effettivo;
         },
         serie() { return serieEnergia(); },
@@ -1015,7 +1015,9 @@ const Bollette = {
             if (ultima) { anno = ultima.bimestre === 6 ? ultima.anno + 1 : ultima.anno; bim = ultima.bimestre % 6 + 1; }
             else { const d = new Date(), corrente = Math.floor(d.getMonth() / 2) + 1; anno = corrente === 1 ? d.getFullYear() - 1 : d.getFullYear(); bim = corrente === 1 ? 6 : corrente - 1; }
             this.b = { tipo: 'bimestre', anno, bimestre: bim, ...periodoBimestre(anno, bim), fornitore: ultima?.fornitore || this.fornitura.fornitore || '',
-                       importo: null, kwh: null, kwh_mese1: null, kwh_mese2: null, prezzo_kwh: null, note: '' };
+                       importo: null, kwh: null, kwh_mese1: null, kwh_mese2: null, note: '',
+                       // Prezzo proposto: quello dell'ultima bolletta (cambia solo quando cambiano le condizioni economiche).
+                       prezzo_kwh: numeroONull(this.tutte.find(x => x.tipo !== 'altro' && Number(x.prezzo_kwh) > 0)?.prezzo_kwh) ?? PREZZO_KWH_PREDEFINITO };
         },
         'b.tipo'(t, prima) {
             // Passando ad "Altro" la data proposta è oggi.
