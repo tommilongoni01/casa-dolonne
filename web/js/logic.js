@@ -805,6 +805,23 @@ export function serieEnergia() {
 }
 
 /// Somme di un tratto della serie mensile (i mesi senza dato non contano).
+/// Quanto costa davvero un kWh in più (o in meno) in bolletta: la "quota per consumi" della bolletta
+/// (Scontrino dell'energia → prezzo medio, senza imposte) + accisa, con l'IVA. Le quote fisse e di potenza
+/// si pagano comunque, quindi non contano. Valori di legge per uso domestico (2026): accisa 0,0227 €/kWh, IVA 10%.
+export const ACCISA_KWH = 0.0227, IVA_ENERGIA = 0.10;
+export const prezzoEffettivoKwh = prezzo => (Number(prezzo) + ACCISA_KWH) * (1 + IVA_ENERGIA);
+
+/// Prezzo effettivo del kWh in un giorno ("AAAA-MM-GG"): la bolletta che copre quel giorno, altrimenti la più
+/// vicina prima (o, per i giorni prima della prima bolletta, la prima). null se nessuna bolletta ha il prezzo.
+export function prezzoKwhAl(giornoIso) {
+    const conPrezzo = db.bollette.filter(b => b.tipo !== 'altro' && Number(b.prezzo_kwh) > 0 && b.dal)
+        .sort((a, b) => a.dal.localeCompare(b.dal));
+    if (!conPrezzo.length) return null;
+    const scelta = conPrezzo.find(b => b.dal <= giornoIso && (b.al ?? b.dal) >= giornoIso)
+        ?? [...conPrezzo].reverse().find(b => b.dal <= giornoIso) ?? conPrezzo[0];
+    return prezzoEffettivoKwh(scelta.prezzo_kwh);
+}
+
 export function sommaEnergia(mesi) {
     const kwh = mesi.reduce((t, m) => t + (m.kwh ?? 0), 0), euro = mesi.reduce((t, m) => t + (m.euro ?? 0), 0);
     // Prezzo medio solo sui mesi che hanno sia kWh sia importo.

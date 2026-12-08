@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl
+    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl, prezzoEffettivoKwh
 } from '../logic.js';
 import { StanzeRiscaldamento } from './riscaldamento.js';
 
@@ -880,6 +880,9 @@ const Bollette = {
           <CampoNumero v-model="b.kwh_mese1" :etichetta="'Di cui ' + nomeMeseLungo((b.bimestre - 1) * 2)" unita="kWh"/>
           <CampoNumero v-model="b.kwh_mese2" :etichetta="'Di cui ' + nomeMeseLungo((b.bimestre - 1) * 2 + 1)" unita="kWh"/>
         </Gruppo>
+        <Gruppo v-if="!altro" :nota="notaPrezzo">
+          <CampoNumero v-model="b.prezzo_kwh" etichetta="Quota per consumi" unita="€/kWh" segnaposto="Es. 0,179295"/>
+        </Gruppo>
         <Gruppo :titolo="altro ? 'Descrizione' : 'Note'"><CampoTesto v-model="b.note" multilinea :segnaposto="altro ? 'Es. allacciamento, aumento di potenza…' : 'Note'"/></Gruppo>
         <Gruppo v-if="foglio.voce"><Riga distruttiva titolo="Elimina" @click="eliminaBolletta"/></Gruppo>
       </Foglio>
@@ -898,6 +901,12 @@ const Bollette = {
         fornitura() { return this.operazione.fornitura ?? {}; },
         haFornitura() { return CAMPI_FORNITURA.some(([k]) => this.fornitura[k]) || !!this.fornitura.potenza_impegnata; },
         altro() { return this.b.tipo === 'altro'; },
+        /// Nota sotto il prezzo: dove trovarlo e quanto vale un kWh con accise e IVA.
+        notaPrezzo() {
+            const p = Number(this.b.prezzo_kwh);
+            const effettivo = p > 0 ? ` Con accisa e IVA un kWh costa ${f.numero(Math.round(prezzoEffettivoKwh(p) * 10000) / 10000)} €: è il valore usato per il risparmio del fotovoltaico.` : ' Serve per calcolare il risparmio del fotovoltaico.';
+            return 'Scontrino dell’energia → Quota per consumi → Prezzo medio (senza imposte).' + effettivo;
+        },
         serie() { return serieEnergia(); },
         intervalli() { return INTERVALLI.filter(r => r.mesi === null || r.mesi < this.serie.length + 6); },
         finestraIntervallo() { return INTERVALLI.find(r => r.id === this.intervallo) ?? INTERVALLI[1]; },
@@ -997,7 +1006,7 @@ const Bollette = {
             const x = v.voce;
             if (x) {
                 this.b = { ...x, tipo: x.tipo || 'bimestre', fornitore: x.fornitore ?? '', importo: numeroONull(x.importo), kwh: numeroONull(x.kwh),
-                           kwh_mese1: numeroONull(x.kwh_mese1), kwh_mese2: numeroONull(x.kwh_mese2), note: x.note ?? '' };
+                           kwh_mese1: numeroONull(x.kwh_mese1), kwh_mese2: numeroONull(x.kwh_mese2), prezzo_kwh: numeroONull(x.prezzo_kwh), note: x.note ?? '' };
                 return;
             }
             // Nuova: il bimestre dopo l'ultima bolletta, altrimenti quello appena concluso.
@@ -1006,7 +1015,7 @@ const Bollette = {
             if (ultima) { anno = ultima.bimestre === 6 ? ultima.anno + 1 : ultima.anno; bim = ultima.bimestre % 6 + 1; }
             else { const d = new Date(), corrente = Math.floor(d.getMonth() / 2) + 1; anno = corrente === 1 ? d.getFullYear() - 1 : d.getFullYear(); bim = corrente === 1 ? 6 : corrente - 1; }
             this.b = { tipo: 'bimestre', anno, bimestre: bim, ...periodoBimestre(anno, bim), fornitore: ultima?.fornitore || this.fornitura.fornitore || '',
-                       importo: null, kwh: null, kwh_mese1: null, kwh_mese2: null, note: '' };
+                       importo: null, kwh: null, kwh_mese1: null, kwh_mese2: null, prezzo_kwh: null, note: '' };
         },
         'b.tipo'(t, prima) {
             // Passando ad "Altro" la data proposta è oggi.
@@ -1033,7 +1042,7 @@ const Bollette = {
         },
         async salvaBolletta() {
             const b = { ...this.b, fornitore: (this.b.fornitore ?? '').trim(), note: (this.b.note ?? '').trim() };
-            if (b.tipo === 'altro') Object.assign(b, { anno: Number(b.dal.slice(0, 4)), bimestre: null, al: b.dal, kwh: null, kwh_mese1: null, kwh_mese2: null });
+            if (b.tipo === 'altro') Object.assign(b, { anno: Number(b.dal.slice(0, 4)), bimestre: null, al: b.dal, kwh: null, kwh_mese1: null, kwh_mese2: null, prezzo_kwh: null });
             // Totale non scritto ma mesi sì: il totale è la loro somma.
             else if (b.kwh === null && (b.kwh_mese1 !== null || b.kwh_mese2 !== null)) b.kwh = (b.kwh_mese1 ?? 0) + (b.kwh_mese2 ?? 0);
             const esistente = b.tipo === 'altro' ? null : bollettaDi(b.anno, b.bimestre);

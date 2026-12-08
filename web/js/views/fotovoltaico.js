@@ -3,7 +3,7 @@
 // Statistiche mese per mese (resa, consumo, rete, batteria) dai report di FusionSolar (aggiornamento-25 e 26).
 import { db } from '../store.js';
 import * as f from '../format.js';
-import { serieEnergia, sommaEnergia } from '../logic.js';
+import { serieEnergia, sommaEnergia, prezzoKwhAl } from '../logic.js';
 
 const VERDE = '#34C759';
 const COLORI_ANNI = ['#34C759', '#0A84FF', '#FF9500', '#AF52DE'];
@@ -100,9 +100,12 @@ export const ProduzioneFotovoltaico = {
               <b>{{ testa.valore }}</b>
               <span v-if="testa.dettaglio" class="borsa-variazione">{{ testa.dettaglio }}</span>
             </div>
+            <div v-if="numeriGiorno.length" class="numeri-chiave fv-numeri-statistiche fv-numeri-giorno">
+              <div v-for="n in numeriGiorno" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b><span v-if="n.dettaglio">{{ n.dettaglio }}</span></div>
+            </div>
             <GraficoBorsa v-if="punti.length" :punti="punti" :colore="VERDE" :formato="v => f.numero(v)" unita="kW" :quante-x="5" :formato-x="d => oraDi(Math.round((d - inizioGiorno) / 300000))"
                           @scorri="i => scorso = i"/>
-            <p v-else class="borsa-nota">Nessuna curva salvata per questo giorno.</p>
+            <p v-else class="borsa-nota">La curva di potenza c'è solo per i giorni letti dal Kiosk (da dicembre 2026).</p>
           </div>
 
           <!-- Statistiche come in FusionSolar: resa, consumo, batteria e grafico per mese, anno o tutta la vita -->
@@ -123,7 +126,7 @@ export const ProduzioneFotovoltaico = {
                     { nome: 'Immessa in rete', valore: dati.immessa, colore: COLORI.immessa }]"/>
                 <AnelloEnergia v-if="dati.consumo !== null" titolo="Consumo" :totale="dati.consumo" :parti="[
                     { nome: 'Da FV', valore: dati.daFv, colore: COLORI.daFv },
-                    { nome: 'Da rete', valore: dati.prelevata, colore: COLORI.daRete }]"/>
+                    { nome: 'Da rete', valore: dati.daRete, colore: COLORI.daRete }]"/>
               </div>
               <div class="numeri-chiave fv-numeri-statistiche">
                 <div v-for="n in numeriPeriodo" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b><span v-if="n.dettaglio">{{ n.dettaglio }}</span></div>
@@ -163,8 +166,11 @@ export const ProduzioneFotovoltaico = {
             const t = new Date(this.stato.aggiornato), oggi = isoGiorno(new Date()) === isoGiorno(t);
             return (oggi ? 'alle ' : f.data(isoGiorno(t)) + ' alle ') + f.ora(t);
         },
-        /// Prezzo medio dell'energia negli ultimi 12 mesi di bollette (€/kWh), per stimare il valore della produzione.
-        prezzo() { return sommaEnergia(serieEnergia().slice(-12)).prezzo; },
+        /// Prezzo di un kWh (€/kWh): dalla "quota per consumi" della bolletta più recente, con accisa e IVA;
+        /// se nessuna bolletta ce l'ha, il costo medio delle bollette degli ultimi 12 mesi (stima per eccesso).
+        prezzoMedio() { return sommaEnergia(serieEnergia().slice(-12)).prezzo; },
+        prezzo() { return prezzoKwhAl(isoGiorno(new Date())) ?? this.prezzoMedio; },
+        prezzoDaBolletta() { return prezzoKwhAl(isoGiorno(new Date())) !== null; },
         numeri() {
             const s = this.stato, valore = v => this.prezzo && v ? ' · ≈ ' + f.euro(v * this.prezzo) : '';
             return [
@@ -212,6 +218,18 @@ export const ProduzioneFotovoltaico = {
                 dettaglio: picco && picco.y > 0 ? `Picco ${kw(picco.y)} alle ${oraDi(this.punti.indexOf(picco))}` : ''
             };
         },
+        /// Consumo, rete e batteria del giorno (dai report mensili; i giorni letti solo dal Kiosk non li hanno).
+        numeriGiorno() {
+            const g = this.giorno;
+            if (!g || g.consumo === null || g.consumo === undefined) return [];
+            const daFv = Math.max(0, Number(g.consumo) - (Number(g.prelevata) || 0));
+            return [
+                { nome: 'Consumo', valore: kwh(Number(g.consumo)), dettaglio: `${percento(daFv, Number(g.consumo))} da FV` },
+                { nome: 'Da rete', valore: kwh(Math.min(Number(g.prelevata) || 0, Number(g.consumo))) },
+                { nome: 'Immessa in rete', valore: kwh(Number(g.immessa) || 0) },
+                ...(g.carica !== null && g.carica !== undefined ? [{ nome: 'Batteria', valore: kwh(Number(g.carica)) + ' / ' + kwh(Number(g.scarica) || 0), dettaglio: 'Caricata / scaricata' }] : [])
+            ];
+        },
         ultimi30() {
             const perGiorno = Object.fromEntries(this.giorni.map(g => [g.giorno, Number(g.kwh) || 0]));
             return Array.from({ length: 30 }, (_, k) => {
@@ -224,7 +242,7 @@ export const ProduzioneFotovoltaico = {
         },
         notaStorico() {
             const primo = this.giorni.at(-1)?.giorno;
-            return primo ? `kWh prodotti ogni giorno. I dati si raccolgono da quando è attivo il collegamento (${f.data(primo)}).` : '';
+            return primo ? `kWh prodotti ogni giorno (dati dal ${f.data(primo)}).` : '';
         },
         /// Produzione mese per mese (storico dei report + mese in corso dal Kiosk), un anno per serie (gli ultimi 4).
         serieAnni() {
@@ -266,14 +284,24 @@ export const ProduzioneFotovoltaico = {
             const consumo = somma(r, 'consumo'), prelevata = somma(r, 'prelevata') ?? 0;
             return {
                 produzione, immessa, autoconsumo: Math.max(0, produzione - immessa),
-                consumo, prelevata, daFv: consumo === null ? 0 : Math.max(0, consumo - prelevata),
+                // La rete può caricare anche la batteria: la parte "da rete" del consumo non supera il consumo.
+                consumo, prelevata, daRete: consumo === null ? 0 : Math.min(prelevata, consumo),
+                daFv: consumo === null ? 0 : Math.max(0, consumo - prelevata),
                 carica: somma(r, 'carica'), scarica: somma(r, 'scarica'),
                 picco: Math.max(0, ...r.map(m => Number(m.picco_kw) || 0))
             };
         },
         numeriPeriodo() {
             const d = this.dati, elenco = [];
-            if (d.consumo !== null && this.prezzo) elenco.push({ nome: 'Risparmio stimato', valore: '≈ ' + f.euro(d.daFv * this.prezzo), dettaglio: 'Energia FV usata in casa × prezzo medio bollette' });
+            if (d.consumo !== null && this.prezzo) {
+                // Mese per mese, ognuno con il prezzo della sua bolletta.
+                const risparmio = this.righePeriodo.reduce((t, m) => {
+                    const daFv = m.consumo === null || m.consumo === undefined ? 0 : Math.max(0, Number(m.consumo) - (Number(m.prelevata) || 0));
+                    return t + daFv * (prezzoKwhAl(m.chiave + '-15') ?? this.prezzoMedio ?? 0);
+                }, 0);
+                elenco.push({ nome: 'Risparmio in bolletta', valore: '≈ ' + f.euro(risparmio),
+                              dettaglio: this.prezzoDaBolletta ? 'Energia FV usata in casa × prezzo del kWh' : 'Stima col costo medio delle bollette' });
+            }
             if (d.carica !== null) elenco.push({ nome: 'Batteria', valore: kwh(d.carica) + ' / ' + kwh(d.scarica ?? 0), dettaglio: 'Caricata / scaricata' });
             if (d.picco > 0) elenco.push({ nome: 'Potenza di picco', valore: kw(d.picco) });
             return elenco;
@@ -296,8 +324,12 @@ export const ProduzioneFotovoltaico = {
             const giorni = this.giorni.filter(g => String(g.giorno).startsWith(this.periodo));
             if (!giorni.length) return [];
             const [a, m] = this.periodo.split('-').map(Number), quanti = new Date(a, m, 0).getDate();
-            const perGiorno = Object.fromEntries(giorni.map(g => [Number(String(g.giorno).slice(8)), Number(g.kwh) || 0]));
-            return Array.from({ length: quanti }, (_, k) => ({ chiave: String(k + 1), etichetta: (k + 1) % 5 === 0 ? String(k + 1) : '', valore: perGiorno[k + 1] ?? null, testo: '' }));
+            const perGiorno = Object.fromEntries(giorni.map(g => [Number(String(g.giorno).slice(8)), g]));
+            return Array.from({ length: quanti }, (_, k) => {
+                const g = perGiorno[k + 1];
+                return { chiave: String(k + 1), etichetta: (k + 1) % 5 === 0 ? String(k + 1) : '', testo: '',
+                         valore: g ? Number(g.kwh) || 0 : null, confronto: g?.consumo ?? null };
+            });
         },
         periodiAnni() { return [...new Set(this.mesi.map(m => m.chiave.slice(0, 4)))]; },
         notaPeriodo() {
@@ -305,6 +337,7 @@ export const ProduzioneFotovoltaico = {
             const parti = [];
             if (this.vista === 'mese' && !this.barrePeriodo.length) parti.push('Per i mesi passati ci sono solo i totali del mese.');
             if (this.vista === 'anno') parti.push('Barre: produzione (verde) e consumo (arancione) di ogni mese, in kWh.');
+            if (this.vista === 'mese' && this.barrePeriodo.some(v => v.confronto !== null && v.confronto !== undefined)) parti.push('Barre: produzione (verde) e consumo (arancione) di ogni giorno, in kWh.');
             if (parziale) parti.push(`Consumo, rete e batteria di ${NOMI_MESI_LUNGHI[Number(parziale.chiave.slice(5)) - 1]} sono fermi al ${f.data(parziale.dati_fino_al)} (ultimo report importato); la produzione è aggiornata.`);
             return parti.join(' ');
         }

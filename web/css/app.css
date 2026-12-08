@@ -932,3 +932,4 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .fv-numeri-statistiche { margin: 12px 12px 0; box-shadow: none; background: var(--riempimento); }
 .fv-numeri-statistiche:empty { display: none; }
 .fv-barre { padding: 14px 12px 0; }
+.fv-numeri-giorno { margin: 4px 12px 8px; }

@@ -14,3 +14,4 @@ supabase/aggiornamento-7-registri.sql
 supabase/aggiornamento-15-storico-bollette.sql
 supabase/aggiornamento-17-storico-energia.sql
 supabase/aggiornamento-26-storico-fotovoltaico.sql
+supabase/aggiornamento-28-storico-fotovoltaico-giorni.sql
