@@ -6,7 +6,7 @@ export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'carichi_pellet',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-    'fotovoltaico_giorni', 'fotovoltaico_stato'
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi'
 ];
 
 const BUCKET = 'file';

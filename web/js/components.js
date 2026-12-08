@@ -846,7 +846,8 @@ export const Barre = {
     props: {
         voci: Array, colore: { type: String, default: 'var(--accento)' },
         formato: { type: Function, default: v => String(Math.round(v)) },
-        nome: String, nomeConfronto: String, altezza: { type: Number, default: 170 }
+        nome: String, nomeConfronto: String, altezza: { type: Number, default: 170 },
+        coloreConfronto: String    // colore pieno per la seconda serie (altrimenti lo stesso colore, più chiaro)
     },
     template: `
       <div class="barre">
@@ -862,7 +863,7 @@ export const Barre = {
         </div>
         <div v-if="conConfronto" class="grafico-legenda">
           <span><i :style="{ background: colore }"></i>{{ nome }}</span>
-          <span><i :style="{ background: colore, opacity: .3 }"></i>{{ nomeConfronto }}</span>
+          <span><i :style="{ background: coloreConfronto ?? colore, opacity: coloreConfronto ? 1 : .3 }"></i>{{ nomeConfronto }}</span>
         </div>
       </div>`,
     computed: {
@@ -872,7 +873,9 @@ export const Barre = {
     methods: {
         stile(valore, confronto) {
             const vuoto = valore === null || valore === undefined;
-            return { height: vuoto ? '0' : `max(3px, ${Number(valore) / this.massimo * 100}%)`, background: this.colore, opacity: confronto ? 0.3 : 1 };
+            return { height: vuoto ? '0' : `max(3px, ${Number(valore) / this.massimo * 100}%)`,
+                     background: confronto && this.coloreConfronto ? this.coloreConfronto : this.colore,
+                     opacity: confronto && !this.coloreConfronto ? 0.3 : 1 };
         }
     }
 };

@@ -1,16 +1,68 @@
 // Produzione del fotovoltaico letta in automatico da FusionSolar (link Kiosk, sola lettura): ogni 15 minuti
 // Supabase salva potenza, resa e curva della giornata (vedi supabase/aggiornamento-24-fotovoltaico.sql).
+// Statistiche mese per mese (resa, consumo, rete, batteria) dai report di FusionSolar (aggiornamento-25 e 26).
 import { db } from '../store.js';
 import * as f from '../format.js';
 import { serieEnergia, sommaEnergia } from '../logic.js';
 
 const VERDE = '#34C759';
 const COLORI_ANNI = ['#34C759', '#0A84FF', '#FF9500', '#AF52DE'];
+// Colori come in FusionSolar: resa (autoconsumo verde scuro, immessa verde chiaro), consumo (da FV arancione, da rete giallo).
+const COLORI = { autoconsumo: '#0A9B55', immessa: '#8BD45F', daFv: '#FF5A1F', daRete: '#FFC226', consumo: '#FF9500' };
+const NOMI_MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
+const NOMI_MESI_LUNGHI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const VISTE = [['mese', 'Mese'], ['anno', 'Anno'], ['totale', 'Durata di vita']];
 
 const kwh = v => v >= 1000 ? f.numero(Math.round(v / 10) / 100) + ' MWh' : f.numero(Math.round(v * 10) / 10) + ' kWh';
 const kw = v => f.numero(Math.round(v * 100) / 100) + ' kW';
 const oraDi = i => String(Math.floor(i / 12)).padStart(2, '0') + ':' + String(i % 12 * 5).padStart(2, '0');
 const isoGiorno = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const somma = (righe, k) => righe.some(r => r[k] !== null && r[k] !== undefined) ? righe.reduce((t, r) => t + (Number(r[k]) || 0), 0) : null;
+const percento = (v, totale) => totale > 0 ? f.numero(Math.round(v / totale * 1000) / 10) + '%' : '–';
+
+/// Anello a due parti con il totale al centro e le due voci ai lati, come in FusionSolar.
+const AnelloEnergia = {
+    props: { titolo: String, totale: Number, parti: Array },   // parti: [{ nome, valore, colore }] (due)
+    template: `
+      <div class="fv-anello">
+        <div class="fv-anello-titolo">{{ titolo }}</div>
+        <div class="fv-anello-riga">
+          <div class="fv-anello-voce" v-for="(p, i) in parti" :key="p.nome" :style="{ order: i === 0 ? 0 : 2 }">
+            <b :style="{ color: p.colore }">{{ kwh(p.valore) }}</b>
+            <span>{{ p.nome }}</span>
+            <small>{{ percento(p.valore, totale) }}</small>
+          </div>
+          <svg viewBox="0 0 120 120" class="fv-anello-svg" style="order: 1">
+            <circle cx="60" cy="60" r="48" class="fv-anello-fondo"/>
+            <circle v-for="a in archi" :key="a.colore" cx="60" cy="60" r="48" fill="none" :stroke="a.colore" stroke-width="13"
+                    stroke-linecap="round" :stroke-dasharray="a.lunghezza + ' ' + C" :stroke-dashoffset="-a.inizio" transform="rotate(-90 60 60)"/>
+            <text x="60" y="58" text-anchor="middle" class="fv-anello-totale">{{ numero(totale) }}</text>
+            <text x="60" y="76" text-anchor="middle" class="fv-anello-unita">{{ unita(totale) }}</text>
+          </svg>
+        </div>
+      </div>`,
+    computed: {
+        C() { return 2 * Math.PI * 48; },
+        /// Archi con un piccolo stacco tra le parti (le parti quasi nulle restano un puntino).
+        archi() {
+            const tot = this.parti.reduce((t, p) => t + Math.max(0, p.valore || 0), 0);
+            if (!tot) return [];
+            const stacco = this.parti.filter(p => p.valore > 0).length > 1 ? 14 : 0;
+            let inizio = stacco / 2;
+            return this.parti.filter(p => p.valore > 0).map(p => {
+                const lunghezza = Math.max(0.1, p.valore / tot * this.C - stacco);
+                const arco = { colore: p.colore, inizio, lunghezza };
+                inizio += lunghezza + stacco;
+                return arco;
+            });
+        }
+    },
+    methods: {
+        kwh, percento,
+        numero(v) { return v >= 1000 ? f.numero(Math.round(v / 10) / 100) : f.numero(Math.round(v * 100) / 100); },
+        unita(v) { return v >= 1000 ? 'MWh' : 'kWh'; }
+    }
+};
 
 export const ProduzioneFotovoltaico = {
     template: `
@@ -53,6 +105,37 @@ export const ProduzioneFotovoltaico = {
             <p v-else class="borsa-nota">Nessuna curva salvata per questo giorno.</p>
           </div>
 
+          <!-- Statistiche come in FusionSolar: resa, consumo, batteria e grafico per mese, anno o tutta la vita -->
+          <template v-if="mesi.length">
+            <h2 class="sezione-operazione">Statistiche</h2>
+            <div class="scheda-borsa fv-statistiche">
+              <div class="segmenti">
+                <button v-for="[id, nome] in VISTE" :key="id" :class="{ attivo: vista === id }" @click="scegliVista(id)">{{ nome }}</button>
+              </div>
+              <div v-if="vista !== 'totale'" class="fv-giorno">
+                <button type="button" class="pulsante-barra" :disabled="indiceAttivo <= 0" @click="indicePeriodo = indiceAttivo - 1" aria-label="Periodo precedente"><Icona nome="indietro" :dimensione="18"/></button>
+                <span>{{ nomePeriodo }}</span>
+                <button type="button" class="pulsante-barra" :disabled="indiceAttivo >= periodi.length - 1" @click="indicePeriodo = indiceAttivo + 1" aria-label="Periodo seguente"><Icona nome="avanti" :dimensione="18"/></button>
+              </div>
+              <div class="fv-anelli">
+                <AnelloEnergia titolo="Resa" :totale="dati.produzione" :parti="[
+                    { nome: 'Autoconsumo', valore: dati.autoconsumo, colore: COLORI.autoconsumo },
+                    { nome: 'Immessa in rete', valore: dati.immessa, colore: COLORI.immessa }]"/>
+                <AnelloEnergia v-if="dati.consumo !== null" titolo="Consumo" :totale="dati.consumo" :parti="[
+                    { nome: 'Da FV', valore: dati.daFv, colore: COLORI.daFv },
+                    { nome: 'Da rete', valore: dati.prelevata, colore: COLORI.daRete }]"/>
+              </div>
+              <div class="numeri-chiave fv-numeri-statistiche">
+                <div v-for="n in numeriPeriodo" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b><span v-if="n.dettaglio">{{ n.dettaglio }}</span></div>
+              </div>
+              <div v-if="barrePeriodo.length" class="fv-barre">
+                <Barre :voci="barrePeriodo" :colore="VERDE" :colore-confronto="COLORI.consumo" nome="Produzione" :nome-confronto="dati.consumo !== null ? 'Consumo' : ''"
+                       :formato="v => f.numero(Math.round(v))"/>
+              </div>
+              <p v-if="notaPeriodo" class="borsa-nota">{{ notaPeriodo }}</p>
+            </div>
+          </template>
+
           <!-- Ultimi 30 giorni -->
           <h2 class="sezione-operazione">Ultimi 30 giorni</h2>
           <Gruppo :nota="notaStorico" nota-sempre>
@@ -62,13 +145,14 @@ export const ProduzioneFotovoltaico = {
           <!-- Mese per mese, un colore per anno -->
           <template v-if="serieAnni.length">
             <h2 class="sezione-operazione">Mese per mese</h2>
-            <Gruppo nota="Produzione di ogni mese negli anni: tocca un mese per leggere i valori." nota-sempre>
+            <Gruppo nota="Produzione di ogni mese negli anni (kWh): tocca un mese per leggere i valori." nota-sempre>
               <BarreAnni :serie="serieAnni" :formato="v => kwh(v)"/>
             </Gruppo>
           </template>
         </template>
       </div>`,
-    data() { return { VERDE, indiceGiorno: 0, scorso: null }; },
+    components: { AnelloEnergia },
+    data() { return { VERDE, COLORI, VISTE, indiceGiorno: 0, scorso: null, vista: 'anno', indicePeriodo: null }; },
     computed: {
         stato() { return db.fotovoltaico_stato?.[0] ?? null; },
         /// Giorni salvati, dal più recente.
@@ -142,17 +226,94 @@ export const ProduzioneFotovoltaico = {
             const primo = this.giorni.at(-1)?.giorno;
             return primo ? `kWh prodotti ogni giorno. I dati si raccolgono da quando è attivo il collegamento (${f.data(primo)}).` : '';
         },
-        /// Somma dei giorni salvati, mese per mese, un anno per serie (gli ultimi 4).
+        /// Produzione mese per mese (storico dei report + mese in corso dal Kiosk), un anno per serie (gli ultimi 4).
         serieAnni() {
             const anni = {};
-            for (const g of this.giorni) {
-                const [a, m] = String(g.giorno).split('-').map(Number);
-                (anni[a] ??= Array(12).fill(null))[m - 1] = (anni[a][m - 1] ?? 0) + (Number(g.kwh) || 0);
+            for (const m of this.mesi) {
+                const [a, n] = m.chiave.split('-').map(Number);
+                (anni[a] ??= Array(12).fill(null))[n - 1] = m.produzione;
             }
             return Object.keys(anni).sort().slice(-4).map((a, i) => ({ anno: a, colore: COLORI_ANNI[i], valori: anni[a] }));
+        },
+
+        // ----- Statistiche -----
+        /// Mesi salvati, dal più vecchio: { chiave 'AAAA-MM', produzione, immessa, prelevata, consumo, ... }.
+        mesi() {
+            return [...(db.fotovoltaico_mesi ?? [])]
+                .map(m => ({ ...m, chiave: String(m.mese).slice(0, 7) }))
+                .sort((a, b) => a.chiave.localeCompare(b.chiave));
+        },
+        /// Periodi tra cui scorrere: i mesi ('AAAA-MM') o gli anni ('AAAA').
+        periodi() {
+            if (this.vista === 'mese') return this.mesi.map(m => m.chiave);
+            return [...new Set(this.mesi.map(m => m.chiave.slice(0, 4)))];
+        },
+        /// Periodo mostrato: quello scelto con le frecce, altrimenti il più recente.
+        indiceAttivo() { return this.indicePeriodo ?? this.periodi.length - 1; },
+        periodo() { return this.vista === 'totale' ? null : this.periodi[this.indiceAttivo]; },
+        righePeriodo() { return this.vista === 'totale' ? this.mesi : this.mesi.filter(m => m.chiave.startsWith(this.periodo)); },
+        nomePeriodo() {
+            if (!this.periodo) return '';
+            if (this.vista === 'anno') return this.periodo;
+            const [a, m] = this.periodo.split('-').map(Number);
+            return NOMI_MESI_LUNGHI[m - 1] + ' ' + a;
+        },
+        /// Totali del periodo. L'autoconsumo è la produzione non immessa in rete (così il mese in corso,
+        /// la cui produzione si aggiorna dal Kiosk, resta coerente); "da FV" è il consumo non preso dalla rete.
+        dati() {
+            const r = this.righePeriodo;
+            const produzione = somma(r, 'produzione') ?? 0, immessa = somma(r, 'immessa') ?? 0;
+            const consumo = somma(r, 'consumo'), prelevata = somma(r, 'prelevata') ?? 0;
+            return {
+                produzione, immessa, autoconsumo: Math.max(0, produzione - immessa),
+                consumo, prelevata, daFv: consumo === null ? 0 : Math.max(0, consumo - prelevata),
+                carica: somma(r, 'carica'), scarica: somma(r, 'scarica'),
+                picco: Math.max(0, ...r.map(m => Number(m.picco_kw) || 0))
+            };
+        },
+        numeriPeriodo() {
+            const d = this.dati, elenco = [];
+            if (d.consumo !== null && this.prezzo) elenco.push({ nome: 'Risparmio stimato', valore: '≈ ' + f.euro(d.daFv * this.prezzo), dettaglio: 'Energia FV usata in casa × prezzo medio bollette' });
+            if (d.carica !== null) elenco.push({ nome: 'Batteria', valore: kwh(d.carica) + ' / ' + kwh(d.scarica ?? 0), dettaglio: 'Caricata / scaricata' });
+            if (d.picco > 0) elenco.push({ nome: 'Potenza di picco', valore: kw(d.picco) });
+            return elenco;
+        },
+        /// Grafico del periodo: anno → 12 mesi, durata di vita → un anno per barra, mese → produzione giorno per giorno (dal Kiosk).
+        barrePeriodo() {
+            if (this.vista === 'anno') {
+                return NOMI_MESI.map((nome, i) => {
+                    const m = this.righePeriodo.find(r => Number(r.chiave.slice(5)) === i + 1);
+                    return { chiave: nome, etichetta: nome.charAt(0).toUpperCase(), valore: m?.produzione ?? null,
+                             confronto: m?.consumo ?? null, testo: '' };
+                });
+            }
+            if (this.vista === 'totale') {
+                return this.periodiAnni.map(a => {
+                    const r = this.mesi.filter(m => m.chiave.startsWith(a));
+                    return { chiave: a, etichetta: a, valore: somma(r, 'produzione'), confronto: somma(r, 'consumo') };
+                });
+            }
+            const giorni = this.giorni.filter(g => String(g.giorno).startsWith(this.periodo));
+            if (!giorni.length) return [];
+            const [a, m] = this.periodo.split('-').map(Number), quanti = new Date(a, m, 0).getDate();
+            const perGiorno = Object.fromEntries(giorni.map(g => [Number(String(g.giorno).slice(8)), Number(g.kwh) || 0]));
+            return Array.from({ length: quanti }, (_, k) => ({ chiave: String(k + 1), etichetta: (k + 1) % 5 === 0 ? String(k + 1) : '', valore: perGiorno[k + 1] ?? null, testo: '' }));
+        },
+        periodiAnni() { return [...new Set(this.mesi.map(m => m.chiave.slice(0, 4)))]; },
+        notaPeriodo() {
+            const parziale = this.righePeriodo.find(m => m.consumo !== null && m.dati_fino_al && m.dati_fino_al < this.fineMese(m.chiave));
+            const parti = [];
+            if (this.vista === 'mese' && !this.barrePeriodo.length) parti.push('Per i mesi passati ci sono solo i totali del mese.');
+            if (this.vista === 'anno') parti.push('Barre: produzione (verde) e consumo (arancione) di ogni mese, in kWh.');
+            if (parziale) parti.push(`Consumo, rete e batteria di ${NOMI_MESI_LUNGHI[Number(parziale.chiave.slice(5)) - 1]} sono fermi al ${f.data(parziale.dati_fino_al)} (ultimo report importato); la produzione è aggiornata.`);
+            return parti.join(' ');
         }
     },
     watch: { indiceGiorno() { this.scorso = null; } },
-    methods: { kw, kwh, oraDi },
+    methods: {
+        kw, kwh, oraDi,
+        scegliVista(v) { this.vista = v; this.indicePeriodo = null; },
+        fineMese(chiave) { const [a, m] = chiave.split('-').map(Number); return `${chiave}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`; }
+    },
     setup() { return { f }; }
 };

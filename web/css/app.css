@@ -915,3 +915,20 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .fv-numeri, .fotovoltaico .scheda-borsa { margin-left: 16px; margin-right: 16px; }
 .fv-giorno { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-weight: 600; font-size: 15px; }
 .fv-giorno .pulsante-barra:disabled { opacity: .3; }
+/* Fotovoltaico: statistiche con gli anelli di resa e consumo (come in FusionSolar) */
+.fv-statistiche { padding-bottom: 14px; }
+.fv-anelli { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 18px; padding: 6px 12px 4px; }
+.fv-anello-titolo { font-size: 15px; font-weight: 600; margin: 8px 4px 6px; }
+.fv-anello-riga { display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: var(--riempimento); border-radius: 18px; padding: 4px 10px; }
+.fv-anello-voce { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
+.fv-anello-voce b { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fv-anello-voce span { font-size: 13px; color: var(--testo); }
+.fv-anello-voce small { font-size: 12px; color: var(--secondario); font-variant-numeric: tabular-nums; }
+.fv-anello-svg { width: 116px; height: 116px; flex: none; margin: -6px 0; background: var(--cella); border-radius: 50%; }
+.fv-anello-fondo { fill: none; stroke: var(--riempimento); stroke-width: 13; }
+.fv-anello-totale { font-size: 19px; font-weight: 700; fill: var(--testo); font-variant-numeric: tabular-nums; }
+.fv-anello-unita { font-size: 11px; fill: var(--secondario); }
+.fv-numeri-statistiche { margin: 12px 12px 0; box-shadow: none; background: var(--riempimento); }
+.fv-numeri-statistiche:empty { display: none; }
+.fv-barre { padding: 14px 12px 0; }
