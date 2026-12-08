@@ -2,7 +2,7 @@
 // Su iPad la prima pagina della pila va nella colonna di destra; su iPhone la pila si sovrappone all'elenco.
 import { reactive, watch } from 'vue';
 
-export const SCHEDE = ['casa', 'magazzino', 'contratti', 'contatti', 'impostazioni'];
+export const SCHEDE = ['casa', 'magazzino', 'contratti', 'guide', 'contatti', 'impostazioni'];
 
 export const nav = reactive({
     scheda: 'casa',
@@ -15,8 +15,9 @@ window.matchMedia('(min-width: 860px)').addEventListener('change', e => { nav.la
 export const pila = () => nav.pile[nav.scheda];
 
 /// Elenco e dettaglio affiancati (schermo largo). La Casa usa invece tutta la larghezza,
-/// come l'app Casa di Apple: le pagine degli impianti si aprono sopra la home.
-export const diviso = () => nav.largo && nav.scheda !== 'casa';
+/// come l'app Casa di Apple: le pagine degli impianti si aprono sopra la home. Anche le Guide:
+/// una guida si apre nel visore, quindi non serve la colonna di dettaglio.
+export const diviso = () => nav.largo && !['casa', 'guide'].includes(nav.scheda);
 
 /// Apre una pagina sopra quella attuale.
 export function apri(pagina) {

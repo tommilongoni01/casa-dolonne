@@ -26,6 +26,7 @@ const RADICI = {
     casa: casa.CasaHome,
     magazzino: manutenzione.Magazzino,
     contratti: manutenzione.Contratti,
+    guide: manuale.GuideElenco,
     contatti: contatti.ContattiLista,
     impostazioni: impostazioni.Impostazioni
 };
@@ -51,6 +52,7 @@ const ETICHETTE = {
     casa: { nome: 'Casa', icona: 'casa' },
     magazzino: { nome: 'Magazzino', icona: 'scatola' },
     contratti: { nome: 'Contratti', icona: 'documento' },
+    guide: { nome: 'Guide', icona: 'libro' },
     contatti: { nome: 'Contatti', icona: 'persone' },
     impostazioni: { nome: 'Impostazioni', icona: 'ingranaggio' }
 };
@@ -112,7 +114,7 @@ const App = {
     setup() {
         const cima = computed(() => pila().at(-1));
         const segnaposti = {
-            casa: 'Scegli un impianto o un avviso', magazzino: 'Scegli un prodotto', contratti: 'Scegli un contratto',
+            casa: 'Scegli un impianto o un avviso', magazzino: 'Scegli un prodotto', contratti: 'Scegli un contratto', guide: 'Tocca una guida per aprirla',
             contatti: 'Nessun contatto selezionato', impostazioni: ''
         };
         return {

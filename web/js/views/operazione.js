@@ -1,6 +1,6 @@
 // Scheda di un'operazione (pH, ossigeno, cambio acqua, pellet, cenere, storico manutenzioni, generica).
 import { db, stato, salva, elimina, caricaFile, puoModificare } from '../store.js';
-import { riduciFoto, guideOperazione } from './manuale.js';
+import { riduciFoto } from './manuale.js';
 import { apriAllegato } from '../components.js';
 import { nav, apri, apriDaElenco, indietro } from '../nav.js';
 import * as f from '../format.js';
@@ -85,20 +85,10 @@ export const OperazionePagina = {
           <NotificheOperazione :operazione="o"/>
         </template>
 
-        <!-- Guide (PDF) collegate all'operazione -->
-        <h2 v-if="guide.length || puoModificare()" class="sezione-operazione">Guide</h2>
-        <Gruppo v-if="guide.length || puoModificare()">
-          <RigaDocumento v-for="d in guide" :key="d.id" :documento="d" :operazione="o.id"/>
-          <CampoScelta v-if="puoModificare() && daCollegare.length" etichetta="Collega una guida dell'impianto" :model-value="null"
-                       :opzioni="[{ valore: null, nome: 'Scegli' }, ...daCollegare]" @update:model-value="collegaGuida"/>
-          <Riga v-if="puoModificare()" azione icona="piuCerchio" titolo="Aggiungi guida (PDF)" @click="guidaFoglio = {}"/>
-        </Gruppo>
-        <GuidaFoglio v-if="guidaFoglio" :sezione-id="o.sezione_id" :guida="guidaFoglio.guida" :operazione-iniziale="o.id" @chiudi="guidaFoglio = null"/>
-
         <DescrizioneFoglio v-if="descrizione" :operazione="o" @chiudi="descrizione = false"/>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { descrizione: false, scelto: null, guidaFoglio: null }; },
+    data() { return { descrizione: false, scelto: null }; },
     computed: {
         o() { return db.operazioni.find(o => o.id === this.id); },
         /// Cambio acqua e svuotamento cenere sono operazioni manuali, senza prodotti.
@@ -112,20 +102,10 @@ export const OperazionePagina = {
         },
         prodottiScorta() { return prodottiOperazione(this.o); },
         prodottoScelto() { return this.prodottiScorta.find(p => p.id === this.scelto) ?? this.prodottiScorta[0] ?? null; },
-        guide() { return guideOperazione(this.o); },
         allarmiAttivi() { return allarmi(this.o).filter(a => a.stato !== 'ok'); },
-        /// Guide dello stesso impianto non ancora collegate.
-        daCollegare() {
-            return db.documenti.filter(d => d.sezione_id === this.o.sezione_id && !(d.operazioni ?? []).includes(this.o.id))
-                .sort((a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true })).map(d => ({ valore: d.id, nome: d.titolo }));
-        }
     },
     methods: {
-        puoModificare, apri, salva,
-        async collegaGuida(id) {
-            const d = db.documenti.find(d => d.id === id);
-            if (d) await salva('documenti', { ...d, operazioni: [...(d.operazioni ?? []), this.o.id] });
-        }
+        puoModificare, apri, salva
     },
     setup() { return { f }; }
 };

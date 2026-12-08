@@ -945,7 +945,7 @@ export const ImpiantoPagina = {
           </Gruppo>
           <h2 class="sezione-operazione">Guide</h2>
           <Vuoto v-if="!categorieGuide.length" compatto icona="libro" :colore="coloreImpianto(id)" titolo="Nessuna guida"
-                 testo="Carica i PDF dell'impianto (istruzioni, manutenzione, schede tecniche, schemi, certificazioni) e collegali alle operazioni."
+                 testo="Carica manuali e schede tecniche in PDF: li ritrovi qui e nel menu Guide."
                  azione="Aggiungi la prima guida" @azione="guidaFoglio = {}"/>
           <Gruppo v-for="c in categorieGuide" :key="c.id" :titolo="c.nome">
             <RigaDocumento v-for="d in c.guide" :key="d.id" :documento="d" @modifica="g => guidaFoglio = { guida: g }"/>

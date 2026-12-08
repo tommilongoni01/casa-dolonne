@@ -1,31 +1,24 @@
-// Guide degli impianti: file PDF divisi per categoria, collegabili alle operazioni (tabella "documenti").
+// Guide degli impianti: file PDF (manuali e schede tecniche), ognuna legata a un impianto (tabella "documenti").
+// Si gestiscono dal menu Guide e compaiono anche nella scheda Documenti dell'impianto.
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import * as f from '../format.js';
 import { apriAllegato } from '../components.js';
 
-/// Categorie delle guide, uguali per tutti gli impianti (nell'ordine in cui compaiono).
-export const CATEGORIE_GUIDE = [
-    ['uso', 'Uso quotidiano'],
-    ['manutenzione', 'Manutenzione'],
-    ['schede', 'Schede tecniche'],
-    ['schemi', 'Schemi e impianto'],
-    ['certificazioni', 'Certificazioni e garanzie']
-];
-const NOMI_CATEGORIE = Object.fromEntries(CATEGORIE_GUIDE);
-export const nomeCategoriaGuida = c => NOMI_CATEGORIE[c] ?? 'Schede tecniche';
+/// Categorie delle guide. Le categorie di prima (uso, manutenzione, schemi, certificazioni) contano come
+/// manuali, le "schede" come schede tecniche.
+export const CATEGORIE_GUIDE = [['manuale', 'Manuali', 'Manuale'], ['scheda', 'Schede tecniche', 'Scheda tecnica']];
+export const categoriaGuida = d => (d.categoria === 'scheda' || d.categoria === 'schede') ? 'scheda' : 'manuale';
+export const nomeCategoriaGuida = c => (CATEGORIE_GUIDE.find(([id]) => id === (c === 'schede' ? 'scheda' : c)) ?? CATEGORIE_GUIDE[0])[2];
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
 
 /// Guide di un impianto, divise per categoria (solo le categorie con almeno una guida).
 export function guidePerCategoria(sezioneId) {
-    const guide = db.documenti.filter(d => d.sezione_id === sezioneId).sort(ordinaTitoli);
+    const guide = db.documenti.filter(d => d.sezione_id === sezioneId && !d.prodotto_id).sort(ordinaTitoli);
     return CATEGORIE_GUIDE
-        .map(([id, nome]) => ({ id, nome, guide: guide.filter(g => (NOMI_CATEGORIE[g.categoria] ? g.categoria : 'schede') === id) }))
+        .map(([id, nome]) => ({ id, nome, guide: guide.filter(g => categoriaGuida(g) === id) }))
         .filter(c => c.guide.length);
 }
-
-/// Guide collegate a un'operazione.
-export const guideOperazione = o => db.documenti.filter(d => (d.operazioni ?? []).includes(o.id)).sort(ordinaTitoli);
 
 /// Apre il file nel visore dentro l'app (con Chiudi), così l'app installata non resta bloccata sul PDF.
 function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
@@ -34,16 +27,11 @@ function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
 // Riga di una guida: tocco = apre il PDF; scorrendo, Modifica ed Elimina.
 // ---------------------------------------------------------------------
 export const RigaDocumento = {
-    // operazione: nella pagina di un'operazione il "−" scollega la guida (senza eliminarla).
-    props: { documento: Object, conImpianto: Boolean, operazione: String },
+    // conImpianto: mostra anche l'impianto (es. nei risultati della ricerca); conCategoria: anche la categoria.
+    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean },
     emits: ['modifica'],
     template: `
-      <Riga v-if="operazione" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)">
-        <template v-if="puoModificare()" #fine>
-          <button type="button" class="scollega" @click.stop="scollega" :aria-label="'Scollega ' + documento.titolo">−</button>
-        </template>
-      </Riga>
-      <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
+      <RigaScorrevole tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
         <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
       </RigaScorrevole>`,
     computed: {
@@ -51,33 +39,28 @@ export const RigaDocumento = {
         dettaglio() {
             const d = this.documento;
             const impianto = this.conImpianto ? db.sezioni.find(s => s.id === d.sezione_id)?.nome : '';
-            return [impianto, this.conImpianto ? nomeCategoriaGuida(d.categoria) : '', d.versione, d.note, f.dimensioneFile(d.dimensione)].filter(Boolean).join(' · ');
+            const categoria = this.conImpianto || this.conCategoria ? nomeCategoriaGuida(categoriaGuida(d)) : '';
+            return [impianto, categoria, d.versione, d.note, f.dimensioneFile(d.dimensione)].filter(Boolean).join(' · ');
         }
     },
-    methods: {
-        apriFile, puoModificare,
-        async scollega() {
-            if (!confirm(`Scollegare "${this.documento.titolo}" da questa operazione? La guida resta nei documenti dell'impianto.`)) return;
-            await salva('documenti', { ...this.documento, operazioni: (this.documento.operazioni ?? []).filter(id => id !== this.operazione) });
-        }
-    }
+    methods: { apriFile }
 };
 
 // ---------------------------------------------------------------------
-// Nuova guida / modifica: titolo, categoria, data o versione, PDF, operazioni collegate, nota.
+// Nuova guida / modifica: titolo, categoria, data o versione, PDF, impianto, nota.
 // ---------------------------------------------------------------------
 export const GuidaFoglio = {
-    props: { sezioneId: String, guida: Object, operazioneIniziale: String },
+    props: { sezioneId: String, guida: Object },
     emits: ['chiudi'],
     template: `
-      <Foglio :titolo="guida ? 'Modifica guida' : 'Nuova guida'" :conferma-disabilitata="!b.titolo.trim() || (!guida && !file) || caricamento"
+      <Foglio :titolo="guida ? 'Modifica guida' : 'Nuova guida'" :conferma-disabilitata="!b.titolo.trim() || !b.sezione_id || (!guida && !file) || caricamento"
               @annulla="$emit('chiudi')" @conferma="salvaGuida">
         <Gruppo>
-          <CampoTesto v-model="b.titolo" etichetta="Titolo" segnaposto="Es. Pulizia del bruciatore"/>
+          <CampoTesto v-model="b.titolo" etichetta="Titolo" segnaposto="Es. Manuale d'uso caldaia"/>
           <CampoScelta v-model="b.categoria" etichetta="Categoria" :opzioni="categorie"/>
           <CampoTesto v-model="b.versione" etichetta="Data o versione" segnaposto="Es. 2026 o rev. 3"/>
         </Gruppo>
-        <Gruppo :nota="guida ? 'Caricando un nuovo PDF sostituisci il vecchio: i collegamenti alle operazioni restano.' : ''">
+        <Gruppo :nota="guida ? 'Caricando un nuovo PDF sostituisci il vecchio.' : ''">
           <label class="riga toccabile azione"><span class="riga-icona"><Icona nome="importa"/></span>
             <span class="riga-testi">
               <span class="riga-titolo">{{ file ? file.name : (guida ? 'Sostituisci il PDF' : 'Scegli il PDF') }}</span>
@@ -86,9 +69,8 @@ export const GuidaFoglio = {
             <input type="file" accept="application/pdf,image/*" hidden @change="e => scegliFile(e.target.files[0])">
           </label>
         </Gruppo>
-        <Gruppo v-if="operazioni.length" titolo="Operazioni collegate" nota="La guida compare anche nella pagina di queste operazioni.">
-          <Interruttore v-for="o in operazioni" :key="o.id" :etichetta="o.titolo" :model-value="b.operazioni.includes(o.id)"
-                        @update:model-value="v => cambiaOperazione(o.id, v)"/>
+        <Gruppo>
+          <CampoScelta v-model="b.sezione_id" etichetta="Impianto" :opzioni="impianti"/>
         </Gruppo>
         <Gruppo titolo="Nota"><CampoTesto v-model="b.note" multilinea segnaposto="Facoltativa: a cosa serve, quando usarla…"/></Gruppo>
         <Gruppo v-if="guida"><Riga distruttiva titolo="Elimina guida" @click="eliminaGuida"/></Gruppo>
@@ -97,15 +79,16 @@ export const GuidaFoglio = {
         const g = this.guida ?? {};
         return {
             file: null, caricamento: false,
-            categorie: CATEGORIE_GUIDE.map(([valore, nome]) => ({ valore, nome })),
-            b: { titolo: g.titolo ?? '', categoria: NOMI_CATEGORIE[g.categoria] ? g.categoria : (this.guida ? 'schede' : 'uso'),
-                 versione: g.versione ?? '', note: g.note ?? '',
-                 operazioni: [...(g.operazioni ?? (this.operazioneIniziale ? [this.operazioneIniziale] : []))] }
+            categorie: CATEGORIE_GUIDE.map(([valore, , nome]) => ({ valore, nome })),
+            b: { titolo: g.titolo ?? '', categoria: this.guida ? categoriaGuida(g) : 'manuale',
+                 versione: g.versione ?? '', note: g.note ?? '', sezione_id: g.sezione_id ?? this.sezioneId ?? null }
         };
     },
     computed: {
-        impianto() { return this.guida?.sezione_id ?? this.sezioneId; },
-        operazioni() { return db.operazioni.filter(o => o.sezione_id === this.impianto).sort((a, b) => a.ordine - b.ordine); }
+        impianti() {
+            const elenco = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine).map(s => ({ valore: s.id, nome: s.nome }));
+            return this.b.sezione_id ? elenco : [{ valore: null, nome: 'Scegli' }, ...elenco];
+        }
     },
     methods: {
         scegliFile(file) {
@@ -113,12 +96,11 @@ export const GuidaFoglio = {
             this.file = file;
             if (!this.b.titolo.trim()) this.b.titolo = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         },
-        cambiaOperazione(id, attiva) { this.b.operazioni = attiva ? [...this.b.operazioni, id] : this.b.operazioni.filter(x => x !== id); },
         async salvaGuida() {
             this.caricamento = true;
             try {
-                const dati = { ...(this.guida ?? {}), sezione_id: this.impianto, titolo: this.b.titolo.trim(), categoria: this.b.categoria,
-                               versione: this.b.versione.trim(), note: this.b.note.trim(), operazioni: this.b.operazioni };
+                const dati = { ...(this.guida ?? {}), sezione_id: this.b.sezione_id, titolo: this.b.titolo.trim(), categoria: this.b.categoria,
+                               versione: this.b.versione.trim(), note: this.b.note.trim() };
                 if (this.file) Object.assign(dati, { percorso: await caricaFile(this.file, 'documenti'), nome_file: this.file.name, dimensione: this.file.size, aggiunto: new Date().toISOString() });
                 await salva('documenti', dati);
                 this.$emit('chiudi');
@@ -130,6 +112,49 @@ export const GuidaFoglio = {
             this.$emit('chiudi');
         }
     }
+};
+
+// ---------------------------------------------------------------------
+// Menu Guide: tutte le guide divise per impianto, con filtro per categoria e ricerca.
+// ---------------------------------------------------------------------
+export const GuideElenco = {
+    template: `
+      <Pagina titolo="Guide" grande :con-indietro="false">
+        <template #azioni>
+          <button v-if="puoModificare()" class="pulsante-barra" @click="foglio = {}" aria-label="Nuova guida"><Icona nome="piu"/></button>
+        </template>
+        <Vuoto v-if="!tutte.length" icona="libro" colore="var(--blu)" titolo="Nessuna guida"
+               testo="Carica manuali e schede tecniche in PDF: li ritrovi qui e nella pagina di ogni impianto."
+               :azione="puoModificare() ? 'Nuova guida' : ''" @azione="foglio = {}"/>
+        <template v-else>
+          <div class="segmenti segmenti-guide">
+            <button v-for="[id, nome] in filtri" :key="id" :class="{ attivo: filtro === id }" @click="filtro = id">{{ nome }}</button>
+          </div>
+          <div class="ricerca-guide"><Icona nome="ricerca" :dimensione="16"/><input v-model="cerca" type="search" placeholder="Cerca una guida"></div>
+          <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
+            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria @modifica="d => foglio = { guida: d }"/>
+          </Gruppo>
+          <Vuoto v-if="!gruppi.length" compatto icona="ricerca" titolo="Nessuna guida trovata"/>
+        </template>
+        <GuidaFoglio v-if="foglio" :guida="foglio.guida" @chiudi="foglio = null"/>
+      </Pagina>`,
+    data() { return { foglio: null, filtro: 'tutte', cerca: '', filtri: [['tutte', 'Tutte'], ...CATEGORIE_GUIDE.map(([id, nome]) => [id, nome])] }; },
+    computed: {
+        /// Le guide degli impianti (le schede tecniche dei prodotti restano nel Magazzino).
+        tutte() { return db.documenti.filter(d => !d.prodotto_id); },
+        gruppi() {
+            const testo = this.cerca.trim().toLowerCase();
+            const scelte = this.tutte
+                .filter(d => this.filtro === 'tutte' || categoriaGuida(d) === this.filtro)
+                .filter(d => !testo || [d.titolo, d.versione, d.note].some(t => (t ?? '').toLowerCase().includes(testo)))
+                .sort(ordinaTitoli);
+            const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
+                .map(s => ({ id: s.id, nome: s.nome, guide: scelte.filter(d => d.sezione_id === s.id) }));
+            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', guide: scelte.filter(d => !db.sezioni.some(s => s.id === d.sezione_id)) });
+            return gruppi.filter(g => g.guide.length);
+        }
+    },
+    methods: { puoModificare }
 };
 
 /// Riduce le foto a un lato massimo di 2000 px in JPEG, per contenere lo spazio occupato.
