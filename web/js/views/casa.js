@@ -1,21 +1,24 @@
 // Casa: home con tutti gli impianti (come l'app Casa di Apple) e pagina di ogni impianto
 // con operazioni, documenti (contratti e guide in PDF) e contatti.
 import { computed } from 'vue';
-import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
+import { db, salva, elimina, caricaFile, puoModificare, urlFile } from '../store.js';
+import { caricaPdfjs, apriAllegato } from '../components.js';
 import { nav, pila, apri, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
 import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, iniziali, calendarioScadenze,
     iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto,
-    TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
+    bolletteOrdinate, nomeBimestre, TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
-import { riassuntoImpianto, riepilogoOperazione, TesseraImpianto, RigaAvviso } from './manutenzione.js';
+import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto, RigaAvviso } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
-import { guidePerCategoria } from './manuale.js';
+import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
+/// Capienza del silo del pellet (kg).
+const SILO_KG = 3600;
 
 // ---------------------------------------------------------------------
 // Dashboard: stato, avvisi e calendario
@@ -84,7 +87,7 @@ const PilloleStato = {
                 // Andamento: le ultime letture del deposito.
                 const punti = lettureDeposito(pel).slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
                 elenco.push({ id: 'pellet', nome: 'Pellet - Silos', icona: iconaOperazione(op), colore: coloreImpianto(op.sezione_id), valore: f.quantita(kg, 'kg'),
-                    nota: `${Math.round(Math.max(0, Math.min(100, kg / 3600 * 100)))}% del silo`, punti,
+                    nota: `${Math.round(Math.max(0, Math.min(100, kg / SILO_KG * 100)))}% del silo`, punti,
                     stato: sottoScorta(pel) ? 'attenzione' : '', pagine: pagineOperazione(op) });
             }
             // Pellet bruciato dall'ultimo svuotamento della cenere (al posto del pH, che resta nella sua operazione).
@@ -884,10 +887,201 @@ export const CasaHome = {
 // ---------------------------------------------------------------------
 // Pagina di un impianto
 // ---------------------------------------------------------------------
-/// Ultima scheda scelta per ogni impianto (resta finché l'app è aperta).
+const limita = v => Math.max(0, Math.min(100, v));
+/// "oggi", "ieri", "5 giorni fa"
+function quantoFa(data) {
+    const giorni = f.giorniTrascorsi(data);
+    return giorni <= 0 ? 'oggi' : giorni === 1 ? 'ieri' : `${giorni} giorni fa`;
+}
+
+/// Riquadro principale dell'impianto: il dato più importante in grande, come i widget di Salute.
+/// Fotovoltaico: produzione; Caldaia: pellet nel silo; Piscina: pH; Impianto elettrico: ultima bolletta.
+/// Gli altri impianti non lo hanno (la prossima scadenza è nel riepilogo più in basso).
+export function datoPrincipale(sezione) {
+    const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
+    const colore = COLORE_SEZIONE[sezione.icona] ?? 'var(--accento)';
+
+    if (sezione.icona === 'sole') {
+        const stato = db.fotovoltaico_stato?.[0]?.aggiornato ? db.fotovoltaico_stato[0] : null;
+        const kwh = v => f.numero(Math.round((Number(v) || 0) * 10) / 10) + ' kWh';
+        // Curva di oggi (un valore ogni 5 minuti), fino all'ultima lettura.
+        const oggi = (db.fotovoltaico_giorni ?? []).find(g => String(g.giorno) === f.oggiISO());
+        const curva = (oggi?.curva ?? []).map((v, i) => ({ x: i, y: v === null || v === undefined ? null : Number(v) }));
+        const fine = curva.findLastIndex(p => p.y !== null);
+        return {
+            etichetta: 'Produzione', icona: 'sole', colore, copre: [], soloTesto: !stato,
+            valore: stato ? f.numero(Math.round((Number(stato.potenza_kw) || 0) * 100) / 100) : 'Non collegato', unita: stato ? 'kW' : '',
+            quando: stato ? 'adesso' : '',
+            dettagli: stato ? [{ etichetta: 'Oggi', valore: kwh(stato.oggi_kwh) }, { etichetta: "Quest'anno", valore: f.numero(Math.round(Number(stato.anno_kwh) || 0)) + ' kWh' }] : [],
+            punti: curva.slice(0, fine + 1).map(p => ({ ...p, y: p.y ?? 0 })),
+            pagina: { nome: 'produzione', id: sezione.id }
+        };
+    }
+
+    const opPellet = op('pellet'), pellet = opPellet && prodottiOperazione(opPellet).find(p => p.categoria === 'pellet');
+    if (pellet) {
+        const a = analisiScorta(pellet), kg = a.giacenza * 100, pieno = limita(kg / SILO_KG * 100);
+        const letture = lettureDeposito(pellet);
+        const bruciato = pelletDallUltimoSvuotamento();
+        return {
+            etichetta: 'Pellet nel silo', icona: iconaOperazione(opPellet), colore, copre: ['pellet'],
+            valore: f.numero(Math.round(kg)), unita: 'kg', stato: sottoScorta(pellet) ? 'attenzione' : '',
+            quando: letture[0] ? 'letto ' + quantoFa(letture[0].momento) : '',
+            barra: { tipo: 'riempimento', valore: pieno },
+            dettagli: [
+                { etichetta: 'Silo', valore: `${Math.round(pieno)}%` },
+                a.autonomia !== null && a.autonomia < 365 ? { etichetta: 'Autonomia', valore: `circa ${a.autonomia} giorni` } : null,
+                bruciato?.kg != null ? { etichetta: 'Bruciato dallo svuotamento', valore: f.quantita(Math.round(bruciato.kg), 'kg') } : null
+            ].filter(Boolean),
+            punti: letture.slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })),
+            pagina: { nome: 'operazione', id: opPellet.id }
+        };
+    }
+
+    const opPh = op('ph');
+    const misure = db.misure_ph.slice().sort((a, b) => b.data.localeCompare(a.data))
+        .map(m => ({ data: m.data, valore: Number(m.dosimetro ?? m.scuba) })).filter(m => isFinite(m.valore) && m.valore > 0);
+    if (opPh && misure.length) {
+        const v = misure[0].valore;
+        // Scala da 6,6 a 8,0: fascia ideale 7,0–7,4, accettabile 6,8–7,8.
+        const posizione = x => limita((x - 6.6) / (8.0 - 6.6) * 100);
+        const ideale = v >= 7.0 && v <= 7.4, accettabile = v >= 6.8 && v <= 7.8;
+        const opOss = op('ossigeno'), oss = opOss && prodottiOperazione(opOss).find(p => p.categoria === 'ossigeno');
+        return {
+            etichetta: "pH dell'acqua", icona: iconaOperazione(opPh), colore, copre: ['ph', 'ossigeno'],
+            valore: f.ph(v), unita: '', stato: ideale ? '' : accettabile ? 'attenzione' : 'allarme',
+            quando: 'misurato ' + quantoFa(misure[0].data),
+            barra: { tipo: 'scala', valore: posizione(v), fascia: [posizione(7.0), posizione(7.4)] },
+            dettagli: [
+                { etichetta: 'Valore ideale', valore: '7,0 – 7,4' },
+                { etichetta: 'Stato', valore: ideale ? 'Nella norma' : accettabile ? 'Da tenere d’occhio' : 'Da correggere' },
+                oss ? { etichetta: 'Ossigeno', valore: f.quantita(analisiScorta(oss).giacenza, oss.unita || 'l') } : null
+            ].filter(Boolean),
+            punti: misure.slice(0, 12).reverse().map(m => ({ x: new Date(m.data), y: m.valore })),
+            pagina: { nome: 'operazione', id: opPh.id }
+        };
+    }
+
+    const opBollette = op('bollette');
+    const bollette = opBollette ? bolletteOrdinate().filter(b => b.tipo !== 'altro' && Number(b.importo) > 0) : [];
+    if (bollette.length) {
+        const u = bollette[0], kwh = Number(u.kwh) || 0;
+        return {
+            etichetta: 'Ultima bolletta', icona: iconaOperazione(opBollette), colore, copre: [],
+            valore: f.euro(u.importo), unita: '', quando: nomeBimestre(u.anno, u.bimestre),
+            dettagli: [
+                kwh ? { etichetta: 'Consumo', valore: f.quantita(kwh, 'kWh') } : null,
+                kwh ? { etichetta: 'Costo medio', valore: f.numero(Math.round(Number(u.importo) / kwh * 1000) / 1000) + ' €/kWh' } : null
+            ].filter(Boolean),
+            punti: bollette.slice(0, 12).reverse().map((b, i) => ({ x: i, y: Number(b.importo) })),
+            pagina: { nome: 'operazione', id: opBollette.id }
+        };
+    }
+    return null;
+}
+
+const RiquadroPrincipale = {
+    components: { MiniLinea },
+    props: { dato: Object },
+    template: `
+      <button type="button" class="riquadro-principale" :class="dato.stato ? 'stato-' + dato.stato : ''" :style="{ '--colore-riquadro': dato.colore }"
+              @click="apri(dato.pagina)">
+        <span class="rp-testa">
+          <span class="rp-icona"><Icona :nome="dato.icona" :dimensione="16"/></span>
+          <span class="rp-etichetta">{{ dato.etichetta }}</span>
+          <span v-if="dato.quando" class="rp-quando">{{ dato.quando }}</span>
+          <Icona nome="avanti" :dimensione="16" class="rp-freccia"/>
+        </span>
+        <span class="rp-corpo">
+          <span class="rp-valore" :class="{ 'rp-solo-testo': dato.soloTesto }"><b v-conta="dato.valore">{{ dato.valore }}</b><small v-if="dato.unita">{{ dato.unita }}</small></span>
+          <span v-if="dato.punti && dato.punti.length > 1" class="rp-andamento"><MiniLinea :punti="dato.punti" :colore="dato.colore"/></span>
+        </span>
+        <span v-if="dato.barra" class="rp-barra" :class="'rp-' + dato.barra.tipo">
+          <i v-if="dato.barra.fascia" class="rp-fascia" :style="{ left: dato.barra.fascia[0] + '%', width: (dato.barra.fascia[1] - dato.barra.fascia[0]) + '%' }"></i>
+          <i v-if="dato.barra.tipo === 'riempimento'" class="rp-pieno" :style="{ width: dato.barra.valore + '%' }"></i>
+          <i v-else class="rp-segno" :style="{ left: dato.barra.valore + '%' }"></i>
+        </span>
+        <span v-if="dato.dettagli.length" class="rp-dettagli">
+          <span v-for="x in dato.dettagli" :key="x.etichetta"><small>{{ x.etichetta }}</small><b>{{ x.valore }}</b></span>
+        </span>
+      </button>`,
+    methods: { apri }
+};
+
+/// Copertine delle guide: prima pagina del PDF, disegnata una volta e conservata nel browser.
+/// Si disegnano una alla volta (i manuali possono essere grandi) e solo quando la copertina entra nello schermo.
+const copertine = new Map();
+let codaCopertine = Promise.resolve();
+const eImmagine = nome => /\.(jpe?g|png|gif|webp|heic)$/i.test(nome || '');
+
+function copertinaDi(documento) {
+    const chiave = 'copertina:' + documento.percorso;
+    if (copertine.has(chiave)) return copertine.get(chiave);
+    let lavoro;
+    if (eImmagine(documento.nome_file) || eImmagine(documento.percorso)) lavoro = urlFile(documento.percorso);
+    else {
+        const salvata = localStorage.getItem(chiave);
+        lavoro = salvata ? Promise.resolve(salvata) : (codaCopertine = codaCopertine.then(() => disegnaCopertina(documento.percorso, chiave)).catch(() => ''));
+    }
+    copertine.set(chiave, lavoro);
+    return lavoro;
+}
+
+async function disegnaCopertina(percorso, chiave) {
+    const [lib, url] = await Promise.all([caricaPdfjs(), urlFile(percorso)]);
+    // Senza scaricare tutto il file: basta la prima pagina (se il server lo permette).
+    const doc = await lib.getDocument({ url, isOffscreenCanvasSupported: false, disableAutoFetch: true, disableStream: true }).promise;
+    try {
+        const pagina = await doc.getPage(1);
+        const viewport = pagina.getViewport({ scale: 1 });
+        const v = pagina.getViewport({ scale: 300 / viewport.width });
+        const tela = document.createElement('canvas');
+        tela.width = Math.round(v.width); tela.height = Math.round(v.height);
+        const ctx = tela.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, tela.width, tela.height);
+        await pagina.render({ canvasContext: ctx, viewport: v }).promise;
+        const immagine = tela.toDataURL('image/jpeg', 0.72);
+        tela.width = 0; tela.height = 0;
+        try { localStorage.setItem(chiave, immagine); } catch { /* spazio pieno: resta solo in memoria */ }
+        return immagine;
+    } finally { doc.destroy(); }
+}
+
+const CopertinaGuida = {
+    props: { documento: Object },
+    template: `
+      <button type="button" class="copertina-guida" ref="radice" @click="apri">
+        <span class="copertina-immagine" :class="{ pronta: !!immagine }">
+          <img v-if="immagine" :src="immagine" alt="" @error="immagine = ''">
+          <Icona v-else nome="documento" :dimensione="30"/>
+          <span class="copertina-categoria">{{ categoria }}</span>
+        </span>
+        <span class="copertina-titolo">{{ documento.titolo }}</span>
+        <span v-if="dettaglio" class="copertina-dettaglio">{{ dettaglio }}</span>
+      </button>`,
+    data() { return { immagine: '' }; },
+    computed: {
+        categoria() { return nomeCategoriaGuida(categoriaGuida(this.documento)); },
+        dettaglio() { return [this.documento.generale ? 'Generale' : '', this.documento.versione].filter(Boolean).join(' · '); }
+    },
+    mounted() {
+        this.osservatore = new IntersectionObserver(voci => {
+            if (!voci.some(v => v.isIntersecting)) return;
+            this.osservatore.disconnect();
+            copertinaDi(this.documento).then(img => { if (!this.chiuso) this.immagine = img || ''; });
+        }, { rootMargin: '200px' });
+        this.osservatore.observe(this.$refs.radice);
+    },
+    unmounted() { this.chiuso = true; this.osservatore?.disconnect(); },
+    methods: { apri() { apriAllegato(this.documento.percorso, this.documento.nome_file || this.documento.titolo); } }
+};
+
+/// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.
+const PESO_STATO = { scaduta: 0, inScadenza: 1 };
 
 export const ImpiantoPagina = {
-    components: { RigaAvviso },
+    components: { RiquadroPrincipale, CopertinaGuida },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -905,68 +1099,100 @@ export const ImpiantoPagina = {
           </span>
         </template>
 
-        <!-- Intestazione: icona, stato e dati principali -->
-        <div class="testata-impianto" :class="'stato-' + r.stato">
-          <IconaQuadrata :nome="sezione.icona" :dimensione="56"/>
-          <div class="testata-testi">
-            <h2>{{ sezione.nome }}</h2>
-            <span class="ti-stato"><i></i>{{ r.etichetta }}</span>
+        <!-- Intestazione nel colore dell'impianto: icona, nome, stato e numeri chiave -->
+        <div class="eroe-impianto" :class="'stato-' + r.stato" :style="{ '--colore-impianto': colore }">
+          <IconaQuadrata :nome="sezione.icona" :dimensione="60"/>
+          <h2>{{ sezione.nome }}</h2>
+          <span class="ti-stato"><i></i>{{ r.etichetta }}</span>
+          <div v-if="numeri.length" class="eroe-numeri">
+            <div v-for="n in numeri" :key="n.tipo + n.etichetta" class="eroe-numero">
+              <b v-conta="n.valore">{{ n.valore }}</b>
+              <small>{{ n.etichetta }}</small>
+            </div>
           </div>
         </div>
-        <div v-if="r.dati.length || r.prossima" class="dati-impianto">
-          <span v-for="d in r.dati" :key="d" class="pillola">{{ d }}</span>
-          <span v-if="r.prossima" class="pillola"><Icona nome="calendario" :dimensione="14"/>{{ r.prossima }}</span>
+
+        <!-- Avvisi come banner colorati -->
+        <div v-if="elencoAvvisi.length" class="banner-avvisi">
+          <button v-for="a in avvisiVisibili" :key="a.id" type="button" class="banner-avviso" :class="'gravita-' + a.gravita" @click="apri(a.pagina)">
+            <span class="banner-icona"><Icona :nome="a.icona" :dimensione="18"/></span>
+            <span class="banner-testi">
+              <b>{{ maiuscola(a.titolo) }}</b>
+              <small v-if="a.dettaglio">{{ a.dettaglio }}</small>
+            </span>
+            <Cronometro v-if="a.gravita === 'inCorso'" :da="a.data" class="banner-quando"/>
+            <span v-else-if="a.data" class="banner-quando">{{ quandoAvviso(a) }}</span>
+            <Icona nome="avanti" :dimensione="16" class="banner-freccia"/>
+          </button>
+          <button v-if="elencoAvvisi.length > 2" type="button" class="banner-altri" @click="tuttiAvvisi = !tuttiAvvisi">
+            {{ tuttiAvvisi ? 'Mostra meno' : (elencoAvvisi.length === 3 ? 'Mostra un altro avviso' : 'Mostra altri ' + (elencoAvvisi.length - 2) + ' avvisi') }}
+          </button>
         </div>
 
-        <Gruppo v-if="elencoAvvisi.length" titolo="Avvisi">
-          <RigaAvviso v-for="a in elencoAvvisi" :key="a.id" :avviso="a" @apri="apri"/>
-        </Gruppo>
+        <!-- Il dato più importante dell'impianto -->
+        <RiquadroPrincipale v-if="principale" :dato="principale"/>
 
-        <!-- Fotovoltaico: riquadro con la produzione, apre la pagina completa -->
-        <button v-if="fotovoltaico" type="button" class="cruscotto-fv" @click="apri({ nome: 'produzione', id: sezione.id })">
-          <span class="fv-sole" :class="{ attivo: potenzaFv > 0.05 }"><Icona nome="sole" :dimensione="26"/></span>
-          <span class="cruscotto-fv-testi">
-            <small>Produzione</small>
-            <b>{{ statoFv ? kw(potenzaFv) : 'Non collegato' }}</b>
-            <span v-if="statoFv">Oggi {{ f.numero(Math.round((Number(statoFv.oggi_kwh) || 0) * 10) / 10) }} kWh · quest'anno {{ f.numero(Math.round((Number(statoFv.anno_kwh) || 0))) }} kWh</span>
-          </span>
-          <Icona nome="avanti" :dimensione="18" class="cruscotto-freccia"/>
-        </button>
-
-        <!-- Operazioni come riquadri, stile app Casa -->
+        <!-- Operazioni come riquadri, stile app Casa: prima quelle da fare -->
         <template v-if="operazioni.length">
-          <h2 class="sezione-operazione">{{ generale ? 'Categorie' : 'Operazioni' }}</h2>
+          <div class="titolo-sezione"><h2>{{ generale ? 'Categorie' : 'Operazioni' }}</h2></div>
           <div class="griglia-operazioni">
             <button v-for="o in operazioni" :key="o.id" type="button" class="tessera-operazione" :class="'stato-' + statoOperazione(o)"
                     @click="apri({ nome: 'operazione', id: o.id })">
               <span class="tessera-operazione-icona" :style="{ background: coloreOperazione(o) }"><Icona :nome="iconaOperazione(o)" :dimensione="20"/></span>
+              <i v-if="statoOperazione(o) === 'scaduta' || statoOperazione(o) === 'inScadenza'" class="tessera-pallino" aria-hidden="true"></i>
               <span class="tessera-operazione-titolo">{{ o.titolo }}</span>
               <span class="tessera-operazione-stato">{{ riepilogoOperazione(o) || '—' }}</span>
             </button>
           </div>
         </template>
 
-        <Gruppo>
-          <Riga icona="carrello" :titolo="'Costi ' + anno" :valore="f.euro(costiImpianto)" freccia @click="apri({ nome: 'costi', id: sezione.id })"/>
-        </Gruppo>
+        <!-- Riepilogo: costi dell'anno e prossima scadenza -->
+        <div class="titolo-sezione"><h2>Riepilogo</h2></div>
+        <div class="widget-impianto">
+          <button type="button" class="widget" @click="apri({ nome: 'costi', id: sezione.id })">
+            <span class="widget-testa"><Icona nome="carrello" :dimensione="15"/>Costi {{ anno }}<Icona nome="avanti" :dimensione="14" class="widget-freccia"/></span>
+            <b v-conta="f.euro(costiImpianto)">{{ f.euro(costiImpianto) }}</b>
+            <small v-if="confronto" :class="confronto.percento > 0.5 ? 'su' : confronto.percento < -0.5 ? 'giu' : ''">{{ testoConfronto }}</small>
+            <small v-else>Nessuna spesa da confrontare</small>
+            <span v-if="anniBarre.some(a => a.totale > 0)" class="widget-barre" aria-hidden="true">
+              <span v-for="a in anniBarre" :key="a.anno" class="widget-barra" :class="{ attuale: a.anno === anno }">
+                <i :style="{ height: a.altezza + '%' }"></i><em>{{ String(a.anno).slice(2) }}</em>
+              </span>
+            </span>
+          </button>
+          <button v-if="r.prossima" type="button" class="widget" @click="apri(r.prossima.pagina)">
+            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima scadenza<Icona nome="avanti" :dimensione="14" class="widget-freccia"/></span>
+            <b>{{ maiuscola(r.prossima.quando) }}</b>
+            <small>{{ r.prossima.titolo }}</small>
+            <small class="widget-data">{{ f.data(r.prossima.data) }}</small>
+          </button>
+          <div v-else class="widget widget-vuoto">
+            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima scadenza</span>
+            <b>Nessuna</b>
+            <small>Niente in programma</small>
+          </div>
+        </div>
 
-        <!-- Documenti: contratti e guide -->
-        <template v-if="contratti.length || guide.length">
-          <h2 class="sezione-operazione">Documenti</h2>
-          <Gruppo v-if="contratti.length" titolo="Contratti">
+        <!-- Contratti -->
+        <template v-if="contratti.length">
+          <div class="titolo-sezione"><h2>Contratti</h2><span>{{ contratti.length }}</span></div>
+          <Gruppo class="gruppo-sezione">
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
-          </Gruppo>
-          <Gruppo v-if="guide.length" :titolo="titoloGuide">
-            <RigaDocumento v-for="d in (tutteGuide ? guide : guide.slice(0, 4))" :key="d.id" :documento="d" con-categoria sola-lettura/>
-            <Riga v-if="guide.length > 4" azione :icona="tutteGuide ? 'frecciaSu' : 'frecciaGiu'"
-                  :titolo="tutteGuide ? 'Mostra meno' : 'Mostra tutte (' + guide.length + ')'" @click="tutteGuide = !tutteGuide"/>
           </Gruppo>
         </template>
 
-        <!-- Contatti: schede con chiamata, WhatsApp ed email -->
+        <!-- Guide: scaffale con le copertine, come Libri e File -->
+        <template v-if="guide.length">
+          <div class="titolo-sezione"><h2>Guide</h2><span>{{ contoGuide }}</span></div>
+          <div class="scaffale scaffale-guide">
+            <CopertinaGuida v-for="d in guide" :key="d.id" :documento="d"/>
+          </div>
+        </template>
+
+        <!-- Contatti: biglietti in fila con chiamata, WhatsApp ed email -->
         <template v-if="contatti.length">
-          <h2 class="sezione-operazione">Contatti</h2>
-          <div class="biglietti-contatti">
+          <div class="titolo-sezione"><h2>Contatti</h2><span>{{ contatti.length }}</span></div>
+          <div class="scaffale scaffale-contatti" :style="{ '--colore-impianto': colore }">
             <div v-for="c in contatti" :key="c.id" class="biglietto-contatto">
               <button type="button" class="biglietto-testa" @click="apri({ nome: 'contatto', id: c.id })">
                 <span class="avatar">{{ iniziali(c) }}</span>
@@ -976,9 +1202,9 @@ export const ImpiantoPagina = {
                 </span>
               </button>
               <div class="biglietto-azioni">
-                <a v-if="telefono(c)" :href="'tel:' + telefono(c)" aria-label="Chiama"><Icona nome="telefono" :dimensione="18"/></a>
-                <a v-if="c.cellulare" :href="'https://wa.me/' + whatsapp(c)" target="_blank" rel="noopener" aria-label="WhatsApp"><Icona nome="whatsapp" :dimensione="18"/></a>
-                <a v-if="c.email" :href="'mailto:' + c.email" aria-label="Email"><Icona nome="posta" :dimensione="18"/></a>
+                <a v-if="telefono(c)" :href="'tel:' + telefono(c)" aria-label="Chiama"><Icona nome="telefono" :dimensione="17"/></a>
+                <a v-if="c.cellulare" :href="'https://wa.me/' + whatsapp(c)" target="_blank" rel="noopener" aria-label="WhatsApp"><Icona nome="whatsapp" :dimensione="17"/></a>
+                <a v-if="c.email" :href="'mailto:' + c.email" aria-label="Email"><Icona nome="posta" :dimensione="17"/></a>
               </div>
             </div>
           </div>
@@ -995,39 +1221,60 @@ export const ImpiantoPagina = {
         </Foglio>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, menu: false, tutteGuide: false, anno: new Date().getFullYear() }; },
+    data() { return { nuova: null, menu: false, tuttiAvvisi: false, anno: new Date().getFullYear() }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
         generale() { return eGenerale(this.sezione); },
+        colore() { return COLORE_SEZIONE[this.sezione.icona] ?? 'var(--accento)'; },
+        principale() { return datoPrincipale(this.sezione); },
+        /// Numeri chiave in alto, senza quelli già nel riquadro principale.
+        numeri() { return this.r.dati.filter(d => !(this.principale?.copre ?? []).includes(d.tipo)).slice(0, 3); },
         notaNuova() {
             return this.generale
                 ? "Una categoria di lavori (es. Verniciature): dentro registri ogni lavoro con descrizione, costo, chi l'ha eseguito, foto e fatture."
                 : "Un'operazione con descrizione, prodotti, gestione scorte e avvisi.";
         },
-        costiImpianto() { return totale(vociCosto(this.anno).filter(v => v.sezione_id === this.id)); },
-        operazioni() { return this.sezione ? operazioniDi(this.sezione) : []; },
+        filtroCosti() { return v => v.sezione_id === this.id; },
+        costiImpianto() { return totale(vociCosto(this.anno).filter(this.filtroCosti)); },
+        confronto() { return confrontoCosti(this.anno, this.filtroCosti); },
+        testoConfronto() {
+            const p = Math.round(this.confronto.percento);
+            return p === 0 ? `Come nel ${this.anno - 1}` : `${p > 0 ? '+' : '−'}${Math.abs(p)}% sul ${this.anno - 1}`;
+        },
+        /// Spesa degli ultimi quattro anni, per le barre del riquadro dei costi.
+        anniBarre() {
+            const anni = [3, 2, 1, 0].map(n => this.anno - n).map(anno => ({ anno, totale: totale(vociCosto(anno).filter(this.filtroCosti)) }));
+            const massimo = Math.max(...anni.map(a => a.totale), 1);
+            return anni.map(a => ({ ...a, altezza: a.totale > 0 ? Math.max(6, a.totale / massimo * 100) : 0 }));
+        },
+        operazioni() {
+            if (!this.sezione) return [];
+            return operazioniDi(this.sezione).map((o, i) => ({ o, i, peso: PESO_STATO[statoOperazione(o)] ?? 2 }))
+                .sort((a, b) => a.peso - b.peso || a.i - b.i).map(x => x.o);
+        },
         elencoAvvisi() { return this.sezione ? avvisi({ sezione: this.sezione }) : []; },
+        avvisiVisibili() { return this.tuttiAvvisi || this.elencoAvvisi.length <= 3 ? this.elencoAvvisi : this.elencoAvvisi.slice(0, 2); },
         /// Guide dell'impianto (comprese le generali): prima i manuali, poi le schede tecniche.
         guide() { return guidePerCategoria(this.id).flatMap(c => c.guide); },
-        titoloGuide() {
+        contoGuide() {
             const conta = id => guidePerCategoria(this.id).find(c => c.id === id)?.guide.length ?? 0;
             const m = conta('manuale'), s = conta('scheda');
-            return 'Guide · ' + [m ? m + (m === 1 ? ' manuale' : ' manuali') : '', s ? s + (s === 1 ? ' scheda tecnica' : ' schede tecniche') : ''].filter(Boolean).join(', ');
+            return [m ? m + (m === 1 ? ' manuale' : ' manuali') : '', s ? s + (s === 1 ? ' scheda tecnica' : ' schede tecniche') : ''].filter(Boolean).join(' · ');
         },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
-        contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); },
-        /// Impianto fotovoltaico (simbolo del sole): ha il riquadro Produzione.
-        fotovoltaico() { return this.sezione?.icona === 'sole'; },
-        statoFv() { return db.fotovoltaico_stato?.[0]?.aggiornato ? db.fotovoltaico_stato[0] : null; },
-        potenzaFv() { return Number(this.statoFv?.potenza_kw) || 0; }
+        contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); }
     },
     methods: {
-        apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto, statoOperazione, iniziali,
-        kw: v => f.numero(Math.round(v * 100) / 100) + ' kW',
+        apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto, statoOperazione, iniziali, maiuscola,
         telefono: c => (c.cellulare || c.telefono || '').replace(/[^\d+]/g, ''),
         whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },
-        tipo: o => TIPI_OPERAZIONE[o.tipo] ?? TIPI_OPERAZIONE.generica,
+        /// "da 3 giorni" per gli avvisi scaduti, "tra 5 giorni" per quelli in arrivo.
+        quandoAvviso(a) {
+            const giorni = Math.round((f.giorno(a.data) - f.giorno(new Date())) / GIORNO_MS);
+            if (giorni < 0) return giorni === -1 ? 'da ieri' : `da ${-giorni} giorni`;
+            return giorni === 0 ? 'oggi' : traQuanto(a.data);
+        },
         coloreOperazione(o) {
             const s = statoOperazione(o);
             if (s === 'scaduta') return 'var(--rosso)';
@@ -1036,7 +1283,7 @@ export const ImpiantoPagina = {
             return COLORE_SEZIONE[this.sezione.icona] ?? 'var(--accento)';
         },
         async creaOperazione() {
-            const ordine = Math.max(-1, ...this.operazioni.map(o => o.ordine)) + 1;
+            const ordine = Math.max(-1, ...operazioniDi(this.sezione).map(o => o.ordine)) + 1;
             const icona = this.nuova.icona && this.nuova.icona !== (this.generale ? 'pennello' : 'lista') ? this.nuova.icona : '';
             const o = await salva('operazioni', { sezione_id: this.id, titolo: this.nuova.titolo.trim(), tipo: this.generale ? 'lavori' : 'generica', ordine, passaggi: [], icona });
             this.nuova = null;

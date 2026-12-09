@@ -454,12 +454,6 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 
 
 /* Pagina dell'impianto */
-.testata-impianto { display: flex; align-items: center; gap: 16px; padding: 8px 4px 4px; }
-.testata-impianto .icona-quadrata { box-shadow: 0 6px 16px rgba(0,0,0,.12); }
-.testata-testi { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.testata-testi h2 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.1; }
-.testata-impianto .ti-stato { font-size: 14px; }
-.dati-impianto { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 0; }
 /* Dati in breve nella pagina dell'impianto */
 .pillola {
     display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 500;
@@ -469,7 +463,6 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 .pillola.arancione { color: var(--arancione); background: color-mix(in srgb, var(--arancione) 10%, var(--cella)); }
 .pillola.blu { color: var(--blu); background: color-mix(in srgb, var(--blu) 10%, var(--cella)); }
 .pillola.verde { color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, var(--cella)); }
-.dati-impianto .pillola { color: var(--testo); }
 .segmenti-impianto { margin-top: 24px; }
 .segmenti-impianto button { font-size: 14px; padding: 8px 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .segmento-numero { font-size: 12px; font-weight: 600; color: var(--secondario); background: var(--riempimento); border-radius: 999px; padding: 0 7px; line-height: 18px; }
@@ -940,36 +933,138 @@ button.barre-colonna.scelta { background: var(--riempimento); }
     background: var(--riempimento); color: var(--secondario); }
 .ricerca-guide input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 16px; color: var(--testo); outline: none; min-width: 0; }
 
-/* Dashboard dell'impianto: produzione FV, operazioni in riquadri (stile app Casa), contatti in biglietti */
-.cruscotto-fv { display: flex; align-items: center; gap: 14px; width: calc(100% - 32px); margin: 22px 16px 0; padding: 14px 16px;
-    border-radius: var(--raggio); text-align: left; box-shadow: var(--ombra);
-    background: linear-gradient(135deg, color-mix(in srgb, #34C759 16%, var(--cella)), var(--cella)); }
-.cruscotto-fv .fv-sole { width: 48px; height: 48px; flex: none; }
-.cruscotto-fv-testi { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.cruscotto-fv-testi small { font-size: 13px; color: var(--secondario); font-weight: 500; }
-.cruscotto-fv-testi b { font-size: 24px; font-weight: 700; letter-spacing: -0.4px; color: var(--testo); font-variant-numeric: tabular-nums; }
-.cruscotto-fv-testi span { font-size: 13px; color: var(--secondario); }
-.cruscotto-freccia { color: var(--terziario); }
-.griglia-operazioni { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 10px 16px 0; }
-.tessera-operazione { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 108px; padding: 12px;
+/* ---------- Dashboard dell'impianto (stile Salute e Casa di Apple) ---------- */
+/* Intestazione nel colore dell'impianto */
+.eroe-impianto { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; margin: 4px 0 0; padding: 22px 16px 18px;
+    border-radius: 22px; box-shadow: var(--ombra);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--colore-impianto) 22%, var(--cella)) 0%, var(--cella) 100%); }
+.eroe-impianto .icona-quadrata { box-shadow: 0 8px 20px color-mix(in srgb, var(--colore-impianto) 35%, transparent); margin-bottom: 4px; }
+.eroe-impianto h2 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.1; }
+.eroe-impianto .ti-stato { font-size: 14px; padding: 3px 10px; border-radius: 99px;
+    background: color-mix(in srgb, var(--colore-stato, var(--secondario)) 12%, transparent); }
+.eroe-impianto.stato-vuoto .ti-stato { color: var(--secondario); background: var(--riempimento); }
+.eroe-impianto.stato-vuoto .ti-stato i { display: none; }
+.eroe-numeri { display: flex; justify-content: center; gap: 0; margin-top: 12px; width: 100%; }
+.eroe-numero { flex: 1; max-width: 200px; display: flex; flex-direction: column; gap: 2px; padding: 0 8px; min-width: 0; }
+.eroe-numero + .eroe-numero { border-left: 0.5px solid var(--separatore); }
+.eroe-numero b { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eroe-numero small { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Avvisi come banner */
+.banner-avvisi { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.banner-avviso { --colore-avviso: var(--arancione); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--raggio); text-align: left;
+    background: color-mix(in srgb, var(--colore-avviso) 13%, var(--cella)); box-shadow: var(--ombra); transition: transform .12s; }
+.banner-avviso.gravita-scaduto { --colore-avviso: var(--rosso); }
+.banner-avviso.gravita-inCorso { --colore-avviso: var(--blu); }
+.banner-avviso:active { transform: scale(.98); }
+.banner-icona { width: 34px; height: 34px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--colore-avviso); color: #fff; }
+.banner-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.banner-testi b { font-size: 15px; font-weight: 600; }
+.banner-testi small { font-size: 13px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-quando { flex: none; font-size: 13px; font-weight: 600; color: var(--colore-avviso); white-space: nowrap; }
+.banner-freccia { color: var(--terziario); flex: none; }
+.banner-altri { align-self: center; font-size: 14px; font-weight: 500; color: var(--accento); padding: 4px 10px; }
+
+/* Riquadro principale (widget) */
+.riquadro-principale { --colore-stato-rp: var(--colore-riquadro); display: flex; flex-direction: column; gap: 10px; width: 100%; margin-top: 14px; padding: 14px 16px 16px;
+    border-radius: 22px; text-align: left; background: var(--cella); box-shadow: var(--ombra); transition: transform .12s; }
+.riquadro-principale.stato-attenzione { --colore-stato-rp: var(--arancione); }
+.riquadro-principale.stato-allarme { --colore-stato-rp: var(--rosso); }
+.riquadro-principale:active { transform: scale(.98); }
+.rp-testa { display: flex; align-items: center; gap: 8px; }
+.rp-icona { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: var(--colore-riquadro); flex: none; }
+.rp-etichetta { font-size: 15px; font-weight: 600; color: var(--colore-riquadro); }
+.rp-quando { flex: 1; text-align: right; font-size: 13px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-freccia { color: var(--terziario); flex: none; margin-left: auto; }
+.rp-corpo { display: flex; align-items: flex-end; gap: 16px; }
+.rp-valore { display: flex; align-items: baseline; gap: 5px; flex: none; }
+.rp-valore b { font-size: 40px; font-weight: 700; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--testo); }
+.riquadro-principale.stato-attenzione .rp-valore b, .riquadro-principale.stato-allarme .rp-valore b { color: var(--colore-stato-rp); }
+.rp-solo-testo b { font-size: 24px; letter-spacing: -0.4px; color: var(--secondario) !important; }
+.rp-valore small { font-size: 17px; font-weight: 600; color: var(--secondario); }
+.rp-andamento { flex: 1; height: 40px; min-width: 60px; max-width: 280px; margin-left: auto; }
+.rp-barra { position: relative; display: block; height: 8px; border-radius: 99px; background: var(--riempimento); }
+.rp-pieno { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: var(--colore-stato-rp); transition: width .6s cubic-bezier(.2,.8,.2,1); }
+.rp-fascia { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: color-mix(in srgb, var(--verde) 45%, transparent); }
+.rp-segno { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--cella);
+    border: 3px solid var(--colore-stato-rp); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.rp-scala .rp-segno { border-color: var(--colore-stato-rp); }
+.rp-dettagli { display: flex; flex-wrap: wrap; gap: 6px 0; padding-top: 10px; border-top: 0.5px solid var(--separatore); }
+.rp-dettagli > span { flex: 1 1 0; min-width: 110px; display: flex; flex-direction: column; gap: 1px; padding-right: 10px; }
+.rp-dettagli small { font-size: 12px; color: var(--secondario); }
+.rp-dettagli b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Titoli di sezione grandi (come in iOS 17 e successivi) */
+.titolo-sezione { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 30px 4px 10px; }
+.titolo-sezione h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; }
+.titolo-sezione span { font-size: 14px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.titolo-sezione + .gruppo-sezione { margin-top: 0; }
+
+/* Operazioni in riquadri (app Casa) */
+.griglia-operazioni { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.tessera-operazione { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 108px; padding: 12px;
     border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); text-align: left; transition: transform .12s; }
-.tessera-operazione:active, .cruscotto-fv:active { transform: scale(.97); }
+.tessera-operazione:active { transform: scale(.97); }
 .tessera-operazione-icona { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
     color: #fff; margin-bottom: 4px; }
+.tessera-pallino { position: absolute; top: 14px; right: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--arancione);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--arancione) 25%, transparent); }
+.tessera-operazione.stato-scaduta .tessera-pallino { background: var(--rosso); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rosso) 25%, transparent); }
 .tessera-operazione-titolo { font-size: 15px; font-weight: 600; color: var(--testo); line-height: 1.2; }
 .tessera-operazione-stato { font-size: 13px; color: var(--secondario); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2;
     -webkit-box-orient: vertical; overflow: hidden; }
 .tessera-operazione.stato-scaduta .tessera-operazione-stato { color: var(--rosso); }
 .tessera-operazione.stato-inScadenza .tessera-operazione-stato { color: var(--arancione); }
-.biglietti-contatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin: 10px 16px 0; }
-.biglietto-contatto { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); }
-.biglietto-testa { display: flex; align-items: center; gap: 10px; text-align: left; min-width: 0; }
-.biglietto-testa .avatar { width: 40px; height: 40px; flex: none; font-size: 15px; background: linear-gradient(180deg, #A1A1AA, #71717A); }
-.biglietto-testi { display: flex; flex-direction: column; min-width: 0; }
+
+/* Riepilogo: costi e prossima scadenza */
+.widget-impianto { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.widget { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 12px 14px 14px; border-radius: 18px;
+    text-align: left; background: var(--cella); box-shadow: var(--ombra); transition: transform .12s; }
+button.widget:active { transform: scale(.97); }
+.widget-testa { display: flex; align-items: center; gap: 6px; width: 100%; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--secondario); }
+.widget-freccia { margin-left: auto; color: var(--terziario); }
+.widget b { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.widget small { font-size: 13px; color: var(--secondario); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.widget small.su { color: var(--rosso); } .widget small.giu { color: var(--verde); }
+.widget-data { color: var(--terziario) !important; }
+.widget-vuoto b { color: var(--terziario); }
+.widget-barre { display: flex; align-items: flex-end; gap: 6px; width: 100%; height: 46px; margin-top: auto; padding-top: 10px; }
+.widget-barra { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.widget-barra i { display: block; width: 100%; max-width: 18px; border-radius: 4px; background: color-mix(in srgb, var(--accento) 28%, transparent); }
+.widget-barra.attuale i { background: var(--accento); }
+.widget-barra em { font-style: normal; font-size: 10px; color: var(--terziario); line-height: 1; }
+@media (max-width: 380px) { .widget-impianto { grid-template-columns: 1fr; } }
+
+/* Scaffali orizzontali (guide e contatti) */
+.scaffale { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+    margin: 0 -16px; padding: 2px 16px 8px; scroll-padding: 0 16px; }
+.scaffale::-webkit-scrollbar { display: none; }
+.scaffale > * { scroll-snap-align: start; flex: none; }
+
+/* Guide: copertine come in Libri e File */
+.copertina-guida { width: 132px; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.copertina-immagine { position: relative; width: 132px; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+    background: var(--cella); color: var(--terziario); box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 0 0 0.5px var(--separatore); transition: transform .15s; }
+.copertina-immagine img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
+.copertina-guida:active .copertina-immagine { transform: scale(.96); }
+.copertina-categoria { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 600;
+    color: #fff; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.copertina-titolo { margin-top: 4px; font-size: 14px; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.copertina-dettaglio { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (hover: hover) and (pointer: fine) { .copertina-guida:hover .copertina-immagine { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.12), 0 0 0 0.5px var(--separatore); } }
+
+/* Contatti: biglietti in fila */
+.biglietto-contatto { width: 210px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 12px 12px; border-radius: 18px;
+    background: var(--cella); box-shadow: var(--ombra); }
+.biglietto-testa { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; min-width: 0; width: 100%; }
+.biglietto-testa .avatar { width: 52px; height: 52px; flex: none; font-size: 19px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--colore-impianto, #8E8E93) 75%, #fff), var(--colore-impianto, #8E8E93)); }
+.biglietto-testi { display: flex; flex-direction: column; min-width: 0; width: 100%; }
 .biglietto-testi b { font-size: 15px; font-weight: 600; color: var(--testo); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .biglietto-testi small { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.biglietto-azioni { display: flex; gap: 8px; }
-.biglietto-azioni a { flex: 1; display: inline-flex; align-items: center; justify-content: center; height: 34px; border-radius: 10px;
-    background: var(--riempimento); color: var(--accento); }
+.biglietto-azioni { display: flex; justify-content: center; gap: 10px; }
+.biglietto-azioni a { width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--accento) 12%, transparent); color: var(--accento); }
+.biglietto-azioni a:active { opacity: .6; }
 .pagina-barra .menu-contenitore, .barra-azioni .menu-contenitore { position: relative; }
-.sezione-operazione + .griglia-operazioni, .sezione-operazione + .biglietti-contatti { margin-top: 28px; }

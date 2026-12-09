@@ -41,7 +41,7 @@ export const RigaAvviso = {
 // Riquadri degli impianti (come l'app Casa di Apple)
 // ---------------------------------------------------------------------
 /// "oggi", "tra 5 giorni", "tra 4 mesi", "tra 2 anni"
-function traQuanto(data) {
+export function traQuanto(data) {
     const giorni = f.giorniTra(new Date(), data);
     if (giorni <= 0) return 'oggi';
     if (giorni === 1) return 'domani';
@@ -50,24 +50,26 @@ function traQuanto(data) {
     return `tra ${Math.round(giorni / 365)} anni`;
 }
 
-/// Dati principali di un'operazione da mostrare nel riquadro dell'impianto (al massimo uno).
+/// Dato principale di un'operazione da mostrare in cima alla pagina dell'impianto: { tipo, etichetta, valore }.
 function datoChiave(o) {
     if (o.tipo === 'ph') {
         const ultima = db.misure_ph.slice().sort((a, b) => b.data.localeCompare(a.data))[0];
-        return ultima ? `pH ${f.ph(ultima.dosimetro ?? ultima.scuba)}` : null;
+        return ultima ? { tipo: o.tipo, etichetta: 'pH', valore: f.ph(ultima.dosimetro ?? ultima.scuba) } : null;
     }
     if (o.tipo === 'cenere') {
         const ultimo = svuotamentiOrdinati()[0];
-        return ultimo ? `Cenere ${f.giorniTrascorsi(ultimo.data)} gg fa` : null;
+        if (!ultimo) return null;
+        const giorni = f.giorniTrascorsi(ultimo.data);
+        return { tipo: o.tipo, etichetta: 'Cenere svuotata', valore: giorni === 0 ? 'oggi' : `${giorni} gg fa` };
     }
     if (o.tipo === 'cambioAcqua') {
         const inCorso = db.processi_acqua.find(p => !p.fine);
-        return inCorso ? `${inCorso.tipo === 'svuotamento' ? 'Svuotamento' : 'Riempimento'} in corso` : null;
+        return inCorso ? { tipo: o.tipo, etichetta: 'Acqua', valore: `${inCorso.tipo === 'svuotamento' ? 'Svuotamento' : 'Riempimento'} in corso` } : null;
     }
     const prodotti = prodottiOperazione(o);
     if (prodotti.length === 1) {
         const p = prodotti[0], a = analisiScorta(p);
-        return `${o.titolo} ${quantitaScorta(p, a.giacenza)}`;
+        return { tipo: o.tipo, etichetta: o.titolo, valore: quantitaScorta(p, a.giacenza) };
     }
     return null;
 }
@@ -85,10 +87,19 @@ export function riassuntoImpianto(sezione) {
         inScadenza: elenco.length === 1 ? '1 avviso' : `${elenco.length} avvisi`,
         ok: 'In regola'
     }[stato];
-    const dati = operazioni.map(datoChiave).filter(Boolean).slice(0, 2);
-    const future = operazioni.flatMap(o => allarmi(o)).filter(a => a.stato === 'ok' && a.data);
-    const prossima = future.sort((a, b) => a.data - b.data)[0];
-    return { stato, etichetta, dati, prossima: prossima ? `${prossima.titolo.replace(` · ${sezione.nome}`, '').replace(` ${sezione.nome}`, '')} ${traQuanto(prossima.data)}` : '' };
+    const dati = operazioni.map(datoChiave).filter(Boolean);
+    // Prossima scadenza non ancora in allarme, con l'operazione da aprire.
+    const future = operazioni.flatMap(o => allarmi(o).filter(a => a.stato === 'ok' && a.data)
+        .map(a => ({ titolo: a.titolo, data: a.data, pagina: { nome: 'operazione', id: o.id } })));
+    // Anche i contratti dell'impianto che scadono più avanti (quelli vicini sono già negli avvisi).
+    for (const c of db.contratti.filter(c => contrattoDiImpianto(c, sezione.id) && conAvviso(c))) {
+        const data = scadenzaContratto(c);
+        if (data && statoScadenza(data, c.preavviso_giorni) === 'ok') future.push({ titolo: c.titolo, data, pagina: { nome: 'contratto', id: c.id } });
+    }
+    const p = future.sort((a, b) => a.data - b.data)[0];
+    const prossima = p ? { titolo: p.titolo.replace(` · ${sezione.nome}`, '').replace(` ${sezione.nome}`, ''), data: p.data,
+                           quando: traQuanto(p.data), pagina: p.pagina } : null;
+    return { stato, etichetta, dati, prossima };
 }
 
 /// Riquadro compatto di un impianto nella home: solo icona e nome (stato e scadenze sono nel cruscotto).

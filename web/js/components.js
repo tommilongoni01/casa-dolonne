@@ -182,7 +182,7 @@ export async function apriAllegato(percorso, nome = '') {
 // Le pagine si disegnano quando si avvicinano allo schermo e si liberano quando si allontanano, per non esaurire
 // la memoria dell'iPad con i manuali lunghi. Zoom con due dita o con − e +.
 let pdfjs = null;
-async function caricaPdfjs() {
+export async function caricaPdfjs() {
     if (!pdfjs) {
         pdfjs = await import(new URL('../vendor/pdfjs-pdf.min.mjs', import.meta.url).href);
         pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs-pdf.worker.min.mjs', import.meta.url).href;
