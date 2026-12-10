@@ -1050,20 +1050,26 @@ async function disegnaCopertina(percorso, chiave) {
 
 const CopertinaGuida = {
     props: { documento: Object },
+    emits: ['modifica'],
     template: `
-      <button type="button" class="copertina-guida" ref="radice" @click="apri">
-        <span class="copertina-immagine" :class="{ pronta: !!immagine }">
-          <img v-if="immagine" :src="immagine" alt="" @error="immagine = ''">
-          <Icona v-else nome="documento" :dimensione="30"/>
-          <span class="copertina-categoria">{{ categoria }}</span>
-        </span>
-        <span class="copertina-titolo">{{ documento.titolo }}</span>
-        <span v-if="dettaglio" class="copertina-dettaglio">{{ dettaglio }}</span>
-      </button>`,
+      <div class="copertina-guida" ref="radice">
+        <button type="button" class="copertina-apri" @click="apri">
+          <span class="copertina-immagine" :class="{ pronta: !!immagine }">
+            <img v-if="immagine" :src="immagine" alt="" @error="immagine = ''">
+            <Icona v-else nome="documento" :dimensione="30"/>
+            <span class="copertina-categoria">{{ categoria }}</span>
+          </span>
+          <span class="copertina-titolo">{{ documento.titolo }}</span>
+          <span v-if="dettaglio" class="copertina-dettaglio">{{ dettaglio }}</span>
+        </button>
+        <button v-if="puoModificare()" type="button" class="copertina-modifica" aria-label="Modifica la guida" @click="$emit('modifica', documento)">
+          <Icona nome="matita" :dimensione="15"/>
+        </button>
+      </div>`,
     data() { return { immagine: '' }; },
     computed: {
         categoria() { return nomeCategoriaGuida(categoriaGuida(this.documento)); },
-        dettaglio() { return [this.documento.generale ? 'Generale' : '', this.documento.versione].filter(Boolean).join(' · '); }
+        dettaglio() { return this.documento.versione || ''; }
     },
     mounted() {
         this.osservatore = new IntersectionObserver(voci => {
@@ -1074,7 +1080,7 @@ const CopertinaGuida = {
         this.osservatore.observe(this.$refs.radice);
     },
     unmounted() { this.chiuso = true; this.osservatore?.disconnect(); },
-    methods: { apri() { apriAllegato(this.documento.percorso, this.documento.nome_file || this.documento.titolo); } }
+    methods: { puoModificare, apri() { apriAllegato(this.documento.percorso, this.documento.nome_file || this.documento.titolo); } }
 };
 
 /// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.
@@ -1185,7 +1191,7 @@ export const ImpiantoPagina = {
         <template v-if="guide.length">
           <div class="titolo-sezione"><h2>Guide</h2><span>{{ contoGuide }}</span></div>
           <div class="scaffale scaffale-guide">
-            <CopertinaGuida v-for="d in guide" :key="d.id" :documento="d"/>
+            <CopertinaGuida v-for="d in guide" :key="d.id" :documento="d" @modifica="d => guidaInModifica = d"/>
           </div>
         </template>
 
@@ -1210,6 +1216,7 @@ export const ImpiantoPagina = {
           </div>
         </template>
 
+        <GuidaFoglio v-if="guidaInModifica" :guida="guidaInModifica" @chiudi="guidaInModifica = null"/>
         <Foglio v-if="nuova" :titolo="generale ? 'Nuova categoria' : 'Nuova operazione'" :conferma-disabilitata="!nuova.titolo.trim()"
                 @annulla="nuova = null" @conferma="creaOperazione">
           <Gruppo :nota="notaNuova">
@@ -1221,7 +1228,7 @@ export const ImpiantoPagina = {
         </Foglio>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, menu: false, tuttiAvvisi: false, anno: new Date().getFullYear() }; },
+    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear() }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -1255,7 +1262,7 @@ export const ImpiantoPagina = {
         },
         elencoAvvisi() { return this.sezione ? avvisi({ sezione: this.sezione }) : []; },
         avvisiVisibili() { return this.tuttiAvvisi || this.elencoAvvisi.length <= 3 ? this.elencoAvvisi : this.elencoAvvisi.slice(0, 2); },
-        /// Guide dell'impianto (comprese le generali): prima i manuali, poi le schede tecniche.
+        /// Guide dell'impianto (le generali stanno solo nel menu Guide): prima i manuali, poi le schede tecniche.
         guide() { return guidePerCategoria(this.id).flatMap(c => c.guide); },
         contoGuide() {
             const conta = id => guidePerCategoria(this.id).find(c => c.id === id)?.guide.length ?? 0;

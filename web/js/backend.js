@@ -123,7 +123,8 @@ function creaProva() {
             return structuredClone(righe(tabella));
         },
         async salva(tabella, riga) {
-            const record = structuredClone(riga);
+            // Copia semplice: i dati dell'app sono "reattivi" e structuredClone non li accetta.
+            const record = JSON.parse(JSON.stringify(riga));
             const k = chiave(tabella);
             if (!record[k]) record[k] = nuovoId();
             const elenco = righe(tabella);

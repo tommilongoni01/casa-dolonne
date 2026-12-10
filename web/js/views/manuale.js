@@ -14,12 +14,13 @@ const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric:
 
 /// Impianti di una guida (le guide di prima ne avevano uno solo, in sezione_id). Le guide "generali" valgono per tutti.
 export const impiantiGuida = d => (d.sezioni?.length ? d.sezioni : (d.sezione_id ? [d.sezione_id] : []));
-export const guidaDiImpianto = (d, sezioneId) => !d.prodotto_id && (d.generale || impiantiGuida(d).includes(sezioneId));
+/// Le guide generali per ora compaiono solo nel menu Guide, non nelle pagine degli impianti.
+export const guidaDiImpianto = (d, sezioneId) => !d.prodotto_id && !d.generale && impiantiGuida(d).includes(sezioneId);
 /// "Generale" oppure i nomi degli impianti della guida.
 export const nomiImpiantiGuida = d => d.generale ? 'Generale'
     : impiantiGuida(d).map(id => db.sezioni.find(s => s.id === id)?.nome).filter(Boolean).join(', ');
 
-/// Guide di un impianto (anche quelle generali), divise per categoria (solo le categorie con almeno una guida).
+/// Guide di un impianto (senza quelle generali), divise per categoria (solo le categorie con almeno una guida).
 export function guidePerCategoria(sezioneId) {
     const guide = db.documenti.filter(d => guidaDiImpianto(d, sezioneId)).sort(ordinaTitoli);
     return CATEGORIE_GUIDE
@@ -42,7 +43,13 @@ export const RigaDocumento = {
     template: `
       <Riga v-if="solaLettura" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
       <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
-        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
+        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" :freccia="!puoModificare()" @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)">
+          <!-- Modifica a portata di tocco (oltre che scorrendo la riga) -->
+          <template v-if="puoModificare()" #fine>
+            <span role="button" tabindex="0" class="pulsante-modifica-riga" aria-label="Modifica la guida"
+                  @click.stop="$emit('modifica', documento)" @keydown.enter.stop="$emit('modifica', documento)"><Icona nome="matita" :dimensione="17"/></span>
+          </template>
+        </Riga>
       </RigaScorrevole>`,
     computed: {
         icona() { return /\.(jpe?g|png|heic|gif)$/i.test(this.documento.nome_file) ? 'foto' : 'documento'; },
@@ -55,7 +62,7 @@ export const RigaDocumento = {
             return [impianto, categoria, altri, d.versione, d.note, f.dimensioneFile(d.dimensione)].filter(Boolean).join(' · ');
         }
     },
-    methods: { apriFile }
+    methods: { apriFile, puoModificare }
 };
 
 // ---------------------------------------------------------------------
@@ -81,8 +88,8 @@ export const GuidaFoglio = {
             <input type="file" accept="application/pdf,image/*" hidden @change="e => scegliFile(e.target.files[0])">
           </label>
         </Gruppo>
-        <Gruppo titolo="Impianti" :nota="b.generale ? 'La guida compare in tutti gli impianti.' : 'Scegli uno o più impianti.'" nota-sempre>
-          <Interruttore v-model="b.generale" etichetta="Generale (tutti gli impianti)"/>
+        <Gruppo titolo="Impianti" :nota="b.generale ? 'La guida compare solo nel menu Guide, nel gruppo Generale.' : 'Scegli uno o più impianti.'" nota-sempre>
+          <Interruttore v-model="b.generale" etichetta="Generale"/>
           <template v-if="!b.generale">
             <Interruttore v-for="sz in impianti" :key="sz.id" :etichetta="sz.nome" :model-value="b.sezioni.includes(sz.id)"
                           @update:model-value="v => cambiaImpianto(sz.id, v)"/>

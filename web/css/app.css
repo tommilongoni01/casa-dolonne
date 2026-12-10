@@ -1043,11 +1043,19 @@ button.widget:active { transform: scale(.97); }
 .scaffale > * { scroll-snap-align: start; flex: none; }
 
 /* Guide: copertine come in Libri e File */
-.copertina-guida { width: 132px; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.copertina-guida { position: relative; width: 132px; }
+.copertina-apri { width: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.copertina-modifica { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; background: rgba(0,0,0,.5); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.copertina-modifica:active { opacity: .6; }
+.pulsante-modifica-riga { flex: none; width: 34px; height: 34px; margin-right: -6px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--accento); cursor: pointer; }
+.pulsante-modifica-riga:active { background: var(--riempimento); }
+.pulsante-modifica-riga .icona { color: var(--accento); }
 .copertina-immagine { position: relative; width: 132px; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center;
     background: var(--cella); color: var(--terziario); box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 0 0 0.5px var(--separatore); transition: transform .15s; }
 .copertina-immagine img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
-.copertina-guida:active .copertina-immagine { transform: scale(.96); }
+.copertina-apri:active .copertina-immagine { transform: scale(.96); }
 .copertina-categoria { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 600;
     color: #fff; background: rgba(0,0,0,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .copertina-titolo { margin-top: 4px; font-size: 14px; font-weight: 600; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
