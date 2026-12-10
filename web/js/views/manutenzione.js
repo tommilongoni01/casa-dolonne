@@ -1,41 +1,19 @@
 // Manutenzione: stato della casa, sistemi, contratti e prodotti a scorta.
 import { computed } from 'vue';
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
-import { nav, pila, apri, apriDaElenco, indietro, stessaPagina } from '../nav.js';
+import { nav, pila, apriDaElenco, indietro, stessaPagina } from '../nav.js';
 import * as f from '../format.js';
 import {
-    avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, analisiScorta, sottoScorta,
-    mostraPrevisioni, movimentiDi, nomeMovimento, CATEGORIE, statoScadenza, nomeContatto, sezioneDi,
+    avvisi, operazioniDi, analisiScorta, sottoScorta,
+    mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
     ultimoRiempimento, interventiDi, carichiOrdinati, svuotamentiOrdinati, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
     calcoliAcquisto, fornitoriDi, nomeUnita, prezzoProdotto,
-    conAvviso, costoContratto, costoAnnuoContratto, fineContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
+    conAvviso, costoContratto, costoAnnuoContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
     bolletteOrdinate, nomeBimestre, impiantiContratto, contrattoDiImpianto, pianoContratto, costiVociAnno, anniContratto, costoContrattoNellAnno, interventiContrattoNellAnno
 } from '../logic.js';
-import { COLORE_SEZIONE } from '../icone.js';
 import { backend } from '../backend.js';
 import { apriAllegato } from '../components.js';
-
-const COLORE_GRAVITA = { scaduto: 'var(--rosso)', inScadenza: 'var(--arancione)', inCorso: 'var(--blu)', info: 'var(--secondario)' };
-const STATO_GRAVITA = { scaduto: 'scaduta', inScadenza: 'inScadenza', inCorso: 'inScadenza', info: 'ok' };
-
-/// Contenuto della riga di un avviso.
-export const RigaAvviso = {
-    props: { avviso: Object, selezionata: Boolean },
-    template: `
-      <Riga :icona="avviso.icona" :colore="colore" :titolo="avviso.titolo" :sottotitolo="avviso.dettaglio"
-            :selezionata="selezionata" freccia @click="$emit('apri', avviso.pagina)">
-        <template #fine>
-          <Cronometro v-if="avviso.gravita === 'inCorso'" :da="avviso.data" class="secondario" style="color:var(--blu)"/>
-          <BadgeScadenza v-else-if="avviso.data" :data="avviso.data" :stato="stato"/>
-        </template>
-      </Riga>`,
-    emits: ['apri'],
-    computed: {
-        colore() { return COLORE_GRAVITA[this.avviso.gravita]; },
-        stato() { return STATO_GRAVITA[this.avviso.gravita]; }
-    }
-};
 
 // ---------------------------------------------------------------------
 // Riquadri degli impianti (come l'app Casa di Apple)
@@ -513,9 +491,7 @@ export const ContrattoFoglio = {
                 .sort((x, y) => x.anno - y.anno);
             const record = {
                 ...(this.contratto ?? {}), ...campi, id: this.contratto?.id, titolo: campi.titolo.trim(), fornitore: campi.fornitore.trim(),
-                sezione_id: campi.sezioni[0] ?? null, voci, variazioni,
-                // I campi dei costi vecchi non servono più: tutto è nelle voci.
-                costo: null, costi_anni: [], costo_annuo: 0, iva_percentuale: voci[0]?.iva ?? 0,
+                voci, variazioni,
                 interventi_anno: Number(campi.interventi_anno) > 0 ? Math.round(Number(campi.interventi_anno)) : 0,
                 adeguamento_percentuale: Number(campi.adeguamento_percentuale) || 0,
                 preavviso_giorni: avviso ? Math.max(0, Math.round(Number(campi.preavviso_giorni) || 0)) : -1
@@ -757,7 +733,7 @@ export const SchedeTecniche = {
             try {
                 for (const file of e.target.files) {
                     const percorso = await caricaFile(file, 'schede');
-                    await salva('documenti', { prodotto_id: this.prodotto.id, sezione_id: null, titolo: file.name.replace(/\.[^.]+$/, ''),
+                    await salva('documenti', { prodotto_id: this.prodotto.id, titolo: file.name.replace(/\.[^.]+$/, ''),
                                                nome_file: file.name, percorso, dimensione: file.size });
                 }
             } catch (errore) {
@@ -941,7 +917,7 @@ export const ProdottoFoglio = {
         const p = this.prodotto ?? {};
         return { b: {
             nome: p.nome ?? '', codice: p.codice ?? '', stato: p.stato ?? '', unita: p.unita ?? 'kg', icona: p.icona || '',
-            operazione_id: p.operazione_id ?? operazioneDiProdotto(p)?.id ?? this.operazioneId ?? null,
+            operazione_id: p.operazione_id ?? this.operazioneId ?? null,
             fornitori: (fornitoriDi(p).length ? fornitoriDi(p) : [{ nome: '', link: '' }]).map(x => ({ nome: x.nome, link: x.link ?? '' })),
             note: p.note ?? '',
             formati: formatiDi(p).map(v => String(v).replace('.', ',')).join(', ')
@@ -978,15 +954,9 @@ export const ProdottoFoglio = {
             await salva('prodotti', {
                 ...(this.prodotto ?? { scorta_minima: 0, consumo_mensile: null }), ...campi, confezioni, id: this.prodotto?.id,
                 categoria: categoriaPerOperazione(operazione), icona: campi.icona === 'scatola' ? '' : campi.icona,
-                // I vecchi campi restano allineati al primo fornitore (ricerca, contenuti iniziali).
                 fornitori: campi.fornitori.map(x => ({ nome: x.nome.trim(), link: x.link.trim() })).filter(x => x.nome),
-                fornitore: campi.fornitori.find(x => x.nome.trim())?.nome.trim() ?? '',
-                fornitore_link: campi.fornitori.find(x => x.nome.trim())?.link.trim() ?? '',
                 ordine: this.prodotto?.ordine ?? db.prodotti.length
             });
-            // L'operazione non punta più al prodotto: il collegamento ora sta nel prodotto.
-            const vecchia = db.operazioni.find(o => o.prodotto_id && o.prodotto_id === this.prodotto?.id && o.id !== campi.operazione_id);
-            if (vecchia) await salva('operazioni', { ...vecchia, prodotto_id: null });
             this.$emit('chiudi');
         },
         async eliminaProdotto() {

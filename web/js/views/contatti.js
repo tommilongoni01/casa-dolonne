@@ -135,9 +135,6 @@ export const ContattoPagina = {
         <Gruppo v-if="sistemi.length" titolo="Sistemi di riferimento">
           <Riga v-for="s in sistemi" :key="s.id" :icona="s.icona" quadrata :titolo="s.nome" freccia @click="apriSistema(s)"/>
         </Gruppo>
-        <Gruppo v-if="contratti.length" titolo="Contratti">
-          <RigaContratto v-for="k in contratti" :key="k.id" :contratto="k" @click="apri({ nome: 'contratto', id: k.id })"/>
-        </Gruppo>
         <Gruppo v-if="c.note" titolo="Note"><div class="riga testo-descrizione">{{ c.note }}</div></Gruppo>
         <ContattoFoglio v-if="modifica" :contatto="c" @chiudi="modifica = false"/>
       </Pagina>
@@ -154,8 +151,7 @@ export const ContattoPagina = {
             return `https://wa.me/${n}`;
         },
         sito() { return /^https?:/.test(this.c.sito_web) ? this.c.sito_web : `https://${this.c.sito_web}`; },
-        sistemi() { return db.sezioni.filter(s => (this.c.sezioni ?? []).includes(s.id)).sort((a, b) => a.ordine - b.ordine); },
-        contratti() { return db.contratti.filter(k => k.fornitore_id === this.id); }
+        sistemi() { return db.sezioni.filter(s => (this.c.sezioni ?? []).includes(s.id)).sort((a, b) => a.ordine - b.ordine); }
     },
     methods: {
         puoModificare, salva, apri, nomeContatto, sottotitoloContatto, cifre,

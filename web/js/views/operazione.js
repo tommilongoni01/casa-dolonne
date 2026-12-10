@@ -2,12 +2,12 @@
 import { db, stato, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { riduciFoto } from './manuale.js';
 import { apriAllegato } from '../components.js';
-import { nav, apri, apriDaElenco, indietro } from '../nav.js';
+import { nav, apri, indietro } from '../nav.js';
 import * as f from '../format.js';
 import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
     statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati, consumoCenere,
-    prodottoDi, prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, sezioneDi, nomeMovimento, nomeEsecuzione,
+    prodottoDi, prodottiOperazione, sezioneDi, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
@@ -605,7 +605,7 @@ const DepositoPellet = {
       </Gruppo>
       <Gruppo v-if="letture.length" titolo="Letture del deposito">
         <RigaScorrevole v-for="(l, i) in (tutti ? letture : letture.slice(0, 1))" :key="l.id" tabella="letture_deposito" :id="l.id" cosa="la lettura" @modifica="lettura = { voce: l }">
-          <Riga :titolo="f.dataOra(l.momento)" :sottotitolo="descriviPiani(l)"
+          <Riga :titolo="f.dataOra(l.momento)" :sottotitolo="descriviLettura(l)"
               @click="puoModificare() && (lettura = { voce: l })">
           <template #fine>
             <span class="riga-valore">{{ f.quantita(l.kg, 'kg') }}<br v-if="delta(i) !== null">
@@ -633,9 +633,8 @@ const DepositoPellet = {
         lettura(v) {
             if (!v) return;
             const l = v.voce ?? {};
-            // Nuova lettura: data e ora di adesso. Le stanze accese si segnano nella sezione Riscaldamento;
-            // le vecchie letture tengono lo stato per piano con cui erano state salvate.
-            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, piani: l.piani ?? {}, note: l.note ?? '' };
+            // Nuova lettura: data e ora di adesso. Le stanze accese si segnano nella sezione Riscaldamento.
+            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, stanze: l.stanze ?? {}, note: l.note ?? '' };
         }
     },
     computed: {
@@ -667,15 +666,15 @@ const DepositoPellet = {
         puoModificare, quantitaScorta, calcoliCarico,
         /// Consumo rispetto alla lettura precedente (positivo = pellet bruciato).
         delta(i) { const prima = this.letture[i + 1]; return prima ? Number(prima.kg) - Number(this.letture[i].kg) : null; },
-        descriviPiani(l) {
+        descriviLettura(l) {
             const conStato = this.cronologia.some(c => new Date(c.momento) <= new Date(l.momento));
             return [conStato ? configurazioneRiscaldamento(l, this.cronologia).nome : '', l.note].filter(Boolean).join(' · ');
         },
         async salvaLettura() {
             // Una lettura nuova si porta dietro lo stato attuale delle stanze (com'è nella sezione Riscaldamento).
-            const piani = this.lettura.voce ? this.b.piani : { stanze: { ...(this.cronologia[0]?.stanze ?? {}) } };
+            const stanze = this.lettura.voce ? this.b.stanze : { ...(this.cronologia[0]?.stanze ?? {}) };
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
-                                             momento: this.b.momento, kg: this.b.kg, piani, note: this.b.note.trim() });
+                                             momento: this.b.momento, kg: this.b.kg, stanze, note: this.b.note.trim() });
             this.lettura = null;
         },
         async eliminaLettura() {

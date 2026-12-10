@@ -4,16 +4,15 @@ import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import * as f from '../format.js';
 import { apriAllegato } from '../components.js';
 
-/// Categorie delle guide. Le categorie di prima (uso, manutenzione, schemi, certificazioni) contano come
-/// manuali, le "schede" come schede tecniche.
+/// Categorie delle guide: [id, nome al plurale, nome al singolare].
 export const CATEGORIE_GUIDE = [['manuale', 'Manuali', 'Manuale'], ['scheda', 'Schede tecniche', 'Scheda tecnica']];
-export const categoriaGuida = d => (d.categoria === 'scheda' || d.categoria === 'schede') ? 'scheda' : 'manuale';
-export const nomeCategoriaGuida = c => (CATEGORIE_GUIDE.find(([id]) => id === (c === 'schede' ? 'scheda' : c)) ?? CATEGORIE_GUIDE[0])[2];
+export const categoriaGuida = d => d.categoria === 'scheda' ? 'scheda' : 'manuale';
+export const nomeCategoriaGuida = c => (CATEGORIE_GUIDE.find(([id]) => id === c) ?? CATEGORIE_GUIDE[0])[2];
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
 
-/// Impianti di una guida (le guide di prima ne avevano uno solo, in sezione_id). Le guide "generali" valgono per tutti.
-export const impiantiGuida = d => (d.sezioni?.length ? d.sezioni : (d.sezione_id ? [d.sezione_id] : []));
+/// Impianti di una guida (le guide "generali" stanno solo nel menu Guide).
+export const impiantiGuida = d => d.sezioni ?? [];
 /// Le guide generali per ora compaiono solo nel menu Guide, non nelle pagine degli impianti.
 export const guidaDiImpianto = (d, sezioneId) => !d.prodotto_id && !d.generale && impiantiGuida(d).includes(sezioneId);
 /// "Generale" oppure i nomi degli impianti della guida.
@@ -37,15 +36,15 @@ function apriFile(percorso, nome) { apriAllegato(percorso, nome); }
 export const RigaDocumento = {
     // conImpianto: mostra anche l'impianto (es. nei risultati della ricerca); conCategoria: anche la categoria.
     // altriImpianti: id dell'impianto del gruppo in cui compare; se la guida vale anche per altri, li elenca.
-    // solaLettura: niente Modifica/Elimina scorrendo (es. nella dashboard dell'impianto).
-    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean, altriImpianti: String, solaLettura: Boolean },
+    // solaLettura: niente Modifica/Elimina scorrendo. conModifica: matita e "Modifica" (menu Guide, che apre il modulo).
+    props: { documento: Object, conImpianto: Boolean, conCategoria: Boolean, altriImpianti: String, solaLettura: Boolean, conModifica: Boolean },
     emits: ['modifica'],
     template: `
       <Riga v-if="solaLettura" :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" freccia @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)"/>
-      <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" @modifica="$emit('modifica', documento)">
-        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" :freccia="!puoModificare()" @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)">
+      <RigaScorrevole v-else tabella="documenti" :id="documento.id" cosa="la guida" :modificabile="conModifica" @modifica="$emit('modifica', documento)">
+        <Riga :icona="icona" :titolo="documento.titolo" :sottotitolo="dettaglio" :freccia="!(conModifica && puoModificare())" @click="apriFile(documento.percorso, documento.nome_file || documento.titolo)">
           <!-- Modifica a portata di tocco (oltre che scorrendo la riga) -->
-          <template v-if="puoModificare()" #fine>
+          <template v-if="conModifica && puoModificare()" #fine>
             <span role="button" tabindex="0" class="pulsante-modifica-riga" aria-label="Modifica la guida"
                   @click.stop="$emit('modifica', documento)" @keydown.enter.stop="$emit('modifica', documento)"><Icona nome="matita" :dimensione="17"/></span>
           </template>
@@ -157,7 +156,7 @@ export const GuideElenco = {
           </div>
           <div class="ricerca-guide"><Icona nome="ricerca" :dimensione="16"/><input v-model="cerca" type="search" placeholder="Cerca una guida"></div>
           <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
-            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria :altri-impianti="g.id" @modifica="d => foglio = { guida: d }"/>
+            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria con-modifica :altri-impianti="g.id" @modifica="d => foglio = { guida: d }"/>
           </Gruppo>
           <Vuoto v-if="!gruppi.length" compatto icona="ricerca" titolo="Nessuna guida trovata"/>
         </template>

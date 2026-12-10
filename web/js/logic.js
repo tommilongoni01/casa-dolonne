@@ -1,7 +1,7 @@
 // Logica dell'app (calcoli su scorte, allarmi, stato della casa), indipendente dall'interfaccia.
 import { db, stato, puoModificare } from './store.js';
 import { COLORE_SEZIONE } from './icone.js';
-import { giorno, aggiungiGiorni, aggiungiMesi, giorniTra, giorniTrascorsi, dataBreve, quantita } from './format.js';
+import { giorno, aggiungiGiorni, aggiungiMesi, giorniTra, giorniTrascorsi, quantita } from './format.js';
 
 // ---------------------------------------------------------------------
 // Tipi e categorie
@@ -19,18 +19,13 @@ export const TIPI_OPERAZIONE = {
 };
 
 /// Simbolo di un'operazione: quello scelto, altrimenti quello del suo tipo.
-// Il vecchio simbolo della cenere era il cestino, che fa pensare a "elimina": diventa il secchio della cenere.
-export const iconaOperazione = o => (o?.tipo === 'cenere' && o?.icona === 'cestino' ? 'cenere' : o?.icona) || TIPI_OPERAZIONE[o?.tipo]?.icona || 'lista';
+export const iconaOperazione = o => o?.icona || TIPI_OPERAZIONE[o?.tipo]?.icona || 'lista';
 
 /// Colore di un impianto (quello della sua icona), usato per i simboli di operazioni e prodotti.
 export const coloreImpianto = sezioneId => COLORE_SEZIONE[db.sezioni.find(s => s.id === sezioneId)?.icona] ?? 'var(--accento)';
 
 /// Impianto speciale "Manutenzioni Generali": lavori della casa non legati a un impianto, divisi per categoria.
 export const eGenerale = sezione => sezione?.speciale === 'generale';
-
-export const CATEGORIE = {
-    ossigeno: 'Ossigeno', ph: 'Correttore pH', flocculante: 'Flocculante', pellet: 'Pellet', altro: 'Altro'
-};
 
 export const nomeMovimento = (tipo, categoria) => ({
     acquisto: 'Acquisto',
@@ -86,27 +81,13 @@ export const PISCINA = { id: 'piscina', nome: 'Piscina', icona: 'piscina', f: tr
 export const STATI_STANZA = [['on', 'Acceso'], ['antigelo', 'Antigelo'], ['off', 'Spento']];
 export const nomeStatoStanza = st => Object.fromEntries(STATI_STANZA)[st] ?? 'Spento';
 
-/// Le vecchie letture del deposito avevano lo stato per piano: P0 = Sala, P1 = le tre stanze del +1,
-/// Spa = Taverna/Spa, P-1 = Camere Ospiti; Stand-by = Antigelo. La Piscina allora non si segnava.
-const STANZE_DEI_PIANI = { P0: ['sala'], P1: ['studio', 'ragazzi', 'matrimoniale'], Spa: ['spa'], 'P-1': ['ospiti'] };
-export function stanzeDaPiani(piani) {
-    const stanze = { [PISCINA.id]: 'off' };
-    for (const [piano, ids] of Object.entries(STANZE_DEI_PIANI)) {
-        const v = piani?.[piano];
-        for (const id of ids) stanze[id] = v === 'on' ? 'on' : v === 'standby' ? 'antigelo' : 'off';
-    }
-    return stanze;
-}
-
 /// Cronologia dello stato delle stanze, dal più recente: i cambi registrati (tabella "riscaldamento")
-/// più le letture del deposito con lo stato delle stanze (o, quelle vecchie, per piano).
+/// più lo stato salvato con ogni lettura del deposito.
 export function cronologiaRiscaldamento() {
     const cambi = (db.riscaldamento ?? []).map(r => ({ ...r, stanze: r.stanze ?? {} }));
-    // Le letture nuove salvano lo stato delle stanze del momento in cui sono state inserite ("piani.stanze");
-    // quelle vecchie avevano lo stato per piano.
-    const vecchie = db.letture_deposito.filter(l => Object.keys(l.piani ?? {}).length)
-        .map(l => ({ id: 'l' + l.id, momento: l.momento, stanze: l.piani.stanze ?? stanzeDaPiani(l.piani), daLettura: true }));
-    return [...cambi, ...vecchie].sort((a, b) => b.momento.localeCompare(a.momento));
+    const daLetture = db.letture_deposito.filter(l => Object.keys(l.stanze ?? {}).length)
+        .map(l => ({ id: 'l' + l.id, momento: l.momento, stanze: l.stanze, daLettura: true }));
+    return [...cambi, ...daLetture].sort((a, b) => b.momento.localeCompare(a.momento));
 }
 
 /// Stato delle stanze in un momento (l'ultimo cambio fino a quel momento); senza cambi = tutto spento.
@@ -285,12 +266,8 @@ export const UNITA_MISURA = [
 /// "Chilogrammi (kg)" → per il menu delle unità.
 export const nomeUnita = u => UNITA_MISURA.find(([v]) => v === u)?.[1] ?? u;
 
-/// Fornitori di un prodotto: [{ nome, link }] (anche dai vecchi campi fornitore/fornitore_link).
-export function fornitoriDi(p) {
-    const elenco = (p?.fornitori ?? []).filter(x => x?.nome?.trim());
-    if (!elenco.length && p?.fornitore?.trim()) return [{ nome: p.fornitore.trim(), link: p.fornitore_link ?? '' }];
-    return elenco;
-}
+/// Fornitori di un prodotto: [{ nome, link }].
+export const fornitoriDi = p => (p?.fornitori ?? []).filter(x => x?.nome?.trim());
 
 /// Calcolo di un acquisto come nel foglio "costo prodotto": importo, sconto %, trasporto, IVA %.
 export function calcoliAcquisto({ quantita, prezzo, sconto, trasporto, iva }) {
@@ -315,16 +292,11 @@ export const STATI_PRODOTTO = ['Liquido', 'Polvere', 'Granulare', 'Pastiglie', '
 /// Prodotti del magazzino collegati a un'operazione (es. Ossigeno → UNIOXY POOL; pH → pH-, pH+).
 export function prodottiOperazione(operazione) {
     if (!operazione) return [];
-    const collegati = db.prodotti.filter(p => p.operazione_id === operazione.id);
-    // Dati precedenti al magazzino: l'operazione puntava a un solo prodotto.
-    const vecchio = !collegati.length && db.prodotti.find(p => p.id === operazione.prodotto_id);
-    return (vecchio ? [vecchio] : collegati).sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome));
+    return db.prodotti.filter(p => p.operazione_id === operazione.id).sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome));
 }
 
 /// Operazione a cui è collegato un prodotto.
-export const operazioneDiProdotto = p => !p?.id ? null
-    : db.operazioni.find(o => p.operazione_id && o.id === p.operazione_id)
-      ?? db.operazioni.find(o => o.prodotto_id === p.id) ?? null;
+export const operazioneDiProdotto = p => (p?.operazione_id && db.operazioni.find(o => o.id === p.operazione_id)) || null;
 
 /// Categoria del prodotto ricavata dall'operazione (serve per i nomi dei movimenti e le previsioni).
 export const categoriaPerOperazione = o => ({ ossigeno: 'ossigeno', ph: 'ph', pellet: 'pellet' })[o?.tipo] ?? 'altro';
@@ -375,12 +347,8 @@ export function ultimoRiempimento(operazione) {
 /// Avviso di scadenza attivo (preavviso_giorni = -1 vuol dire "nessun avviso").
 export const conAvviso = c => Number(c.preavviso_giorni ?? 30) >= 0;
 
-/// Nome del fornitore del contratto (campo libero, oppure il contatto collegato nei contratti vecchi).
-export function fornitoreContratto(c) {
-    if (c.fornitore?.trim()) return c.fornitore.trim();
-    const k = db.contatti.find(x => x.id === c.fornitore_id);
-    return k ? nomeContatto(k) : '';
-}
+/// Nome del fornitore del contratto.
+export const fornitoreContratto = c => c.fornitore?.trim() ?? '';
 
 /// Durata in mesi: dai campi durata, altrimenti da inizio e fine.
 export function mesiContratto(c) {
@@ -389,30 +357,19 @@ export function mesiContratto(c) {
     return 12;
 }
 
-/// Impianti di un contratto (un contratto può riguardare più impianti; i vecchi ne avevano uno solo).
-export const impiantiContratto = c => (c.sezioni?.length ? c.sezioni : (c.sezione_id ? [c.sezione_id] : []));
+/// Impianti di un contratto (un contratto può riguardare più impianti).
+export const impiantiContratto = c => c.sezioni ?? [];
 export const contrattoDiImpianto = (c, sezioneId) => impiantiContratto(c).includes(sezioneId);
 
 /// Costi del contratto: voci con costo annuo (IVA esclusa) e IVA propria, adeguamento annuo % e variazioni
-/// ("dal 2024 il canone costa 262 €"). I contratti salvati prima avevano un costo totale o i costi anno per anno:
-/// vengono letti come una sola voce.
+/// ("dal 2024 il canone costa 262 €").
 export function pianoContratto(c) {
     const adeguamento = Number(c.adeguamento_percentuale) || 0;
     const voci = (c.voci ?? []).filter(v => v && (v.nome?.trim() || Number(v.importo) > 0))
         .map(v => ({ nome: v.nome?.trim() || 'Voce', importo: Number(v.importo) || 0, iva: Number(v.iva) || 0 }));
-    if (voci.length) {
-        const variazioni = (c.variazioni ?? []).filter(v => v.anno && v.importo != null && v.importo !== '' && voci[v.voce ?? 0])
-            .map(v => ({ anno: Number(v.anno), voce: Number(v.voce ?? 0), importo: Number(v.importo), nota: v.nota ?? '' })).sort((x, y) => x.anno - y.anno);
-        return { voci, variazioni, adeguamento };
-    }
-    const iva = Number(c.iva_percentuale) || 0;
-    const vecchi = (c.costi_anni ?? []).filter(r => r.anno && r.importo != null && r.importo !== '')
-        .map(r => ({ anno: Number(r.anno), importo: Number(r.importo), nota: r.nota ?? '' })).sort((x, y) => x.anno - y.anno);
-    if (vecchi.length) return { voci: [{ nome: 'Canone', importo: vecchi[0].importo, iva }],
-                                variazioni: vecchi.slice(1).map(r => ({ ...r, voce: 0 })), adeguamento };
-    if (c.costo != null && Number(c.costo) > 0) return { voci: [{ nome: 'Canone', importo: Number(c.costo) / Math.max(1, mesiContratto(c) / 12), iva }], variazioni: [], adeguamento };
-    if (Number(c.costo_annuo) > 0) return { voci: [{ nome: 'Canone', importo: Number(c.costo_annuo), iva: 0 }], variazioni: [], adeguamento };
-    return { voci: [], variazioni: [], adeguamento };
+    const variazioni = (c.variazioni ?? []).filter(v => v.anno && v.importo != null && v.importo !== '' && voci[v.voce ?? 0])
+        .map(v => ({ anno: Number(v.anno), voce: Number(v.voce ?? 0), importo: Number(v.importo), nota: v.nota ?? '' })).sort((x, y) => x.anno - y.anno);
+    return { voci, variazioni, adeguamento };
 }
 
 /// Anni del contratto (uno per ogni anno di durata, a partire da quello d'inizio); con il tacito rinnovo
@@ -752,7 +709,6 @@ export function rinnoviInArrivo(giorni = 90, sezioneId = null) {
 // Bollette luce: una per bimestre, più gli altri costi (es. allacciamento)
 // ---------------------------------------------------------------------
 const MESI_BREVI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
-export const nomeMese = m => MESI_BREVI[m];
 export const nomeMeseLungo = m => ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'][m];
 export const mesiBimestre = b => `${MESI_BREVI[(b - 1) * 2]} – ${MESI_BREVI[(b - 1) * 2 + 1]}`;
 /// "gen – feb 2026"

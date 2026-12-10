@@ -1029,14 +1029,7 @@ export const Grafico = {
 };
 
 /// Immagine caricata da Supabase Storage (URL firmato) o dalla cartella seed.
-export const ImmagineFile = {
-    props: { percorso: String, alt: String },
-    template: `<img v-if="url" :src="url" :alt="alt || ''" loading="lazy" class="immagine-file"><div v-else class="immagine-segnaposto"></div>`,
-    data() { return { url: '' }; },
-    watch: { percorso: { immediate: true, async handler(p) { this.url = p ? await (await import('./store.js')).urlFile(p) : ''; } } }
-};
-
 export const componenti = {
     Icona, IconaQuadrata, Pagina, Gruppo, Riga, BadgeScadenza, Vuoto, Foglio, CampoTesto, CampoNumero,
-    CampoData, CampoScelta, Interruttore, Passo, Azioni, Cronometro, RigaScorrevole, Grafico, GraficoBorsa, Barre, BarreAnni, BarreImpilate, ImmagineFile, RigaEspandi, SceltaIcona
+    CampoData, CampoScelta, Interruttore, Passo, Azioni, Cronometro, RigaScorrevole, Grafico, GraficoBorsa, Barre, BarreAnni, BarreImpilate, RigaEspandi, SceltaIcona
 };

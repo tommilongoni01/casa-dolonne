@@ -1,7 +1,7 @@
 // Casa: home con tutti gli impianti (come l'app Casa di Apple) e pagina di ogni impianto
 // con operazioni, documenti (contratti e guide in PDF) e contatti.
 import { computed } from 'vue';
-import { db, salva, elimina, caricaFile, puoModificare, urlFile } from '../store.js';
+import { db, salva, elimina, puoModificare, urlFile } from '../store.js';
 import { caricaPdfjs, apriAllegato } from '../components.js';
 import { nav, pila, apri, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
 import * as f from '../format.js';
@@ -11,7 +11,7 @@ import {
     iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto,
     bolletteOrdinate, nomeBimestre, TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
-import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto, RigaAvviso } from './manutenzione.js';
+import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -121,37 +121,6 @@ const PilloleStato = {
 
 /// Pagine da aprire per arrivare a un'operazione: impianto, poi operazione.
 const pagineOperazione = o => [{ nome: 'impianto', id: o.sezione_id }, { nome: 'operazione', id: o.id }];
-
-/// Avviso come scheda (in fila orizzontale su iPhone, in griglia su schermi larghi).
-const SchedaAvviso = {
-    props: { avviso: Object },
-    emits: ['apri'],
-    template: `
-      <button class="scheda-avviso" :class="'gravita-' + avviso.gravita" @click="$emit('apri', avviso.pagina)">
-        <span class="scheda-avviso-testa">
-          <IconaQuadrata :nome="sezione?.icona ?? avviso.icona" :dimensione="28"/>
-          <span class="scheda-avviso-sistema">{{ sezione?.nome ?? avviso.sistema ?? '' }}</span>
-          <Cronometro v-if="avviso.gravita === 'inCorso'" :da="avviso.data" class="scheda-avviso-quando"/>
-          <span v-else-if="avviso.data" class="scheda-avviso-quando">{{ quando }}</span>
-        </span>
-        <span class="scheda-avviso-titolo">{{ maiuscola(titolo) }}</span>
-        <span class="scheda-avviso-dettaglio">{{ avviso.dettaglio }}</span>
-      </button>`,
-    methods: { maiuscola },
-    computed: {
-        sezione() { return sezioneDi(this.avviso.sezione_id); },
-        /// Senza il nome dell'impianto, già scritto in alto nella scheda.
-        titolo() {
-            const nome = this.sezione?.nome;
-            return nome ? this.avviso.titolo.replace(` · ${nome}`, '').replace(new RegExp(` ${nome}$`), '') : this.avviso.titolo;
-        },
-        quando() {
-            const giorni = Math.round((f.giorno(this.avviso.data) - f.giorno(new Date())) / GIORNO_MS);
-            if (giorni < 0) return giorni === -1 ? 'da ieri' : `da ${-giorni} giorni`;
-            return giorni === 0 ? 'oggi' : giorni === 1 ? 'domani' : `tra ${giorni} giorni`;
-        }
-    }
-};
 
 // ---------------------------------------------------------------------
 // Meteo di Dolonne (come l'app Meteo): scheda in home e previsione dei 7 giorni con i controlli antigelo
@@ -378,12 +347,10 @@ function lunedi(d) { const g = new Date(d.getFullYear(), d.getMonth(), d.getDate
 // ---------------------------------------------------------------------
 // Costi della casa e degli impianti
 // ---------------------------------------------------------------------
-const NOMI_VOCE = Object.fromEntries(TIPI_COSTO.map(t => [t.id, t.nome]));
 const SOGLIA_AUMENTO = 5; // % l'anno oltre la quale un contratto viene segnalato
 const NOMI_MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
 export const CostiPagina = {
-    components: { RigaAvviso },
     props: { id: String },
     template: `
       <Pagina :titolo="sezione ? 'Costi · ' + sezione.nome : 'Costi della casa'">
@@ -537,7 +504,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { RigaAvviso, TesseraImpianto, PilloleStato, SchedaAvviso, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
+    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>

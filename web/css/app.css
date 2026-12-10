@@ -115,7 +115,6 @@ a { color: var(--accento); text-decoration: none; }
 .gruppo-celle { background: var(--cella); border-radius: var(--raggio); overflow: hidden; box-shadow: var(--ombra); }
 .gruppo-celle:empty { display: none; }
 .gruppo-nota { margin: 7px 16px 0; font-size: 13px; line-height: 1.4; color: var(--secondario); }
-.gruppo.trasparente .gruppo-celle { background: transparent; overflow: visible; box-shadow: none; }
 
 .riga {
     display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 11px 16px; text-align: left;
@@ -147,13 +146,6 @@ a { color: var(--accento); text-decoration: none; }
 
 /* ---------- Stato della casa ---------- */
 .riepilogo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 4px; }
-.tessera { background: var(--cella); border-radius: var(--raggio); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--ombra); }
-.tessera-numero { font-size: 32px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; transition: transform .25s; }
-.tessera-titolo { font-size: 13px; color: var(--secondario); }
-.tessera .icona { color: var(--terziario); }
-.tessera.rosso .icona { color: var(--rosso); }
-.tessera.arancione .icona { color: var(--arancione); }
-.tessera.blu .icona { color: var(--blu); }
 
 /* ---------- Valori grandi ---------- */
 .valore-grande { padding: 14px 16px; background: var(--cella); }
@@ -165,7 +157,6 @@ a { color: var(--accento); text-decoration: none; }
 .due-valori .numero { font-size: 28px; font-weight: 700; }
 .verde { color: var(--verde); } .arancione-t { color: var(--arancione); } .rosso-t { color: var(--rosso); }
 .secondario { color: var(--secondario); }
-.avviso-riga { color: var(--rosso); }
 
 /* ---------- Pulsanti azione ---------- */
 .azioni { display: flex; gap: 10px; margin-top: 18px; }
@@ -260,8 +251,6 @@ a { color: var(--accento); text-decoration: none; }
 .passaggio-numero { flex: none; width: 22px; height: 22px; border-radius: 11px; background: var(--accento); color: #fff;
     font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .testo-descrizione { white-space: pre-wrap; }
-.immagine-file { width: 100%; display: block; border-radius: 10px; }
-.immagine-segnaposto { width: 100%; aspect-ratio: 16/10; background: var(--riempimento); border-radius: 10px; }
 
 /* Tabella carichi */
 .tabella-scorri { overflow-x: auto; background: var(--cella); border-radius: var(--raggio); box-shadow: var(--ombra); }
@@ -277,17 +266,8 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 .guida { background: var(--cella); border-radius: var(--raggio); padding: 28px 32px 16px; box-shadow: var(--ombra); }
 .guida h1 { font-size: 28px; margin: 0 0 4px; }
 .guida .aggiornata { color: var(--secondario); font-size: 14px; margin-bottom: 16px; }
-.blocco-testo { margin-bottom: 14px; line-height: 1.45; }
-.blocco-testo h3 { font-size: 20px; margin: 18px 0 6px; }
-.blocco-testo p { margin: 0 0 6px; }
-.blocco-immagine { margin: 0 0 16px; }
-.blocco-immagine figcaption { font-size: 14px; color: var(--secondario); margin-top: 6px; white-space: pre-wrap; }
-.editor-blocco { background: var(--cella); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
-.editor-testo { min-height: 80px; outline: 0; line-height: 1.45; padding: 4px; }
-.editor-testo:empty::before { content: attr(data-segnaposto); color: var(--terziario); }
 .strumenti { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .strumenti button { padding: 4px 10px; border-radius: 8px; background: var(--riempimento); font-size: 14px; }
-.titolo-guida { width: 100%; font-size: 26px; font-weight: 700; border: 0; outline: 0; background: transparent; margin: 8px 0 12px; }
 
 /* Contatti */
 .avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 600;
@@ -395,8 +375,7 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 .scheda { position: relative; transition: color .15s; }
 
 /* Animazioni elenchi */
-.elenco-enter-active, .elenco-leave-active { transition: all .25s ease; }
-.elenco-enter-from, .elenco-leave-to { opacity: 0; transform: translateY(-6px); }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* Sezioni standard della pagina operazione (Prodotti, Gestione scorte, Altre operazioni, Avvisi, Manuale) */
@@ -414,12 +393,9 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 }
 .tessera-impianto::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--colore-stato, transparent); }
 .tessera-impianto:active { transform: scale(0.97); }
-.ti-testa { display: flex; justify-content: space-between; align-items: flex-start; width: 100%; margin-bottom: 6px; }
 .ti-stato { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--colore-stato, var(--secondario)); }
 .ti-stato i { width: 8px; height: 8px; border-radius: 50%; background: var(--colore-stato, var(--terziario)); }
 .ti-nome { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; line-height: 1.2; }
-.ti-dato { font-size: 13px; color: var(--testo); font-variant-numeric: tabular-nums; opacity: 0.85; }
-.ti-prossima { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--secondario); margin-top: auto; padding-top: 6px; }
 .stato-ok { --colore-stato: var(--verde); }
 .stato-inScadenza { --colore-stato: var(--arancione); }
 .stato-scaduto { --colore-stato: var(--rosso); }
@@ -452,22 +428,8 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
     #stampa .icona-quadrata { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
-
 /* Pagina dell'impianto */
 /* Dati in breve nella pagina dell'impianto */
-.pillola {
-    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; font-size: 14px; font-weight: 500;
-    background: var(--cella); box-shadow: var(--ombra); color: var(--secondario); font-variant-numeric: tabular-nums;
-}
-.pillola.rosso { color: var(--rosso); background: color-mix(in srgb, var(--rosso) 10%, var(--cella)); }
-.pillola.arancione { color: var(--arancione); background: color-mix(in srgb, var(--arancione) 10%, var(--cella)); }
-.pillola.blu { color: var(--blu); background: color-mix(in srgb, var(--blu) 10%, var(--cella)); }
-.pillola.verde { color: var(--verde); background: color-mix(in srgb, var(--verde) 10%, var(--cella)); }
-.segmenti-impianto { margin-top: 24px; }
-.segmenti-impianto button { font-size: 14px; padding: 8px 6px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.segmento-numero { font-size: 12px; font-weight: 600; color: var(--secondario); background: var(--riempimento); border-radius: 999px; padding: 0 7px; line-height: 18px; }
-.segmenti-impianto button.attivo .segmento-numero { background: color-mix(in srgb, var(--accento) 15%, transparent); color: var(--accento); }
-.segmenti-impianto + .gruppo { margin-top: 12px; }
 
 /* Casa a tutta larghezza (schermo largo): home centrata, impianti che si aprono sopra */
 .pieno .colonna-elenco .contenuto { padding: 8px 40px 48px; }
@@ -514,7 +476,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
    ===================================================================== */
 .cruscotto { display: grid; gap: 22px; margin-top: 4px; }
 .cruscotto-stato { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.cruscotto .calendario-casa { margin-top: 0; }
 /* Due colonne: a sinistra stato, impianti e costi; a destra meteo, da fare e calendario, allineati in alto */
 .pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr; grid-template-areas: "stato calendario" "impianti calendario"; align-items: start; gap: 22px 26px; }
 /* Le due colonne hanno la stessa altezza: in fondo si allungano la scheda dei costi e l'ultimo elenco di In programma */
@@ -526,26 +487,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .pieno .cruscotto .griglia-impianti { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 
 /* Avvisi come schede */
-.schede-avvisi { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 6px; margin: 0 -2px; scrollbar-width: none; }
-.schede-avvisi::-webkit-scrollbar { display: none; }
-.pieno .schede-avvisi { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); overflow: visible; }
-.scheda-avviso {
-    flex: 0 0 78%; max-width: 320px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; text-align: left;
-    padding: 14px 16px; border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); position: relative; overflow: hidden;
-    transition: transform .15s, box-shadow .15s;
-}
-.pieno .scheda-avviso { max-width: none; }
-.scheda-avviso::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--colore-avviso, var(--secondario)); }
-.scheda-avviso.gravita-scaduto { --colore-avviso: var(--rosso); }
-.scheda-avviso.gravita-inScadenza { --colore-avviso: var(--arancione); }
-.scheda-avviso.gravita-inCorso { --colore-avviso: var(--blu); }
-.scheda-avviso:active { transform: scale(0.98); }
-.scheda-avviso-testa { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.scheda-avviso-sistema { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scheda-avviso-quando { font-size: 12px; font-weight: 600; color: var(--colore-avviso); white-space: nowrap; }
-.scheda-avviso-titolo { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
-.scheda-avviso-dettaglio { font-size: 13px; color: var(--secondario); }
-@media (hover: hover) and (pointer: fine) { .scheda-avviso:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08), var(--ombra); } }
 
 /* Calendario */
 .calendario-testa { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 8px; }
@@ -563,10 +504,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .calendario-pallini i.gravita-scaduto { background: var(--rosso); }
 .calendario-pallini i.gravita-inScadenza { background: var(--arancione); }
 @media (hover: hover) and (pointer: fine) { .calendario-giorno:not(.scelto):hover .calendario-numero { background: var(--cella-sopra); } }
-.calendario-agenda-titolo { display: flex; justify-content: space-between; align-items: baseline; margin-top: 18px; }
-.calendario-agenda-titolo .pulsante-testo { font-size: 14px; font-weight: 500; padding: 0; }
-.agenda-giorno { padding: 10px 16px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--secondario); }
-.agenda-giorno + .riga::before { display: none; }
 .scelta-icona { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 14px; background: var(--cella); }
 .scelta-icona button { border-radius: 11px; outline-offset: 2px; transition: transform .1s; }
 .scelta-icona button.scelta { outline: 3px solid var(--accento); }
@@ -578,7 +515,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .scheda-costi-testi b { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .segmenti-anni { overflow-x: auto; }
 .segmenti-anni button { flex: 0 0 auto; min-width: 64px; }
-.totale-costi { border-radius: var(--raggio); box-shadow: var(--ombra); margin-top: 6px; }
 /* Pillole di stato in cima alla home */
 /* Un'unica barra colorata, divisa in segmenti: così si distingue dai riquadri bianchi degli impianti */
 .pillole-stato { display: flex; padding: 5px; border-radius: 18px; overflow-x: auto; scrollbar-width: none;
@@ -592,14 +528,10 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .voce-stato-testi small { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .voce-stato-testi b { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Avvisi con i colori di sistema: fondo chiaro e pieno (non mescolato alla barra), testo nel colore dell'avviso */
-.voce-stato.attenzione, .voce-stato.problema { --c: var(--arancione); background: color-mix(in srgb, var(--c) 12%, var(--cella)); }
-.voce-stato.problema { --c: var(--rosso); }
-.voce-stato.attenzione .voce-stato-testi small, .voce-stato.problema .voce-stato-testi small { color: var(--c); font-weight: 500; }
-.voce-stato.attenzione .voce-stato-testi b, .voce-stato.problema .voce-stato-testi b { color: var(--c); }
-.voce-stato.attenzione + .voce-stato::before, .voce-stato + .voce-stato.attenzione::before,
-.voce-stato.problema + .voce-stato::before, .voce-stato + .voce-stato.problema::before { display: none; }
-.barra-livello { width: 100%; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--accento) 18%, transparent); overflow: hidden; margin-top: 4px; }
-.barra-livello i { display: block; height: 100%; background: var(--arancione); border-radius: 2px; }
+.voce-stato.attenzione { --c: var(--arancione); background: color-mix(in srgb, var(--c) 12%, var(--cella)); }
+.voce-stato.attenzione .voce-stato-testi small { color: var(--c); font-weight: 500; }
+.voce-stato.attenzione .voce-stato-testi b { color: var(--c); }
+.voce-stato.attenzione + .voce-stato::before, .voce-stato + .voce-stato.attenzione::before { display: none; }
 .pallino { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .pallino.verde { background: var(--verde); } .pallino.arancione { background: #FFCC00; } .pallino.rosso { background: var(--rosso); }
 /* Nessun fondo al passaggio del mouse o dopo il tocco: le voci restano uguali, si scurisce solo l'icona */
@@ -1075,7 +1007,7 @@ button.widget:active { transform: scale(.97); }
 .biglietto-azioni a { width: 38px; height: 38px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
     background: color-mix(in srgb, var(--accento) 12%, transparent); color: var(--accento); }
 .biglietto-azioni a:active { opacity: .6; }
-.pagina-barra .menu-contenitore, .barra-azioni .menu-contenitore { position: relative; }
+.barra-azioni .menu-contenitore { position: relative; }
 
 /* Backup */
 .backup-testa { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 18px 12px 4px; }

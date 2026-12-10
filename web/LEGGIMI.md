@@ -13,7 +13,7 @@ Si apre dal browser e si installa sulla Home di iPad e iPhone ("Aggiungi a Home"
 
 1. Crea un account gratuito su **supabase.com** → **New project**.
    - Nome: `casa-dolonne` · Regione: *Central EU (Frankfurt)* · scegli una password del database e conservala.
-2. Apri **SQL Editor → New query**, incolla tutto il file [`supabase/schema.sql`](../supabase/schema.sql) e premi **Run**.
+2. Apri **SQL Editor → New query**, incolla tutto il file [`supabase/schema.sql`](../supabase/schema.sql) e premi **Run**. È la struttura completa del database, comprese le tabelle del fotovoltaico e la sua lettura automatica.
 3. Sempre nel SQL Editor registra il primo familiare che potrà modificare (es. tuo padre), poi **Run**:
    ```sql
    insert into membri (email, nome, ruolo) values ('email.di.papa@esempio.it', 'Papà', 'editor');
@@ -60,11 +60,11 @@ Il file `.github/workflows/risveglio.yml` fa una piccola richiesta due volte a s
 
 ## 3. Primo avvio (dal Mac, una volta sola)
 
-Le foto e i PDF delle guide e i carichi pellet sono **privati** (c'è anche lo screenshot del login meinETA con la password): stanno nella cartella `web/seed/`, che **non** viene pubblicata su GitHub (vedi `.gitignore`). Si caricano in Supabase dal Mac, dove restano visibili solo ai familiari registrati.
+La scheda tecnica della caldaia e i carichi pellet iniziali stanno nella cartella `web/seed/`, che **non** viene pubblicata su GitHub (vedi `.gitignore`). Si caricano in Supabase dal Mac, dove restano visibili solo ai familiari registrati.
 
 1. Nel Terminale: `cd ~/Documents/App_Dolonne/web && python3 -m http.server 8765`
 2. Apri **http://127.0.0.1:8765** in Safari sul Mac, inserisci l'email *editor* e il codice ricevuto.
-3. **Impostazioni → Carica contenuti iniziali**: crea sistemi, operazioni, le schede tecniche della Caldaia (PDF) e i 16 carichi di pellet. Le altre guide si caricano come PDF da ogni impianto → Documenti.
+3. **Impostazioni → Carica contenuti iniziali**: crea impianti, operazioni, la scheda tecnica della Caldaia (PDF) e i 16 carichi di pellet. Le altre guide si caricano come PDF dal menu **Guide**.
 4. **Impostazioni → Famiglia → +**: aggiungi gli altri familiari con *Sola lettura* (o *Può modificare*).
 5. Chiudi il Terminale (Ctrl+C). Da qui in poi tutti usano l'indirizzo pubblicato.
 
@@ -77,17 +77,23 @@ Al primo avvio ognuno inserisce la propria email e il codice ricevuto; poi resta
 
 1. Le modifiche si fanno nei file della cartella `web/` (anche chiedendole a Claude in Xcode).
 2. **Prova sul Mac** prima di pubblicare: `cd ~/Documents/App_Dolonne/web && python3 -m http.server 8765` e apri http://127.0.0.1:8765.
-3. **Se la modifica richiede nuovi campi nel database** c'è un file `supabase/aggiornamento-….sql`: va eseguito una volta nel SQL Editor di Supabase **prima** di pubblicare.
+3. **Se la modifica richiede nuovi campi nel database** c'è un file `supabase/aggiornamento-….sql`: va eseguito una volta nel SQL Editor di Supabase **prima** di pubblicare. Le stesse modifiche sono già anche in `schema.sql`, che resta sempre la struttura completa: una volta eseguito, l'aggiornamento si può eliminare.
 4. **Pubblica** dal Terminale: `cd ~/Documents/App_Dolonne && git push`. Dopo un paio di minuti tutti i dispositivi ricevono la nuova versione alla prossima apertura dell'app (eventualmente chiudila e riaprila).
 
 I dati (letture, acquisti, guide…) non passano da qui: sono in Supabase e si aggiornano subito per tutti.
+
+## Backup
+
+**Impostazioni → Backup → Crea il backup** scarica un file ZIP con tutti i dati (`dati.json` e un foglio CSV per tabella) e tutti i file caricati (PDF, foto, allegati). Conservalo sul Mac o in iCloud Drive; dopo 30 giorni dall'ultimo, la home lo ricorda a chi può modificare.
+
+Se Supabase non funzionasse più: **Apri un backup** (in Impostazioni o nella schermata di accesso) mostra tutto in sola lettura, anche senza internet. Per ripartire su un progetto Supabase nuovo si esegue `supabase/schema.sql`; i dati del backup vanno poi ricaricati (l'app non ha ancora un pulsante per farlo: si fa a mano, per esempio chiedendolo a Claude).
 
 ## Limiti del piano gratuito
 
 | Servizio | Limite | Per noi |
 |---|---|---|
 | Supabase database | 500 MB | Ampiamente sufficiente (testi e numeri) |
-| Supabase file | 1 GB | Le guide della Caldaia occupano ~10 MB |
+| Supabase file | 1 GB | Guide in PDF, foto e allegati: alcune decine di MB |
 | Email di accesso (Gmail) | 500 al giorno | Si entra una volta per dispositivo |
 | GitHub Pages | 1 GB, 100 GB di traffico al mese | Ampiamente sufficiente |
 
@@ -99,12 +105,14 @@ web/
 ├── css/app.css                                stile iOS, tema chiaro e scuro
 ├── js/
 │   ├── config.js        indirizzo e chiave di Supabase
-│   ├── backend.js       Supabase oppure modalità prova
+│   ├── backend.js       Supabase, modalità prova o backup aperto in sola lettura
+│   ├── backup.js        backup ZIP di dati e file, apertura di un backup
+│   ├── zip.js           creazione e lettura degli archivi ZIP
 │   ├── store.js         dati condivisi, aggiornamento in tempo reale
 │   ├── logic.js         scorte, allarmi, stato della casa, pellet, cenere, cambio acqua
 │   ├── seed.js          contenuti iniziali
 │   └── views/           schermate (casa e impianti, operazioni, magazzino, guide, contatti, impostazioni)
-├── seed/                guide, foto e PDF iniziali, carichi pellet
+├── seed/                scheda tecnica della caldaia e carichi pellet iniziali (privati)
 └── vendor/              Vue 3 e Supabase JS (copie locali)
 ```
 

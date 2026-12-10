@@ -34,8 +34,6 @@ const RADICI = {
 /// Pagine apribili nella pila di una scheda (nome → componente con prop "id").
 const PAGINE = {
     impianto: casa.ImpiantoPagina,
-    sistema: casa.ImpiantoPagina,
-    sezione: casa.ImpiantoPagina,
     contratti: manutenzione.Contratti,
     contratto: manutenzione.ContrattoPagina,
     prodotti: manutenzione.Magazzino,
@@ -134,7 +132,7 @@ const App = {
 };
 
 const app = createApp(App);
-const globali = { InterventoFoglio: operazione.InterventoFoglio, ...componenti, ...manutenzione.componentiManutenzione, RigaAvviso: manutenzione.RigaAvviso, ...manuale.componentiManuale };
+const globali = { InterventoFoglio: operazione.InterventoFoglio, ...componenti, ...manutenzione.componentiManutenzione, ...manuale.componentiManuale };
 for (const [nome, componente] of Object.entries(globali)) app.component(nome, componente);
 app.directive('conta', vConta);
 app.config.errorHandler = (errore) => { console.error(errore); mostraErrore(errore?.message ?? String(errore)); };
@@ -153,21 +151,19 @@ avvia().then(async () => {
 function apriPercorsoDiProva() {
     const percorso = new URLSearchParams(location.search).get('percorso');
     if (!percorso || stato.modo !== 'prova') return;
-    const [vecchia, ...pagine] = percorso.split('/');
-    const scheda = { manutenzione: 'casa', manuale: 'casa' }[vecchia] ?? vecchia;
+    const [scheda, ...pagine] = percorso.split('/');
     const cerca = (elenco, campo, testo) => elenco.find(x => (x[campo] ?? '').toLowerCase().startsWith(testo.toLowerCase()));
     let sezione = null;
     nav.scheda = scheda;
     nav.pile[scheda] = pagine.map(p => {
         const [nome, testo] = p.split(':');
         let voce = null;
-        if (nome === 'impianto' || nome === 'sistema' || nome === 'sezione') voce = sezione = cerca(db.sezioni, 'nome', testo);
+        if (nome === 'impianto') voce = sezione = cerca(db.sezioni, 'nome', testo);
         else if (nome === 'operazione') voce = cerca(db.operazioni.filter(o => !sezione || o.sezione_id === sezione.id), 'titolo', testo);
         else if (nome === 'prodotto') voce = cerca(db.prodotti, 'nome', testo);
         else if (nome === 'contatto') voce = cerca(db.contatti, 'nome', testo);
         else if (nome === 'processo') voce = db.processi_acqua[0];
-        const pagina = ['sistema', 'sezione'].includes(nome) ? 'impianto' : nome;
-        return voce ? { nome: pagina, id: voce.id } : { nome: pagina };
+        return voce ? { nome, id: voce.id } : { nome };
     });
 }
 

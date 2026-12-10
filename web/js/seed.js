@@ -1,4 +1,4 @@
-// Contenuti iniziali: sistemi, prodotti, operazioni, schede tecniche della Caldaia (PDF) e carichi pellet.
+// Contenuti iniziali: sistemi, prodotti, operazioni, scheda tecnica della Caldaia (PDF) e carichi pellet.
 // Gli stessi dati dell'app iOS. Si caricano una sola volta, da un account editor.
 import { backend } from './backend.js';
 import { db, salva, salvaMolti, caricaTutto } from './store.js';
@@ -24,7 +24,7 @@ async function caricaSeed(nome, cartella) {
 export async function inizializzaDati(avanzamento = () => {}) {
     if (db.sezioni.length) throw new Error('I contenuti iniziali sono già stati caricati.');
     // I file iniziali sono privati e non vengono pubblicati su GitHub: il caricamento si fa dal Mac.
-    const prova = await fetch('seed/contenuti_manuale.json', { method: 'HEAD' }).catch(() => null);
+    const prova = await fetch('seed/carichi_pellet.json', { method: 'HEAD' }).catch(() => null);
     if (!prova?.ok) {
         throw new Error("I contenuti iniziali non sono disponibili su questo indirizzo. Caricali una volta dal Mac (vedi LEGGIMI, punto 3).");
     }
@@ -64,9 +64,9 @@ export async function inizializzaDati(avanzamento = () => {}) {
     avanzamento('Magazzino…');
     const unioxy = await salva('prodotti', {
         nome: 'UNIOXY POOL', codice: 'CK120914S', categoria: 'ossigeno', stato: 'Liquido', unita: 'l', confezioni: [5, 1],
-        fornitore: 'Gecostore', fornitore_link: 'https://www.gecostore.it', scorta_minima: 50, ordine: 0, operazione_id: create.ossigeno.id
+        fornitori: [{ nome: 'Gecostore', link: 'https://www.gecostore.it' }], scorta_minima: 50, ordine: 0, operazione_id: create.ossigeno.id
     });
-    await salva('documenti', { prodotto_id: unioxy.id, sezione_id: null, titolo: 'Scheda tecnica UNIOXY POOL',
+    await salva('documenti', { prodotto_id: unioxy.id, titolo: 'Scheda tecnica UNIOXY POOL',
                                nome_file: 'unioxypool_t_it_1_0.pdf', percorso: 'statico/schede/unioxypool_t_it_1_0.pdf', dimensione: 225148 });
     for (const [nome, ordine] of [['pH-', 1], ['pH+', 2]]) {
         await salva('prodotti', { nome, categoria: 'ph', stato: 'Polvere', unita: 'kg', scorta_minima: 0, ordine, operazione_id: create.ph.id });
@@ -78,15 +78,10 @@ export async function inizializzaDati(avanzamento = () => {}) {
     }
 
     avanzamento('Guide della Caldaia…');
-    // Le guide sono PDF: si caricano quelli del costruttore (schede tecniche); le altre si aggiungono dall'app.
-    const manuale = await (await fetch('seed/contenuti_manuale.json')).json();
-    for (const voce of manuale.sezioni) {
-        for (const documento of voce.documenti) {
-            const percorso = await caricaSeed(documento.file, 'documenti');
-            await salva('documenti', { sezione_id: id(voce.sezione), titolo: documento.titolo, nome_file: documento.file, percorso, dimensione: 128457,
-                                       categoria: 'schede', versione: '', note: '', operazioni: [] });
-        }
-    }
+    // Le guide sono PDF: si carica la scheda tecnica del costruttore; le altre si aggiungono dall'app.
+    const schedaEta = 'caldaia_doc_pc33-50_dati_tecnici.pdf';
+    await salva('documenti', { sezioni: [id('Caldaia')], titolo: 'ETA PelletsCompact 33–50 kW – Dati tecnici', nome_file: schedaEta,
+                               percorso: await caricaSeed(schedaEta, 'documenti'), dimensione: 128457, categoria: 'scheda', versione: '', note: '' });
 
     avanzamento('Carichi pellet…');
     const pellet = await (await fetch('seed/carichi_pellet.json')).json();

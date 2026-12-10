@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 
 export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
-    'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'carichi_pellet',
+    'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
     'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi'
 ];
@@ -161,7 +161,7 @@ function creaProva() {
             dati[tabella] = righe(tabella).filter(r => r[k] !== id);
             // Cancellazioni a cascata principali, come nel database vero.
             const figli = {
-                sezioni: [['documenti', 'sezione_id'], ['operazioni', 'sezione_id']],
+                sezioni: [['operazioni', 'sezione_id']],
                 prodotti: [['movimenti', 'prodotto_id'], ['letture_deposito', 'prodotto_id']],
                 operazioni: [['tipologie', 'operazione_id'], ['interventi', 'operazione_id'], ['bollette', 'operazione_id']]
             }[tabella] ?? [];

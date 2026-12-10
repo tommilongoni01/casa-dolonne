@@ -46,19 +46,12 @@ function codifica() {
     return '#' + [nav.scheda, ...pagine].join('/');
 }
 
-// Indirizzi della versione precedente (schede Manutenzione e Manuale, pagine sistema/sezione),
-// ad esempio nei codici QR già stampati: portano alla scheda Casa e alla pagina dell'impianto.
-const VECCHIE_SCHEDE = { manutenzione: 'casa', manuale: 'casa' };
-const VECCHIE_PAGINE = { sistema: 'impianto', sezione: 'impianto' };
-
 function decodifica(hash) {
-    let [scheda, ...pagine] = hash.replace(/^#/, '').split('/').filter(Boolean);
-    scheda = VECCHIE_SCHEDE[scheda] ?? scheda;
+    const [scheda, ...pagine] = hash.replace(/^#/, '').split('/').filter(Boolean);
     if (!SCHEDE.includes(scheda)) return;
     nav.scheda = scheda;
     nav.pile[scheda] = pagine.map(p => {
-        const [vecchio, id] = p.split(':');
-        const nome = VECCHIE_PAGINE[vecchio] ?? vecchio;
+        const [nome, id] = p.split(':');
         return id ? { nome, id } : { nome };
     });
 }
