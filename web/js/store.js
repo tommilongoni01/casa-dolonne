@@ -9,7 +9,8 @@ export const stato = reactive({
     utente: null,          // { email }
     membro: null,          // riga di "membri" dell'utente, se è un familiare
     errore: '',
-    modo: backend.modo
+    modo: backend.modo,  // 'supabase' | 'prova' | 'backup'
+    backup: null           // { creato, autore } quando si consulta un backup
 });
 
 export const puoModificare = () => stato.membro?.ruolo === 'editor';

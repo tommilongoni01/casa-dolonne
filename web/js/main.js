@@ -46,7 +46,8 @@ const PAGINE = {
     famiglia: impostazioni.Famiglia,
     codiciQR: manutenzione.CodiciQR,
     costi: casa.CostiPagina,
-    produzione: casa.ProduzionePagina
+    produzione: casa.ProduzionePagina,
+    backup: impostazioni.BackupPagina
 };
 
 const ETICHETTE = {
@@ -72,6 +73,9 @@ const App = {
       <NonAutorizzato v-else-if="!stato.membro"/>
       <div v-else class="app" :class="{ largo: nav.largo, diviso: diviso(), pieno: nav.largo && !diviso() }">
         <div v-if="stato.modo === 'prova'" class="striscia-prova">Modalità prova · i dati restano solo su questo dispositivo</div>
+        <div v-else-if="stato.modo === 'backup'" class="striscia-prova striscia-backup">
+          Backup del {{ dataBackup }} · sola lettura <button type="button" onclick="location.reload()">Chiudi</button>
+        </div>
         <div class="colonne">
           <!-- Schermo largo: barra laterale come nelle app Apple per Mac e iCloud.com -->
           <aside v-if="nav.largo" class="barra-laterale">
@@ -123,7 +127,8 @@ const App = {
             radice: computed(() => RADICI[nav.scheda]),
             chiaveCima: computed(() => `${nav.scheda}-${pila().length}-${cima.value?.nome}-${cima.value?.id ?? ''}`),
             segnaposto: computed(() => segnaposti[nav.scheda]),
-            numeroAvvisi: computed(() => avvisi().filter(a => a.gravita === 'scaduto').length)
+            numeroAvvisi: computed(() => avvisi().filter(a => a.gravita === 'scaduto').length),
+            dataBackup: computed(() => stato.backup?.creato.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) ?? '')
         };
     }
 };

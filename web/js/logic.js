@@ -1,5 +1,5 @@
 // Logica dell'app (calcoli su scorte, allarmi, stato della casa), indipendente dall'interfaccia.
-import { db } from './store.js';
+import { db, stato, puoModificare } from './store.js';
 import { COLORE_SEZIONE } from './icone.js';
 import { giorno, aggiungiGiorni, aggiungiMesi, giorniTra, giorniTrascorsi, dataBreve, quantita } from './format.js';
 
@@ -628,6 +628,18 @@ export function avvisi({ sezione = null } = {}) {
             pagina: operazioneDiProdotto(p) ? { nome: 'operazione', id: operazioneDiProdotto(p).id } : { nome: 'prodotto', id: p.id },
             sezione_id: operazioneDiProdotto(p)?.sezione_id ?? null
         });
+    }
+    // Promemoria del backup (solo nella home e per chi può modificare): dopo 30 giorni dall'ultimo.
+    if (!sezione && stato.modo === 'supabase' && puoModificare()) {
+        const ultimo = db.impostazioni.find(r => r.chiave === 'backup')?.valore?.data;
+        const giorni = ultimo ? giorniTrascorsi(ultimo) : null;
+        if (giorni === null || giorni > 30) {
+            elenco.push({
+                id: 'backup', gravita: 'inScadenza', icona: 'importa', sistema: 'Casa Dolonne',
+                titolo: 'Fai un backup dei dati', dettaglio: giorni === null ? 'Non è ancora stato fatto nessun backup' : `L'ultimo è di ${giorni} giorni fa`,
+                data: null, pagina: { nome: 'backup' }
+            });
+        }
     }
     const peso = { scaduto: 0, inScadenza: 1, inCorso: 2, info: 3 };
     return elenco.sort((a, b) => (peso[a.gravita] - peso[b.gravita]) || ((a.data ?? Infinity) - (b.data ?? Infinity)));

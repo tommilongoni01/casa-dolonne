@@ -1,5 +1,6 @@
 // Accesso con email e codice a 6 cifre ricevuto per posta (niente password da ricordare).
 import { stato, inviaCodice, verificaCodice, esci } from '../store.js';
+import { apriBackup } from '../backup.js';
 
 export const Accesso = {
     template: `
@@ -26,8 +27,13 @@ export const Accesso = {
           </template>
           <p v-if="errore" class="errore">{{ errore }}</p>
         </div>
+        <!-- Se Supabase non funziona più: si consulta un backup salvato, senza accedere -->
+        <label class="apri-backup">
+          <Icona nome="libro" :dimensione="16"/>{{ aperturaBackup || 'Apri un backup salvato' }}
+          <input type="file" accept=".zip,application/zip" hidden @change="e => apriFile(e.target.files[0])">
+        </label>
       </div>`,
-    data() { return { email: localStorage.getItem('casaDolonne.email') ?? '', codice: '', codiceInviato: false, inCorso: false, errore: '' }; },
+    data() { return { email: localStorage.getItem('casaDolonne.email') ?? '', codice: '', codiceInviato: false, inCorso: false, errore: '', aperturaBackup: '' }; },
     computed: { emailValida() { return /^\S+@\S+\.\S+$/.test(this.email.trim()); } },
     methods: {
         async invia() {
@@ -39,6 +45,13 @@ export const Accesso = {
                 this.codiceInviato = true;
             } catch (e) { this.errore = `Invio non riuscito: ${e.message}`; }
             finally { this.inCorso = false; }
+        },
+        async apriFile(file) {
+            if (!file) return;
+            this.aperturaBackup = 'Apertura del backup…'; this.errore = '';
+            try { await apriBackup(file); }
+            catch (e) { this.errore = e.message; }
+            finally { this.aperturaBackup = ''; }
         },
         async verifica() {
             this.inCorso = true; this.errore = '';

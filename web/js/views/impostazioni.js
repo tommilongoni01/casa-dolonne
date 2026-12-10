@@ -3,6 +3,8 @@ import { db, stato, salva, elimina, esci, puoModificare } from '../store.js';
 import { nav, pila, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
 import { backend } from '../backend.js';
 import { inizializzaDati } from '../seed.js';
+import { creaBackup, apriBackup, salvaFile, segnaBackup, ultimoBackup, GIORNI_PROMEMORIA } from '../backup.js';
+import * as f from '../format.js';
 
 export const Impostazioni = {
     template: `
@@ -22,6 +24,11 @@ export const Impostazioni = {
           <Riga v-if="stato.modo === 'supabase'" icona="esci" titolo="Esci" @click="esciConferma"/>
         </Gruppo>
 
+        <Gruppo v-if="puoModificare() || stato.modo === 'backup'" titolo="Backup">
+          <Riga icona="importa" titolo="Backup dei dati" :valore="testoUltimo" freccia
+                :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'backup' })" @click="apriDaElenco({ nome: 'backup' })"/>
+        </Gruppo>
+
         <Gruppo v-if="db.sezioni.length" titolo="Impianti" nota="Cartellini con codice QR da stampare e attaccare vicino a ogni impianto.">
           <Riga icona="qr" titolo="Codici QR degli impianti" freccia
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'codiciQR' })" @click="apriDaElenco({ nome: 'codiciQR' })"/>
@@ -39,7 +46,7 @@ export const Impostazioni = {
 
         <Gruppo titolo="Informazioni">
           <Riga titolo="Versione" valore="1.0 (web)"/>
-          <Riga titolo="Dati" :valore="stato.modo === 'supabase' ? 'Condivisi (Supabase)' : 'Solo su questo dispositivo'"/>
+          <Riga titolo="Dati" :valore="{ supabase: 'Condivisi (Supabase)', prova: 'Solo su questo dispositivo', backup: 'Backup (sola lettura)' }[stato.modo]"/>
         </Gruppo>
       </Pagina>`,
     data() {
@@ -47,6 +54,13 @@ export const Impostazioni = {
             tema: localStorage.getItem('casaDolonne.tema') ?? 'automatico', avanzamento: '',
             temi: [{ valore: 'automatico', nome: 'Automatico' }, { valore: 'chiaro', nome: 'Chiaro' }, { valore: 'scuro', nome: 'Scuro' }]
         };
+    },
+    computed: {
+        testoUltimo() {
+            if (stato.modo === 'backup') return 'Consultazione';
+            const u = ultimoBackup();
+            return u ? f.dataBreve(u.data) : 'Mai';
+        }
     },
     methods: {
         puoModificare, apriDaElenco, stessaPagina, pila, cambiaScheda,
@@ -69,6 +83,90 @@ export const Impostazioni = {
         }
     },
     setup() { return { db, stato, nav }; }
+};
+
+// ---------------------------------------------------------------------
+// Backup: crea il file ZIP con dati e file, oppure apre un backup salvato in sola lettura.
+// ---------------------------------------------------------------------
+export const BackupPagina = {
+    template: `
+      <Pagina titolo="Backup">
+        <template v-if="stato.modo === 'backup'">
+          <Gruppo nota="Stai consultando un backup: tutto è in sola lettura e non serve internet. Chiudendolo torni ai dati condivisi.">
+            <Riga icona="importa" titolo="Backup aperto" :valore="f.dataOra(stato.backup.creato)"/>
+            <Riga v-if="stato.backup.autore" icona="persona" titolo="Creato da" :valore="stato.backup.autore"/>
+          </Gruppo>
+          <Gruppo><Riga azione icona="chiudi" titolo="Chiudi il backup" @click="chiudi"/></Gruppo>
+        </template>
+
+        <template v-else>
+          <div class="backup-testa">
+            <span class="backup-icona"><Icona nome="importa" :dimensione="30"/></span>
+            <h2>Copia di sicurezza</h2>
+            <p>Un unico file ZIP con tutti i dati dell'app, i PDF delle guide, le foto e gli allegati. Conservalo sul Mac o in iCloud Drive: se Supabase smettesse di funzionare, lo riapri qui e vedi tutto, anche senza internet.</p>
+          </div>
+
+          <Gruppo :nota="notaUltimo" nota-sempre>
+            <Riga icona="calendario" titolo="Ultimo backup" :valore="ultimo ? f.dataBreve(ultimo.data) : 'Mai'" :sottotitolo="ultimo?.autore ? 'da ' + ultimo.autore : ''"/>
+          </Gruppo>
+
+          <Gruppo v-if="!pronto" nota="Può volerci qualche minuto: si scaricano anche tutti i PDF e le foto. Con molti file conviene farlo dal Mac.">
+            <Riga azione icona="importa" :titolo="avanzamento || 'Crea il backup'" :disabilitata="!!avanzamento" @click="crea"/>
+          </Gruppo>
+          <template v-else>
+            <Gruppo :nota="notaPronto" nota-sempre>
+              <Riga icona="spuntaCerchio" colore="var(--verde)" :titolo="pronto.nome" :sottotitolo="dimensione(pronto.blob.size) + ' · ' + pronto.file + (pronto.file === 1 ? ' file' : ' file allegati')"/>
+              <Riga azione icona="importa" titolo="Salva il backup" @click="salvaPronto"/>
+            </Gruppo>
+            <Gruppo v-if="pronto.mancanti.length" titolo="File non scaricati">
+              <Riga v-for="m in pronto.mancanti" :key="m" icona="avviso" colore="var(--arancione)" :titolo="m.split('/').pop()" :sottotitolo="m"/>
+            </Gruppo>
+          </template>
+        </template>
+
+        <Gruppo titolo="Consulta un backup" nota="Apri un file di backup salvato in precedenza: i dati si vedono in sola lettura, senza modificare quelli condivisi.">
+          <label class="riga toccabile azione"><span class="riga-icona"><Icona nome="libro"/></span>
+            <span class="riga-testi"><span class="riga-titolo">{{ apertura || 'Apri un backup…' }}</span></span>
+            <input type="file" accept=".zip,application/zip" hidden @change="e => apri(e.target.files[0])">
+          </label>
+        </Gruppo>
+      </Pagina>`,
+    data() { return { avanzamento: '', pronto: null, apertura: '' }; },
+    computed: {
+        ultimo() { return ultimoBackup(); },
+        notaUltimo() {
+            if (!this.ultimo) return 'Non è ancora stato fatto nessun backup.';
+            const giorni = f.giorniTrascorsi(this.ultimo.data);
+            return giorni > GIORNI_PROMEMORIA ? `Sono passati ${giorni} giorni: è il momento di farne uno nuovo.`
+                : `Il promemoria compare nella home dopo ${GIORNI_PROMEMORIA} giorni dall'ultimo backup.`;
+        },
+        notaPronto() {
+            return /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
+                ? 'Tocca "Salva il backup" e scegli "Salva su File" (es. iCloud Drive).'
+                : 'Il file finisce nella cartella Download.';
+        }
+    },
+    methods: {
+        dimensione: b => b > 1048576 ? f.numero(Math.round(b / 104857.6) / 10) + ' MB' : f.numero(Math.max(1, Math.round(b / 1024))) + ' KB',
+        async crea() {
+            try { this.pronto = await creaBackup(t => { this.avanzamento = t; }); }
+            catch (e) { alert('Backup non riuscito: ' + e.message); }
+            finally { this.avanzamento = ''; }
+        },
+        async salvaPronto() {
+            if (!await salvaFile(this.pronto.blob, this.pronto.nome)) return;
+            try { await segnaBackup(); } catch (e) { console.warn(e); }
+        },
+        async apri(file) {
+            if (!file) return;
+            this.apertura = 'Apertura…';
+            try { await apriBackup(file); cambiaScheda('casa'); }
+            catch (e) { alert(e.message); }
+            finally { this.apertura = ''; }
+        },
+        chiudi() { location.reload(); }
+    },
+    setup() { return { stato, f }; }
 };
 
 export const Famiglia = {

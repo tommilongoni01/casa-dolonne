@@ -1076,3 +1076,13 @@ button.widget:active { transform: scale(.97); }
     background: color-mix(in srgb, var(--accento) 12%, transparent); color: var(--accento); }
 .biglietto-azioni a:active { opacity: .6; }
 .pagina-barra .menu-contenitore, .barra-azioni .menu-contenitore { position: relative; }
+
+/* Backup */
+.backup-testa { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 18px 12px 4px; }
+.backup-icona { width: 64px; height: 64px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; color: #fff;
+    background: linear-gradient(180deg, #5AC8FA, var(--blu)); box-shadow: 0 8px 20px color-mix(in srgb, var(--blu) 30%, transparent); }
+.backup-testa h2 { margin: 4px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -0.4px; }
+.backup-testa p { margin: 0; max-width: 460px; font-size: 15px; color: var(--secondario); }
+.apri-backup { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--accento); cursor: pointer; padding: 8px 12px; }
+.striscia-backup { background: var(--blu); }
+.striscia-backup button { margin-left: 8px; padding: 1px 10px; border-radius: 99px; background: rgba(255,255,255,.25); color: #fff; font-size: 13px; font-weight: 600; }

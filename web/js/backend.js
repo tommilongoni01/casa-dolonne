@@ -1,4 +1,4 @@
-// Accesso ai dati: Supabase (dati condivisi) oppure modalità prova (localStorage).
+// Accesso ai dati: Supabase (dati condivisi), modalità prova (localStorage) oppure un backup aperto in sola lettura.
 // Entrambi espongono la stessa interfaccia, così il resto dell'app non sa dove sono i dati.
 import { CONFIG } from './config.js';
 
@@ -85,6 +85,23 @@ function creaSupabase() {
         async rimuoviFile(percorso) {
             if (percorso) await client.storage.from(BUCKET).remove([percorso]);
         },
+        /// Tutti i file dello spazio condiviso (per il backup), cartella per cartella.
+        async elencaFile(cartella = '') {
+            const elenco = [];
+            for (let da = 0; ; da += 1000) {
+                const voci = controlla(await client.storage.from(BUCKET).list(cartella, { limit: 1000, offset: da, sortBy: { column: 'name', order: 'asc' } }));
+                for (const v of voci) {
+                    const percorso = cartella ? `${cartella}/${v.name}` : v.name;
+                    // Le cartelle non hanno id; ".emptyFolderPlaceholder" è un segnaposto di Supabase.
+                    if (v.id === null) elenco.push(...await this.elencaFile(percorso));
+                    else if (v.name !== '.emptyFolderPlaceholder') elenco.push(percorso);
+                }
+                if (voci.length < 1000) return elenco;
+            }
+        },
+        async scaricaFile(percorso) {
+            return controlla(await client.storage.from(BUCKET).download(percorso));
+        },
         // Avvisa quando un'altra persona (o un altro dispositivo) modifica una tabella.
         ascolta(callback) {
             const canale = client.channel('casa-dolonne');
@@ -161,9 +178,58 @@ function creaProva() {
             return fileTemporanei.get(percorso) ?? (percorso.startsWith('seed/') ? percorso : '');
         },
         async rimuoviFile(percorso) { fileTemporanei.delete(percorso); },
+        // In prova i file sono solo quelli iniziali (cartella seed) e quelli caricati finché la pagina è aperta.
+        async elencaFile() {
+            const percorsi = new Set([...fileTemporanei.keys()]);
+            for (const r of [...righe('documenti'), ...righe('contratti')]) for (const p of [r.percorso, r.allegato]) if (p?.startsWith('seed/')) percorsi.add(p);
+            return [...percorsi];
+        },
+        async scaricaFile(percorso) {
+            const risposta = await fetch(await this.url(percorso));
+            if (!risposta.ok) throw new Error(`File non trovato: ${percorso}`);
+            return risposta.blob();
+        },
         ascolta() { return () => {}; },
         azzera() { dati = {}; scrivi(); }
     };
 }
 
-export const backend = CONFIG.supabaseUrl && CONFIG.supabaseChiave ? creaSupabase() : creaProva();
+// ---------------------------------------------------------------------
+// Backup aperto da un file ZIP: tutto in sola lettura, niente internet.
+// ---------------------------------------------------------------------
+export const EMAIL_BACKUP = 'backup@casa-dolonne';
+
+function creaBackup(tabelle, file) {
+    const url = new Map();
+    const solaLettura = async () => { throw new Error('Stai consultando un backup: i dati non si possono modificare.'); };
+    return {
+        modo: 'backup',
+        async sessione() { return { email: EMAIL_BACKUP }; },
+        async leggi(tabella) {
+            const elenco = structuredClone(tabelle[tabella] ?? []);
+            // Chi consulta il backup entra come familiare in sola lettura.
+            if (tabella === 'membri') elenco.push({ email: EMAIL_BACKUP, nome: 'Backup', ruolo: 'lettore' });
+            return elenco;
+        },
+        salva: solaLettura, salvaMolti: solaLettura, elimina: solaLettura, carica: solaLettura, rimuoviFile: solaLettura,
+        inviaCodice: solaLettura, verificaCodice: solaLettura,
+        async esci() {},
+        async url(percorso) {
+            if (!percorso) return '';
+            if (!url.has(percorso)) {
+                const voce = file.get(percorso);
+                if (!voce) throw new Error('Questo file non è nel backup.');
+                url.set(percorso, URL.createObjectURL(await voce.blob()));
+            }
+            return url.get(percorso);
+        },
+        async elencaFile() { return [...file.keys()]; },
+        async scaricaFile(percorso) { return file.get(percorso).blob(); },
+        ascolta() { return () => {}; }
+    };
+}
+
+export let backend = CONFIG.supabaseUrl && CONFIG.supabaseChiave ? creaSupabase() : creaProva();
+
+/// Passa a consultare un backup (tabelle: { nome: [righe] }, file: Map percorso → { blob() }).
+export function usaBackup(tabelle, file) { backend = creaBackup(tabelle, file); }
