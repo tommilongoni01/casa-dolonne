@@ -1,6 +1,10 @@
-// Caldaia ETA: valori letti dal pannello ETAtouch (solo lettura) da un dispositivo collegato alla rete dello chalet
-// e salvati su Supabase (vedi supabase/aggiornamento-32-caldaia.sql e raccoglitore/caldaia.py).
+// Pagina Caldaia: silo del pellet, riscaldamento delle stanze e valori letti dal pannello ETAtouch (solo lettura)
+// da un dispositivo collegato alla rete dello chalet (vedi supabase/aggiornamento-32-caldaia.sql e raccoglitore/caldaia.py).
+// Il registro dei carichi sta nell'operazione Pellet.
 import { db } from '../store.js';
+import { apri } from '../nav.js';
+import { DepositoPellet } from './operazione.js';
+import { StanzeRiscaldamento } from './riscaldamento.js';
 import { backend } from '../backend.js';
 import * as f from '../format.js';
 
@@ -34,77 +38,67 @@ function mostra(s, chiave, decimali = 0) {
 /// Lo stato di un circuito o di una stanza è "acceso" quando il pannello dice On, ON o Riscaldare.
 const acceso = testo => /^(on\b|riscald)/i.test(String(testo ?? '').trim());
 
-/// Riquadro della caldaia nella dashboard dell'impianto: stato, temperature principali, ultima lettura.
-export const RiquadroCaldaia = {
-    template: `
-      <button v-if="s" type="button" class="riquadro-principale riquadro-caldaia" :class="{ 'stato-allarme': errori.length }"
-              :style="{ '--colore-riquadro': colore }" @click="$emit('apri')">
-        <span class="rp-testa">
-          <span class="rp-icona"><Icona nome="fiamma" :dimensione="16"/></span>
-          <span class="rp-etichetta">Caldaia ETA</span>
-          <span class="rp-quando">{{ quando }}</span>
-          <Icona nome="avanti" :dimensione="16" class="rp-freccia"/>
-        </span>
-        <span class="rp-corpo">
-          <span class="rp-valore rp-solo-testo"><b>{{ s.testi.caldaia_stato || '–' }}</b></span>
-        </span>
-        <span class="rp-dettagli">
-          <span><small>Caldaia</small><b>{{ mostra(s, 'caldaia_temp') }}</b></span>
-          <span><small>Puffer</small><b>{{ mostra(s, 'puffer_carica') }}</b></span>
-          <span><small>Esterno</small><b>{{ mostra(s, 'esterna', 1) }}</b></span>
-          <span v-if="errori.length"><small>Avvisi</small><b class="testo-rosso">{{ errori.length }}</b></span>
-        </span>
-      </button>`,
-    emits: ['apri'],
-    data() { return { colore: ARANCIONE, ora: Date.now() }; },
-    computed: {
-        s() { return statoCaldaia(); },
-        errori() { return this.s?.errori ?? []; },
-        quando() { this.ora; return 'letta ' + quandoLettura(this.s.momento); }
-    },
-    mounted() { this.timer = setInterval(() => { this.ora = Date.now(); }, 60000); },
-    unmounted() { clearInterval(this.timer); },
-    methods: { mostra }
-};
-
 /// Grafici degli ultimi giorni: una serie alla volta.
 const SERIE = [
     { id: 'caldaia', nome: 'Caldaia', chiave: 'caldaia_temp', unita: '°C', colore: ARANCIONE },
     { id: 'puffer', nome: 'Puffer', chiave: 'puffer_1', unita: '°C', colore: '#FF3B30' },
-    { id: 'esterno', nome: 'Esterno', chiave: 'esterna', unita: '°C', colore: '#0A84FF', decimali: 1 },
-    { id: 'deposito', nome: 'Deposito', chiave: 'deposito_scorta', unita: 'kg', colore: '#A2845E' }
+    { id: 'esterno', nome: 'Esterno', chiave: 'esterna', unita: '°C', colore: '#0A84FF', decimali: 1 }
 ];
 const PERIODI = [[1, '24 ore'], [7, '7 giorni'], [30, '30 giorni']];
 
 export const CaldaiaPagina = {
+    components: { DepositoPellet, StanzeRiscaldamento },
+    props: { id: String },
     template: `
-      <Pagina titolo="Caldaia ETA">
-        <Vuoto v-if="!s" icona="fiamma" :colore="colore" titolo="Nessuna lettura della caldaia"
-               testo="I valori arrivano quando un dispositivo con il raccoglitore (il Mac o l'iPhone con Comandi Rapidi) è collegato al Wi-Fi dello chalet."/>
-        <template v-else>
-          <div class="caldaia-testa">
-            <span class="caldaia-fiamma" :class="{ accesa: accesa }"><Icona nome="fiamma" :dimensione="30"/></span>
-            <div>
-              <h2>{{ s.testi.caldaia_stato || '–' }}</h2>
-              <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori possono essere cambiati</template></p>
+      <Pagina titolo="Caldaia">
+        <!-- Stato del pannello -->
+        <div class="caldaia-testa">
+          <span class="caldaia-fiamma" :class="{ accesa: accesa }"><Icona nome="fiamma" :dimensione="30"/></span>
+          <div v-if="s">
+            <h2>{{ s.testi.caldaia_stato || '–' }}</h2>
+            <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori possono essere cambiati</template></p>
+          </div>
+          <div v-else>
+            <h2>Caldaia</h2>
+            <p>Nessuna lettura dal pannello: arrivano quando un dispositivo con il raccoglitore è sul Wi-Fi dello chalet.</p>
+          </div>
+        </div>
+
+        <div v-if="s && s.errori.length" class="banner-avvisi">
+          <div v-for="(e, i) in s.errori" :key="i" class="banner-avviso" :class="e.priorita === 'Errore' ? 'gravita-scaduto' : 'gravita-inScadenza'">
+            <span class="banner-icona"><Icona nome="avviso" :dimensione="18"/></span>
+            <span class="banner-testi"><b>{{ e.messaggio }}</b><small class="a-capo">{{ e.blocco }} · dal {{ dataErrore(e.quando) }}</small><small class="a-capo">{{ e.testo }}</small></span>
+          </div>
+        </div>
+
+        <!-- Silo: scorta, letture (automatiche dalla caldaia o a mano) e andamento colorato per stanze accese -->
+        <template v-if="pellet">
+          <div class="titolo-sezione"><h2>Silo</h2><span v-if="s && s.valori.deposito_scorta !== undefined">pannello {{ mostra(s, 'deposito_scorta') }}</span></div>
+          <DepositoPellet :prodotto="pellet"/>
+        </template>
+
+        <!-- Riscaldamento: le stanze si segnano a mano; il pannello dà le temperature -->
+        <div class="titolo-sezione"><h2>Riscaldamento</h2></div>
+        <StanzeRiscaldamento/>
+        <template v-if="s && stanze.length">
+          <div class="titolo-sezione"><h2>Temperature</h2><span>{{ stanzeAccese }} in riscaldamento</span></div>
+          <div class="griglia-stanze">
+            <div v-for="st in stanze" :key="st.k" class="stanza-eta" :class="{ accesa: st.accesa }">
+              <small>{{ st.nome }}</small><b>{{ mostra(s, 'stanza_' + st.k + '_temp', 1) }}</b>
+              <span>{{ st.accesa ? 'In riscaldamento' : 'Spenta' }}</span>
             </div>
           </div>
+        </template>
 
-          <div v-if="s.errori.length" class="banner-avvisi">
-            <div v-for="(e, i) in s.errori" :key="i" class="banner-avviso" :class="e.priorita === 'Errore' ? 'gravita-scaduto' : 'gravita-inScadenza'">
-              <span class="banner-icona"><Icona nome="avviso" :dimensione="18"/></span>
-              <span class="banner-testi"><b>{{ e.messaggio }}</b><small class="a-capo">{{ e.blocco }} · dal {{ dataErrore(e.quando) }}</small><small class="a-capo">{{ e.testo }}</small></span>
-            </div>
-          </div>
-
+        <template v-if="s">
           <div class="titolo-sezione"><h2>Caldaia</h2></div>
-          <div class="numeri-chiave">
+          <div class="numeri-chiave compatti">
             <div v-for="n in numeriCaldaia" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b></div>
           </div>
 
           <div class="titolo-sezione"><h2>Puffer e acqua calda</h2><span>{{ mostra(s, 'puffer_potenza', 1) }} richiesti</span></div>
           <div class="caldaia-puffer">
-            <div class="puffer-serbatoio" :style="{ '--carica': (s.valori.puffer_carica ?? 0) + '%' }">
+            <div class="puffer-serbatoio">
               <span v-for="k in ['puffer_1', 'puffer_2', 'puffer_3', 'puffer_4']" :key="k" :style="{ background: coloreTemp(s.valori[k]) }">{{ mostra(s, k) }}</span>
             </div>
             <div class="puffer-dati">
@@ -119,7 +113,7 @@ export const CaldaiaPagina = {
           <div class="scheda-borsa">
             <div class="segmenti"><button v-for="x in SERIE" :key="x.id" :class="{ attivo: serie === x.id }" @click="serie = x.id">{{ x.nome }}</button></div>
             <div class="segmenti"><button v-for="[g, nome] in PERIODI" :key="g" :class="{ attivo: giorni === g }" @click="giorni = g">{{ nome }}</button></div>
-            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="serieScelta.id === 'deposito'"
+            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="false"
                           :formato="v => f.numero(Math.round(v))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4"/>
             <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Servono almeno due letture in questo periodo.' }}</p>
           </div>
@@ -132,24 +126,20 @@ export const CaldaiaPagina = {
             </Riga>
           </Gruppo>
 
-          <div class="titolo-sezione"><h2>Stanze</h2><span>{{ stanzeAccese }} in riscaldamento</span></div>
-          <div class="griglia-stanze">
-            <div v-for="st in stanze" :key="st.k" class="stanza-eta" :class="{ accesa: st.accesa }">
-              <small>{{ st.nome }}</small><b>{{ mostra(s, 'stanza_' + st.k + '_temp', 1) }}</b>
-              <span>{{ st.accesa ? 'In riscaldamento' : 'Spenta' }}</span>
-            </div>
-          </div>
-
           <div class="titolo-sezione"><h2>Piscina</h2></div>
-          <div class="numeri-chiave">
+          <div class="numeri-chiave compatti">
             <div><small>Acqua</small><b>{{ mostra(s, 'piscina_temp', 1) }}</b><span>richiesta {{ mostra(s, 'piscina_richiesta', 1) }}</span></div>
             <div><small>Stato</small><b>{{ s.testi.piscina_stato || '–' }}</b></div>
           </div>
 
           <div class="titolo-sezione"><h2>Contatori</h2></div>
-          <div class="numeri-chiave">
+          <div class="numeri-chiave compatti">
             <div v-for="n in contatori" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b></div>
           </div>
+          <Gruppo v-if="operazioneCenere">
+            <Riga icona="cenere" colore="var(--arancione)" titolo="Svuotamento cenere" :sottotitolo="'Dall\u2019ultimo svuotamento del box: ' + mostra(s, 'consumo_box_cenere')" freccia
+                  @click="apri({ nome: 'operazione', id: operazioneCenere.id })"/>
+          </Gruppo>
           <p class="nota-caldaia">Valori letti dal pannello della caldaia in sola lettura{{ s.fonte ? ' (da ' + s.fonte + ')' : '' }}. Il consumo di pellet è calcolato dalla caldaia, non pesato.</p>
         </template>
       </Pagina>`,
@@ -157,7 +147,7 @@ export const CaldaiaPagina = {
     computed: {
         s() { return statoCaldaia(); },
         accesa() { return /riscald|accension/i.test(this.s?.testi?.caldaia_stato ?? ''); },
-        vecchia() { return Date.now() - new Date(this.s.momento) > 30 * 60000; },
+        vecchia() { return !!this.s && Date.now() - new Date(this.s.momento) > 30 * 60000; },
         numeriCaldaia() {
             const s = this.s;
             return [
@@ -169,15 +159,18 @@ export const CaldaiaPagina = {
         contatori() {
             const s = this.s;
             return [
-                { nome: 'Pellet nel deposito', valore: mostra(s, 'deposito_scorta') }, { nome: 'Consumo totale', valore: mostra(s, 'consumo_totale') },
+                { nome: 'Consumo totale', valore: mostra(s, 'consumo_totale') },
                 { nome: 'Dallo svuotamento box cenere', valore: mostra(s, 'consumo_box_cenere') }, { nome: "Dall'ultimo asporto cenere", valore: mostra(s, 'consumo_asporto_cenere') },
                 { nome: 'Ore a carico nominale', valore: mostra(s, 'ore_carico') }, { nome: 'Ore dalla pulizia', valore: mostra(s, 'ore_pulizia') },
                 { nome: 'Ore dalla manutenzione', valore: mostra(s, 'ore_manutenzione') }, { nome: 'Accensioni', valore: mostra(s, 'accensioni') }
             ];
         },
+        pellet() { return db.prodotti.find(p => p.categoria === 'pellet') ?? null; },
+        operazioneCenere() { return db.operazioni.find(o => o.tipo === 'cenere') ?? null; },
         circuiti() { return [{ k: 'pt', nome: 'Piano Terra' }, { k: 'p1', nome: 'Piano Primo' }, { k: 'pi', nome: 'Piano Interrato' }]; },
         /// Stanze del pannello, con il nome dall'elenco dei valori (es. "Camera Mat P1").
         stanze() {
+            if (!this.s) return [];
             return (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'stanze' && v.chiave.endsWith('_temp'))
                 .sort((a, b) => a.ordine - b.ordine)
                 .map(v => { const k = v.chiave.slice('stanza_'.length, -'_temp'.length); return { k, nome: v.nome, accesa: acceso(this.s.testi['stanza_' + k + '_stato']) }; });
@@ -189,9 +182,9 @@ export const CaldaiaPagina = {
             return this.letture.filter(l => l.valori?.[k] !== undefined).map(l => ({ x: new Date(l.momento), y: Number(l.valori[k]) }));
         }
     },
-    watch: { giorni: { immediate: true, handler() { this.carica(); } }, 's.momento'() { this.carica(); } },
+    watch: { giorni: { immediate: true, handler() { if (this.s) this.carica(); } }, 's.momento'() { this.carica(); } },
     methods: {
-        mostra, acceso, quandoLettura,
+        mostra, acceso, quandoLettura, apri,
         kw: w => w === undefined || w === null ? '–' : f.numero(Math.round(w / 100) / 10) + ' kW',
         /// Colore di una sonda del puffer: dal blu (freddo) al rosso (caldo).
         coloreTemp(t) {

@@ -7,13 +7,12 @@ import * as f from '../format.js';
 import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
     statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati, consumoCenere,
-    prodottoDi, prodottiOperazione, sezioneDi, nomeEsecuzione,
+    prodottoDi, prodottiOperazione, operazioneDiProdotto, sezioneDi, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
     configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO
 } from '../logic.js';
-import { StanzeRiscaldamento } from './riscaldamento.js';
 
 // ---------------------------------------------------------------------
 // Pagina principale
@@ -41,7 +40,7 @@ export const OperazionePagina = {
 
         <template v-if="!registro">
           <!-- Prodotti: quelli del magazzino usati in questa operazione (si collegano dal Magazzino) -->
-          <template v-if="usaProdotti && (prodottiScorta.length || puoModificare())">
+          <template v-if="usaProdotti && o.tipo !== 'pellet' && (prodottiScorta.length || puoModificare())">
             <h2 class="sezione-operazione">Prodotti</h2>
             <Gruppo :nota="prodottiScorta.length ? '' : 'Per collegare un prodotto aprilo nel Magazzino e scegli questa operazione in “Impianto e operazione”.'">
               <Riga v-if="!prodottiScorta.length" titolo="Nessun prodotto collegato" class="secondario"/>
@@ -49,29 +48,29 @@ export const OperazionePagina = {
             </Gruppo>
           </template>
 
-          <!-- Gestione scorte: giacenza, acquisti, consumi e grafici -->
+          <!-- Pellet: solo il registro dei carichi; silo, letture e riscaldamento stanno nella pagina Caldaia -->
           <template v-if="o.tipo === 'pellet'">
-            <h2 class="sezione-operazione">Riscaldamento</h2>
-            <StanzeRiscaldamento/>
+            <Pellet :operazione="o"/>
+            <Gruppo>
+              <Riga icona="fiamma" colore="var(--arancione)" titolo="Silo e caldaia" sottotitolo="Pellet nel silo, letture, riscaldamento e dati della caldaia"
+                    freccia @click="apri({ nome: 'caldaia', id: o.sezione_id })"/>
+            </Gruppo>
           </template>
-          <template v-if="usaProdotti && prodottoScelto">
+
+          <!-- Gestione scorte: giacenza, acquisti, consumi e grafici -->
+          <template v-else-if="usaProdotti && prodottoScelto">
             <h2 class="sezione-operazione">Gestione scorte</h2>
             <div v-if="prodottiScorta.length > 1" class="segmenti">
               <button v-for="p in prodottiScorta" :key="p.id" :class="{ attivo: p.id === prodottoScelto.id }" @click="scelto = p.id">{{ p.nome }}</button>
             </div>
-            <template v-if="o.tipo === 'pellet' && prodottoScelto.categoria === 'pellet'">
-              <DepositoPellet :prodotto="prodottoScelto" :key="'d' + prodottoScelto.id"/>
-              <Pellet :operazione="o"/>
-            </template>
-            <SezioniScorta v-else :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici/>
+            <SezioniScorta :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici/>
           </template>
 
-          <!-- Altre operazioni specifiche (misure pH, cambio acqua, carichi pellet, cenere) -->
-          <template v-if="['ph', 'cambioAcqua', 'cenere'].includes(o.tipo) || (o.tipo === 'pellet' && !prodottoScelto)">
+          <!-- Altre operazioni specifiche (misure pH, cambio acqua, cenere) -->
+          <template v-if="['ph', 'cambioAcqua', 'cenere'].includes(o.tipo)">
             <h2 class="sezione-operazione">{{ usaProdotti ? 'Altre operazioni' : 'Registro' }}</h2>
             <MisurePH v-if="o.tipo === 'ph'"/>
             <CambioAcqua v-if="o.tipo === 'cambioAcqua'"/>
-            <Pellet v-if="o.tipo === 'pellet' && !prodottoScelto" :operazione="o"/>
             <Cenere v-if="o.tipo === 'cenere'"/>
           </template>
         </template>
@@ -538,8 +537,10 @@ export const ProcessoPagina = {
 const Pellet = {
     props: { operazione: Object },
     template: `
-      <p v-if="!prodotto" class="gruppo-nota">Collega il prodotto Pellet dal magazzino (sezione Prodotti) per registrare i carichi con “Acquisto”.</p>
-      <Gruppo v-if="carichi.length" titolo="Registro carichi" nota="Tocca una riga per modificarla">
+      <p v-if="!prodotto" class="gruppo-nota">Collega il prodotto Pellet dal magazzino per registrare i carichi con “Acquisto”.</p>
+      <div v-else class="titolo-sezione"><h2>Registro carichi</h2><span v-if="carichi.length">{{ carichi.length }} carichi</span></div>
+      <Azioni v-if="prodotto && puoModificare()" :voci="[{ id: 'acquisto', nome: 'Nuovo carico', icona: 'carrello' }]" @scegli="acquisto = true"/>
+      <Gruppo v-if="carichi.length" class="gruppo-sezione" nota="Tocca una riga per modificarla">
         <div class="tabella-scorri">
           <table class="tabella">
             <thead><tr><th>Data</th><th>Fornitore</th><th>Quantità</th><th>Costo al quintale</th><th>Aliquota IVA</th><th>IVA</th><th>Totale</th><th>Pre carico</th><th>Post carico</th></tr></thead>
@@ -561,8 +562,9 @@ const Pellet = {
         <Grafico :serie="[{ nome: 'Costo al quintale', colore: 'var(--arancione)', punti: carichi.map(c => ({ x: f.giorno(c.data), y: calcoliCarico(c).prezzo })) }]"
                  :formato-y="v => f.numero(v) + ' €'"/>
       </Gruppo>
-      <MovimentoFoglio v-if="foglio" :prodotto-iniziale="prodottoDelCarico" tipo="acquisto" :movimento="foglio" @chiudi="foglio = null"/>`,
-    data() { return { foglio: null, tutti: false }; },
+      <MovimentoFoglio v-if="foglio" :prodotto-iniziale="prodottoDelCarico" tipo="acquisto" :movimento="foglio" @chiudi="foglio = null"/>
+      <MovimentoFoglio v-if="acquisto" :prodotto-iniziale="prodotto" tipo="acquisto" @chiudi="acquisto = false"/>`,
+    data() { return { foglio: null, tutti: false, acquisto: false }; },
     computed: {
         prodotto() { return prodottiOperazione(this.operazione).find(p => p.categoria === 'pellet') ?? null; },
         prodottoDelCarico() { return db.prodotti.find(p => p.id === this.foglio?.prodotto_id); },
@@ -577,10 +579,10 @@ const Pellet = {
 };
 
 /// Deposito del pellet: giacenza, acquisti e letture del pannello (kg) con lo stato dei piani.
-const DepositoPellet = {
+export const DepositoPellet = {
     props: { prodotto: Object },
     template: `
-      <Gruppo titolo="Scorta">
+      <Gruppo>
         <div class="valore-grande">
           <div class="etichetta">Pellet nel deposito</div>
           <div class="numero" :class="{ rosso: basso }" v-conta="quantitaScorta(prodotto, giacenza)">{{ quantitaScorta(prodotto, giacenza) }}</div>
@@ -594,8 +596,12 @@ const DepositoPellet = {
           <Riga titolo="Spesa (IVA incl.)" :valore="f.euro(carico.costo)"/>
         </template>
       </Gruppo>
-      <Azioni v-if="puoModificare()" :voci="[{ id: 'acquisto', nome: 'Acquisto', icona: 'carrello' }, { id: 'lettura', nome: 'Nuova lettura', icona: 'righello' }]"
-              @scegli="t => t === 'acquisto' ? (acquisto = true) : (lettura = {})"/>
+      <Gruppo v-if="operazionePellet">
+        <Riga icona="carrello" colore="var(--arancione)" titolo="Registro carichi" :valore="carico ? f.dataBreve(carico.data) : ''" freccia
+              @click="apri({ nome: 'operazione', id: operazionePellet.id })"/>
+        <!-- Le letture arrivano dalla caldaia; a mano solo quando nessun dispositivo è allo chalet -->
+        <Riga v-if="puoModificare()" azione icona="righello" titolo="Lettura a mano" @click="lettura = {}"/>
+      </Gruppo>
       <Gruppo v-if="letture.length > 1" titolo="Andamento del deposito"
               :nota="Number(prodotto.scorta_minima) > 0 ? 'La linea tratteggiata è la scorta minima.' : ''" nota-sempre>
         <!-- Ogni tratto ha il colore dei piani accesi nella lettura da cui parte -->
@@ -615,7 +621,6 @@ const DepositoPellet = {
         </RigaScorrevole>
         <RigaEspandi :totale="letture.length" v-model:aperto="tutti"/>
       </Gruppo>
-      <MovimentoFoglio v-if="acquisto" :prodotto-iniziale="prodotto" tipo="acquisto" @chiudi="acquisto = false"/>
       <Foglio v-if="lettura" :titolo="lettura.voce ? 'Modifica lettura' : 'Nuova lettura'" :conferma-disabilitata="b.kg === null"
               @annulla="lettura = null" @conferma="salvaLettura">
         <Gruppo nota="I kg indicati dal pannello della caldaia (Deposito).">
@@ -628,7 +633,7 @@ const DepositoPellet = {
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
-    data() { return { acquisto: false, lettura: null, tutti: false, b: {} }; },
+    data() { return { lettura: null, tutti: false, b: {} }; },
     watch: {
         lettura(v) {
             if (!v) return;
@@ -640,6 +645,7 @@ const DepositoPellet = {
     computed: {
         letture() { return lettureDeposito(this.prodotto); },
         carico() { return movimentiDi(this.prodotto).find(m => m.tipo === 'acquisto') ?? null; },
+        operazionePellet() { return operazioneDiProdotto(this.prodotto); },
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
         basso() { return sottoScorta(this.prodotto); },
         punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); },
@@ -663,7 +669,7 @@ const DepositoPellet = {
         }
     },
     methods: {
-        puoModificare, quantitaScorta, calcoliCarico,
+        puoModificare, quantitaScorta, calcoliCarico, apri,
         /// Consumo rispetto alla lettura precedente (positivo = pellet bruciato).
         delta(i) { const prima = this.letture[i + 1]; return prima ? Number(prima.kg) - Number(this.letture[i].kg) : null; },
         descriviLettura(l) {
@@ -1224,7 +1230,7 @@ const AllegatiFoglio = {
 };
 
 // Le sezioni vengono registrate come componenti locali della pagina operazione.
-OperazionePagina.components = { StanzeRiscaldamento, MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, DepositoPellet };
+OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio };
 CambioAcqua.components = { AvvioFoglio };
 MisurePH.components = { MisuraFoglio };
 Storico.components = { InterventoFoglio, AllegatiFoglio };

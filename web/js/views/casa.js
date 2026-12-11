@@ -13,7 +13,7 @@ import {
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
-import { RiquadroCaldaia } from './caldaia.js';
+import { statoCaldaia, quandoLettura } from './caldaia.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -89,7 +89,7 @@ const PilloleStato = {
                 const punti = lettureDeposito(pel).slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
                 elenco.push({ id: 'pellet', nome: 'Pellet - Silos', icona: iconaOperazione(op), colore: coloreImpianto(op.sezione_id), valore: f.quantita(kg, 'kg'),
                     nota: `${Math.round(Math.max(0, Math.min(100, kg / SILO_KG * 100)))}% del silo`, punti,
-                    stato: sottoScorta(pel) ? 'attenzione' : '', pagine: pagineOperazione(op) });
+                    stato: sottoScorta(pel) ? 'attenzione' : '', pagine: [{ nome: 'impianto', id: op.sezione_id }, { nome: 'caldaia', id: op.sezione_id }] });
             }
             // Pellet bruciato dall'ultimo svuotamento della cenere (al posto del pH, che resta nella sua operazione).
             const oc = operazione('cenere'), br = pelletDallUltimoSvuotamento();
@@ -863,7 +863,7 @@ function quantoFa(data) {
 }
 
 /// Riquadro principale dell'impianto: il dato più importante in grande, come i widget di Salute.
-/// Fotovoltaico: produzione; Caldaia: pellet nel silo; Piscina: pH; Impianto elettrico: ultima bolletta.
+/// Fotovoltaico: produzione; Caldaia: pellet nel silo e stato del pannello; Piscina: pH; Impianto elettrico: ultima bolletta.
 /// Gli altri impianti non lo hanno (la prossima scadenza è nel riepilogo più in basso).
 export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
@@ -890,19 +890,23 @@ export function datoPrincipale(sezione) {
     if (pellet) {
         const a = analisiScorta(pellet), kg = a.giacenza * 100, pieno = limita(kg / SILO_KG * 100);
         const letture = lettureDeposito(pellet);
-        const bruciato = pelletDallUltimoSvuotamento();
+        // Pannello della caldaia (se un dispositivo allo chalet l'ha letto): stato, puffer ed esterno.
+        const eta = sezione.icona === 'fiamma' ? statoCaldaia() : null;
+        const gradi = (k, d = 0) => eta?.valori?.[k] != null ? new Intl.NumberFormat('it-IT', { maximumFractionDigits: d }).format(eta.valori[k]) + (eta.unita?.[k] === '%' ? '%' : ' °C') : null;
         return {
-            etichetta: 'Pellet nel silo', icona: iconaOperazione(opPellet), colore, copre: ['pellet'],
-            valore: f.numero(Math.round(kg)), unita: 'kg', stato: sottoScorta(pellet) ? 'attenzione' : '',
-            quando: letture[0] ? 'letto ' + quantoFa(letture[0].momento) : '',
+            etichetta: 'Caldaia', icona: 'fiamma', colore, copre: ['pellet'],
+            valore: f.numero(Math.round(kg)), unita: 'kg di pellet', stato: sottoScorta(pellet) ? 'attenzione' : '',
+            quando: eta ? `${eta.testi?.caldaia_stato ?? ''} · ${quandoLettura(eta.momento)}` : (letture[0] ? 'silo letto ' + quantoFa(letture[0].momento) : ''),
             barra: { tipo: 'riempimento', valore: pieno },
             dettagli: [
                 { etichetta: 'Silo', valore: `${Math.round(pieno)}%` },
-                a.autonomia !== null && a.autonomia < 365 ? { etichetta: 'Autonomia', valore: `circa ${a.autonomia} giorni` } : null,
-                bruciato?.kg != null ? { etichetta: 'Bruciato dallo svuotamento', valore: f.quantita(Math.round(bruciato.kg), 'kg') } : null
+                gradi('caldaia_temp') ? { etichetta: 'Caldaia', valore: gradi('caldaia_temp') } : null,
+                gradi('puffer_carica') ? { etichetta: 'Puffer', valore: gradi('puffer_carica') } : null,
+                gradi('esterna', 1) ? { etichetta: 'Esterno', valore: gradi('esterna', 1) } : null,
+                !eta && a.autonomia !== null && a.autonomia < 365 ? { etichetta: 'Autonomia', valore: `circa ${a.autonomia} giorni` } : null
             ].filter(Boolean),
             punti: letture.slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })),
-            pagina: { nome: 'operazione', id: opPellet.id }
+            pagina: { nome: 'caldaia', id: sezione.id }
         };
     }
 
@@ -1055,7 +1059,7 @@ const CopertinaGuida = {
 const PESO_STATO = { scaduta: 0, inScadenza: 1 };
 
 export const ImpiantoPagina = {
-    components: { RiquadroPrincipale, CopertinaGuida, RiquadroCaldaia },
+    components: { RiquadroPrincipale, CopertinaGuida },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -1105,8 +1109,6 @@ export const ImpiantoPagina = {
 
         <!-- Il dato più importante dell'impianto -->
         <RiquadroPrincipale v-if="principale" :dato="principale"/>
-        <!-- Caldaia: valori letti dal pannello ETA (quando un dispositivo allo chalet li ha inviati) -->
-        <RiquadroCaldaia v-if="sezione.icona === 'fiamma'" @apri="apri({ nome: 'caldaia', id: sezione.id })"/>
 
         <!-- Operazioni come riquadri, stile app Casa: prima quelle da fare -->
         <template v-if="operazioni.length">

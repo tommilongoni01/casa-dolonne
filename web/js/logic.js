@@ -582,7 +582,8 @@ export function avvisi({ sezione = null } = {}) {
             titolo: `Scorta bassa: ${p.nome}`, dettaglio: `Restano ${quantitaScorta(p, analisiScorta(p).giacenza)}`,
             data: null,
             // Le scorte si gestiscono nell'operazione: l'avviso apre quella (o il prodotto, se non è collegato).
-            pagina: operazioneDiProdotto(p) ? { nome: 'operazione', id: operazioneDiProdotto(p).id } : { nome: 'prodotto', id: p.id },
+            pagina: p.categoria === 'pellet' && operazioneDiProdotto(p) ? { nome: 'caldaia', id: operazioneDiProdotto(p).sezione_id }
+                : operazioneDiProdotto(p) ? { nome: 'operazione', id: operazioneDiProdotto(p).id } : { nome: 'prodotto', id: p.id },
             sezione_id: operazioneDiProdotto(p)?.sezione_id ?? null
         });
     }
