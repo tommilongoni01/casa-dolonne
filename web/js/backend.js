@@ -6,8 +6,11 @@ export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi'
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato'
 ];
+
+/// Tabelle con lo storico lungo: non si caricano all'avvio ma per periodo (leggiDal) e vanno nel backup.
+export const TABELLE_STORICO = ['caldaia_letture'];
 
 const BUCKET = 'file';
 
@@ -53,6 +56,10 @@ function creaSupabase() {
         },
         async leggi(tabella) {
             return controlla(await client.from(tabella).select('*').limit(10000));
+        },
+        /// Righe con colonna >= da (es. letture degli ultimi 7 giorni), in ordine.
+        async leggiDal(tabella, colonna, da) {
+            return controlla(await client.from(tabella).select('*').gte(colonna, da).order(colonna).limit(10000));
         },
         async salva(tabella, riga) {
             const record = { ...riga };
@@ -139,6 +146,9 @@ function creaProva() {
             }
             return structuredClone(righe(tabella));
         },
+        async leggiDal(tabella, colonna, da) {
+            return structuredClone(righe(tabella).filter(r => r[colonna] >= da).sort((a, b) => String(a[colonna]).localeCompare(String(b[colonna]))));
+        },
         async salva(tabella, riga) {
             // Copia semplice: i dati dell'app sono "reattivi" e structuredClone non li accetta.
             const record = JSON.parse(JSON.stringify(riga));
@@ -210,6 +220,9 @@ function creaBackup(tabelle, file) {
             // Chi consulta il backup entra come familiare in sola lettura.
             if (tabella === 'membri') elenco.push({ email: EMAIL_BACKUP, nome: 'Backup', ruolo: 'lettore' });
             return elenco;
+        },
+        async leggiDal(tabella, colonna, da) {
+            return structuredClone((tabelle[tabella] ?? []).filter(r => r[colonna] >= da).sort((a, b) => String(a[colonna]).localeCompare(String(b[colonna]))));
         },
         salva: solaLettura, salvaMolti: solaLettura, elimina: solaLettura, carica: solaLettura, rimuoviFile: solaLettura,
         inviaCodice: solaLettura, verificaCodice: solaLettura,

@@ -3,7 +3,7 @@
 //   tabelle/*.csv    → un foglio per tabella, da aprire con Numbers o Excel anche senza l'app
 //   file/…           → PDF, foto e allegati caricati, con lo stesso percorso che hanno nell'app
 //   LEGGIMI.txt      → cosa c'è e come si usa
-import { backend, TABELLE, usaBackup } from './backend.js';
+import { backend, TABELLE, TABELLE_STORICO, usaBackup } from './backend.js';
 import { db, stato, salva, caricaTutto } from './store.js';
 import { creaZip, leggiZip } from './zip.js';
 
@@ -84,7 +84,7 @@ export async function creaBackup(avanzamento = () => {}) {
     avanzamento('Lettura dei dati…');
     // Si rileggono le tabelle dal server: il backup contiene i dati aggiornati, non quelli in memoria.
     const tabelle = {};
-    for (const t of TABELLE) tabelle[t] = await backend.leggi(t).catch(() => db[t] ?? []);
+    for (const t of [...TABELLE, ...TABELLE_STORICO]) tabelle[t] = await backend.leggi(t).catch(() => db[t] ?? []);
 
     avanzamento('Elenco dei file…');
     // I file dello spazio condiviso, più quelli citati nei dati (se per qualche motivo mancassero dall'elenco).
@@ -100,7 +100,7 @@ export async function creaBackup(avanzamento = () => {}) {
     const zip = [
         { nome: 'LEGGIMI.txt', dati: leggimi(creato, autore, tabelle, voci.length, mancanti) },
         { nome: 'dati.json', dati: JSON.stringify(dati) },
-        ...TABELLE.filter(t => tabelle[t].length).map(t => ({ nome: `tabelle/${t}.csv`, dati: csv(tabelle[t]) })),
+        ...Object.keys(tabelle).filter(t => tabelle[t].length).map(t => ({ nome: `tabelle/${t}.csv`, dati: csv(tabelle[t]) })),
         ...voci
     ];
     const blob = await creaZip(zip, (n, totale) => avanzamento(`Creazione dell'archivio ${Math.round(n / totale * 100)}%…`));

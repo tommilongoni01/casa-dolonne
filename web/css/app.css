@@ -1018,3 +1018,35 @@ button.widget:active { transform: scale(.97); }
 .apri-backup { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--accento); cursor: pointer; padding: 8px 12px; }
 .striscia-backup { background: var(--blu); }
 .striscia-backup button { margin-left: 8px; padding: 1px 10px; border-radius: 99px; background: rgba(255,255,255,.25); color: #fff; font-size: 13px; font-weight: 600; }
+
+/* Caldaia ETA */
+.riquadro-caldaia .rp-solo-testo b { color: var(--testo) !important; }
+.testo-rosso { color: var(--rosso); }
+.caldaia-testa { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding: 16px; border-radius: 22px; box-shadow: var(--ombra);
+    background: linear-gradient(180deg, color-mix(in srgb, #FF9500 20%, var(--cella)), var(--cella)); }
+.caldaia-testa h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+.caldaia-testa p { margin: 2px 0 0; font-size: 14px; color: var(--secondario); }
+.caldaia-fiamma { width: 56px; height: 56px; flex: none; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; background: var(--terziario); }
+.caldaia-fiamma.accesa { background: linear-gradient(180deg, #FFCC00, #FF9500); box-shadow: 0 6px 16px rgba(255,149,0,.35); }
+.banner-testi small.a-capo { white-space: normal; }
+.caldaia-puffer { display: flex; gap: 14px; padding: 14px; border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); }
+.puffer-serbatoio { width: 74px; flex: none; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 22px; background: var(--riempimento); }
+.puffer-serbatoio span { flex: 1; min-height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 6px;
+    color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.puffer-serbatoio span:first-child { border-radius: 18px 18px 6px 6px; }
+.puffer-serbatoio span:last-child { border-radius: 6px 6px 18px 18px; }
+.puffer-dati { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; align-content: center; }
+.puffer-dati > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.puffer-dati small, .puffer-dati span { font-size: 12px; color: var(--secondario); }
+.puffer-dati b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.puffer-barra { display: block; height: 6px; margin-top: 4px; border-radius: 99px; background: var(--riempimento); overflow: hidden; }
+.puffer-barra i { display: block; height: 100%; background: #FF3B30; border-radius: 99px; }
+.griglia-stanze { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.stanza-eta { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 16px; background: var(--cella); box-shadow: var(--ombra); }
+.stanza-eta small { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stanza-eta b { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
+.stanza-eta span { font-size: 12px; color: var(--secondario); }
+.stanza-eta.accesa { background: color-mix(in srgb, #FF9500 12%, var(--cella)); }
+.stanza-eta.accesa span { color: #FF9500; font-weight: 600; }
+.nota-caldaia { margin: 14px 4px 0; font-size: 12px; color: var(--secondario); }

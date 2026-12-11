@@ -10,3 +10,4 @@ xcuserdata/
 # Script con dati reali della famiglia (misure, registri, storici): solo in locale
 supabase/*-registri.sql
 supabase/*-storico-*.sql
+supabase/*-privato.sql

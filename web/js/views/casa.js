@@ -13,6 +13,7 @@ import {
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
+import { RiquadroCaldaia } from './caldaia.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -1054,7 +1055,7 @@ const CopertinaGuida = {
 const PESO_STATO = { scaduta: 0, inScadenza: 1 };
 
 export const ImpiantoPagina = {
-    components: { RiquadroPrincipale, CopertinaGuida },
+    components: { RiquadroPrincipale, CopertinaGuida, RiquadroCaldaia },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -1104,6 +1105,8 @@ export const ImpiantoPagina = {
 
         <!-- Il dato più importante dell'impianto -->
         <RiquadroPrincipale v-if="principale" :dato="principale"/>
+        <!-- Caldaia: valori letti dal pannello ETA (quando un dispositivo allo chalet li ha inviati) -->
+        <RiquadroCaldaia v-if="sezione.icona === 'fiamma'" @apri="apri({ nome: 'caldaia', id: sezione.id })"/>
 
         <!-- Operazioni come riquadri, stile app Casa: prima quelle da fare -->
         <template v-if="operazioni.length">

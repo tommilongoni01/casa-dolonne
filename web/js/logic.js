@@ -586,6 +586,17 @@ export function avvisi({ sezione = null } = {}) {
             sezione_id: operazioneDiProdotto(p)?.sezione_id ?? null
         });
     }
+    // Errori e avvisi attivi sul pannello della caldaia ETA (dall'ultima lettura).
+    const caldaia = db.sezioni.find(s => s.icona === 'fiamma');
+    if (caldaia && (!sezione || sezione.id === caldaia.id)) {
+        for (const [i, e] of (db.caldaia_stato?.[0]?.errori ?? []).entries()) {
+            elenco.push({
+                id: `caldaia-${i}`, gravita: e.priorita === 'Errore' ? 'scaduto' : 'inScadenza', icona: 'avviso',
+                titolo: e.messaggio || 'Avviso della caldaia', dettaglio: `Pannello caldaia · ${e.blocco ?? ''}`.trim(),
+                data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id }
+            });
+        }
+    }
     // Promemoria del backup (solo nella home e per chi può modificare): dopo 30 giorni dall'ultimo.
     if (!sezione && stato.modo === 'supabase' && puoModificare()) {
         const ultimo = db.impostazioni.find(r => r.chiave === 'backup')?.valore?.data;
