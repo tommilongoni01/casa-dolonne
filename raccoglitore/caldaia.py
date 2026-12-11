@@ -11,7 +11,7 @@ Configurazione (non va su GitHub): ~/.casa-dolonne/caldaia.json
 Uso:  python3 caldaia.py          (una lettura; da launchd ogni 10 minuti)
       python3 caldaia.py --prova  (legge la caldaia ma non invia niente)
 """
-import json, socket, sys, time, urllib.request
+import json, socket, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 CARTELLA = Path.home() / '.casa-dolonne'
@@ -41,8 +41,11 @@ def chiama_supabase(conf, funzione, dati):
         f"{conf['supabase_url'].rstrip('/')}/rest/v1/rpc/{funzione}", data=corpo, method='POST',
         headers={'apikey': conf['chiave_pubblica'], 'Authorization': f"Bearer {conf['chiave_pubblica']}",
                  'Content-Type': 'application/json'})
-    with urllib.request.urlopen(richiesta, timeout=30) as risposta:
-        return json.loads(risposta.read().decode('utf-8') or 'null')
+    try:
+        with urllib.request.urlopen(richiesta, timeout=30) as risposta:
+            return json.loads(risposta.read().decode('utf-8') or 'null')
+    except urllib.error.HTTPError as e:   # il messaggio di Supabase spiega cosa non va
+        raise RuntimeError(f'Supabase {funzione}: {e.code} {e.read().decode("utf-8", "replace")[:300]}') from None
 
 
 def main():

@@ -79,9 +79,10 @@ declare
     doc xml;
     grezzo text;
     scala numeric;
-    valori jsonb := '{}';
-    testi jsonb := '{}';
-    unita jsonb := '{}';
+    -- (nomi diversi dalle colonne valori, testi, unita: niente ambiguità)
+    val jsonb := '{}';
+    txt jsonb := '{}';
+    uni jsonb := '{}';
     elenco_errori jsonb := '[]';
     ultima timestamptz;
     kg numeric;
@@ -99,15 +100,15 @@ begin
             -- local-name(): niente spazi dei nomi, il risultato non dipende da come il pannello li scrive.
             grezzo := (xpath('//*[local-name()="value"]/text()', doc))[1]::text;
             scala := nullif((xpath('//*[local-name()="value"]/@scaleFactor', doc))[1]::text, '')::numeric;
-            testi := testi || jsonb_build_object(v.k, (xpath('//*[local-name()="value"]/@strValue', doc))[1]::text);
-            unita := unita || jsonb_build_object(v.k, coalesce((xpath('//*[local-name()="value"]/@unit', doc))[1]::text, ''));
+            txt := txt || jsonb_build_object(v.k, (xpath('//*[local-name()="value"]/@strValue', doc))[1]::text);
+            uni := uni || jsonb_build_object(v.k, coalesce((xpath('//*[local-name()="value"]/@unit', doc))[1]::text, ''));
             if grezzo ~ '^-?[0-9.]+(e[+-]?[0-9]+)?$' then
-                valori := valori || jsonb_build_object(v.k, round(grezzo::numeric / coalesce(nullif(scala, 0), 1), 3));
+                val := val || jsonb_build_object(v.k, round(grezzo::numeric / coalesce(nullif(scala, 0), 1), 3));
             end if;
         exception when others then null;   -- una risposta non leggibile non blocca le altre
         end;
     end loop;
-    if valori = '{}' and testi = '{}' then raise exception 'Nessun valore leggibile'; end if;
+    if val = '{}' and txt = '{}' then raise exception 'Nessun valore leggibile'; end if;
 
     -- Errori attivi, blocco per blocco.
     if coalesce(errori, '') <> '' then
@@ -126,20 +127,20 @@ begin
         end;
     end if;
 
-    update caldaia_stato set momento = now(), valori = caldaia_ricevi.valori, testi = caldaia_ricevi.testi,
-                             unita = caldaia_ricevi.unita, errori = elenco_errori, fonte = left(coalesce(caldaia_ricevi.fonte, ''), 40)
+    update caldaia_stato set momento = now(), valori = val, testi = txt,
+                             unita = uni, errori = elenco_errori, fonte = left(coalesce(caldaia_ricevi.fonte, ''), 40)
     where id = 1;
-    insert into caldaia_letture (valori, testi) values (caldaia_ricevi.valori, caldaia_ricevi.testi);
+    insert into caldaia_letture (valori, testi) values (val, txt);
 
     -- Deposito del pellet: una lettura automatica ogni 3 ore, con lo stato attuale delle stanze.
-    kg := (caldaia_ricevi.valori ->> 'deposito_scorta')::numeric;
+    kg := (val ->> 'deposito_scorta')::numeric;
     select id into pellet from prodotti where categoria = 'pellet' order by ordine limit 1;
     if kg is not null and pellet is not null and not exists (
         select 1 from letture_deposito where prodotto_id = pellet and momento > now() - interval '3 hours') then
         insert into letture_deposito (prodotto_id, momento, kg, stanze, note)
         values (pellet, now(), round(kg), coalesce((select stanze from riscaldamento order by momento desc limit 1), '{}'), 'Lettura automatica dalla caldaia');
     end if;
-    return 'ok ' || (select count(*) from jsonb_object_keys(caldaia_ricevi.valori)) || ' valori, ' || jsonb_array_length(elenco_errori) || ' errori';
+    return 'ok ' || (select count(*) from jsonb_object_keys(val)) || ' valori, ' || jsonb_array_length(elenco_errori) || ' errori';
 end $$;
 
 -- Le due funzioni del raccoglitore si possono chiamare con la chiave pubblica dell'app, ma funzionano solo con la chiave segreta.
