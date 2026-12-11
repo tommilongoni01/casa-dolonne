@@ -87,6 +87,7 @@ declare
     ultima timestamptz;
     kg numeric;
     pellet uuid;
+    origine text := left(coalesce(fonte, ''), 40);   -- nome del dispositivo che invia
 begin
     if not caldaia_chiave_valida(chiave) then raise exception 'Chiave non valida'; end if;
     -- Due dispositivi allo chalet nello stesso momento: basta una lettura ogni 4 minuti.
@@ -128,7 +129,7 @@ begin
     end if;
 
     update caldaia_stato set momento = now(), valori = val, testi = txt,
-                             unita = uni, errori = elenco_errori, fonte = left(coalesce(caldaia_ricevi.fonte, ''), 40)
+                             unita = uni, errori = elenco_errori, fonte = origine
     where id = 1;
     insert into caldaia_letture (valori, testi) values (val, txt);
 
