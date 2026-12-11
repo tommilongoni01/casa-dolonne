@@ -56,7 +56,11 @@ def main():
     # Siamo allo chalet? Se la caldaia non risponde in 3 secondi, si riprova al prossimo giro.
     try:
         leggi_caldaia(ip, '/user/api', attesa=3)
-    except (OSError, socket.timeout):
+    except (OSError, socket.timeout) as e:
+        # Fuori casa è normale: si annota solo la prima volta, per non riempire il registro.
+        ultima = REGISTRO.read_text(encoding='utf-8').splitlines()[-1] if REGISTRO.exists() else ''
+        if 'non raggiungibile' not in ultima:
+            registra(f'caldaia non raggiungibile ({e}): fuori dallo chalet o rete diversa')
         return
 
     elenco = chiama_supabase(conf, 'caldaia_elenco', {'chiave': conf['chiave_caldaia']})

@@ -1,7 +1,10 @@
 #!/bin/bash
 # Avvia il raccoglitore della caldaia ogni 10 minuti su questo Mac (anche dopo un riavvio).
 set -e
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/caldaia.py"
+# macOS non lascia leggere la cartella Documenti ai programmi avviati in automatico: il raccoglitore si copia in ~/.casa-dolonne
+# (rieseguire questo script dopo ogni modifica di caldaia.py).
+SCRIPT="$HOME/.casa-dolonne/caldaia.py"
+cp "$(cd "$(dirname "$0")" && pwd)/caldaia.py" "$SCRIPT"
 PLIST="$HOME/Library/LaunchAgents/it.casadolonne.caldaia.plist"
 [ -f "$HOME/.casa-dolonne/caldaia.json" ] || { echo "Manca ~/.casa-dolonne/caldaia.json (vedi LEGGIMI)"; exit 1; }
 mkdir -p "$HOME/Library/LaunchAgents"
