@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    configurazioneRiscaldamento, cronologiaRiscaldamento, configurazioneStanze, stanzeAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO
+    prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO
 } from '../logic.js';
 
 // ---------------------------------------------------------------------
@@ -604,8 +604,7 @@ export const DepositoPellet = {
       </Gruppo>
       <Gruppo v-if="letture.length > 1" titolo="Andamento del deposito"
               :nota="Number(prodotto.scorta_minima) > 0 ? 'La linea tratteggiata è la scorta minima.' : ''" nota-sempre>
-        <!-- Ogni tratto ha il colore dei piani accesi nella lettura da cui parte -->
-        <Grafico :serie="[{ nome: 'Deposito', colore: 'var(--arancione)', punti: punti, segmenti: coloriTratti }]" :legenda="legendaTratti"
+        <Grafico :serie="[{ nome: 'Deposito', colore: 'var(--arancione)', punti: punti }]"
                  :formato-y="v => f.numero(v) + ' kg'" :min-y="0" :max-y="3600"
                  :riferimento="Number(prodotto.scorta_minima) > 0 ? prodotto.scorta_minima * 100 : null" valori/>
       </Gruppo>
@@ -627,9 +626,6 @@ export const DepositoPellet = {
           <CampoData v-model="b.momento" etichetta="Data e ora" con-ora/>
           <CampoNumero v-model="b.kg" etichetta="Pellet nel deposito" unita="kg"/>
         </Gruppo>
-        <Gruppo :nota="lettura.voce ? '' : notaRiscaldamento" nota-sempre>
-          <Riga titolo="Riscaldamento" :sottotitolo="riscaldamentoLettura"/>
-        </Gruppo>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
@@ -638,8 +634,8 @@ export const DepositoPellet = {
         lettura(v) {
             if (!v) return;
             const l = v.voce ?? {};
-            // Nuova lettura: data e ora di adesso. Le stanze accese si segnano nella sezione Riscaldamento.
-            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, stanze: l.stanze ?? {}, note: l.note ?? '' };
+            // Nuova lettura: data e ora di adesso.
+            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, note: l.note ?? '' };
         }
     },
     computed: {
@@ -648,39 +644,16 @@ export const DepositoPellet = {
         operazionePellet() { return operazioneDiProdotto(this.prodotto); },
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
         basso() { return sottoScorta(this.prodotto); },
-        punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); },
-        cronologia() { return cronologiaRiscaldamento(); },
-        /// Nel foglio della lettura: le stanze di adesso (lettura nuova) o quelle registrate (lettura salvata).
-        riscaldamentoLettura() {
-            const v = this.lettura?.voce;
-            return configurazioneStanze(v ? stanzeAl(v.momento, this.cronologia) : (this.cronologia[0]?.stanze ?? {})).nome;
-        },
-        notaRiscaldamento() { return 'Stato attuale delle stanze, salvato con la lettura. Se non è giusto, cambialo prima nella sezione Riscaldamento.'; },
-        /// Colore di ogni tratto del grafico: le stanze accese al momento della lettura da cui parte.
-        coloriTratti() { return [...this.letture].reverse().map(l => configurazioneRiscaldamento(l, this.cronologia).colore); },
-        /// Una voce per ogni combinazione usata nei tratti (l'ultima lettura non apre un tratto), in ordine di tempo.
-        legendaTratti() {
-            const usate = new Map();
-            for (const l of [...this.letture].slice(1).reverse()) {
-                const c = configurazioneRiscaldamento(l, this.cronologia);
-                if (!usate.has(c.nome)) usate.set(c.nome, c);
-            }
-            return [...usate.values()];
-        }
+        punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); }
     },
     methods: {
         puoModificare, quantitaScorta, calcoliCarico, apri,
         /// Consumo rispetto alla lettura precedente (positivo = pellet bruciato).
         delta(i) { const prima = this.letture[i + 1]; return prima ? Number(prima.kg) - Number(this.letture[i].kg) : null; },
-        descriviLettura(l) {
-            const conStato = this.cronologia.some(c => new Date(c.momento) <= new Date(l.momento));
-            return [conStato ? configurazioneRiscaldamento(l, this.cronologia).nome : '', l.note].filter(Boolean).join(' · ');
-        },
+        descriviLettura: l => l.note || '',
         async salvaLettura() {
-            // Una lettura nuova si porta dietro lo stato attuale delle stanze (com'è nella sezione Riscaldamento).
-            const stanze = this.lettura.voce ? this.b.stanze : { ...(this.cronologia[0]?.stanze ?? {}) };
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
-                                             momento: this.b.momento, kg: this.b.kg, stanze, note: this.b.note.trim() });
+                                             momento: this.b.momento, kg: this.b.kg, note: this.b.note.trim() });
             this.lettura = null;
         },
         async eliminaLettura() {

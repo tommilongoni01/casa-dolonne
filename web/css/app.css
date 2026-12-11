@@ -788,37 +788,13 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .visore-corpo img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
 /* Stanze del riscaldamento, in stile Casa di Apple */
-.casa-stanze { margin: 26px 16px 0; }
-.stanze-riepilogo { display: flex; align-items: center; gap: 12px; margin: 0 4px 14px; }
-.stanze-pallino { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
-.stanze-stato { font-size: 22px; font-weight: 700; letter-spacing: -.3px; }
-.stanze-quando { font-size: 13px; color: var(--secondario); margin-top: 1px; }
-.scene { display: flex; gap: 10px; overflow-x: auto; margin: 0 0 22px; padding: 2px; scrollbar-width: none; }
-.scena { display: flex; align-items: center; gap: 9px; padding: 8px 14px 8px 8px; border-radius: 16px; background: var(--cella);
-    box-shadow: var(--ombra); font-size: 15px; font-weight: 600; color: var(--testo); white-space: nowrap; }
-.scena:active, .stanza:active, .stato-stanza:active { transform: scale(.97); }
-.stanze-piano { margin-bottom: 20px; }
-.stanze-piano-testa { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 9px; font-size: 20px; font-weight: 700; letter-spacing: -.2px; }
-.stanze-piano-testa .pulsante-testo { font-size: 15px; font-weight: 500; padding: 0; }
-.stanze-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+
+.stanza:active, .stato-stanza:active { transform: scale(.97); }
 .stanza { display: flex; align-items: center; gap: 11px; min-height: 68px; padding: 12px; border-radius: 20px; text-align: left;
     background: var(--riempimento); transition: background .25s, box-shadow .25s, transform .12s;
     -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .stanza:disabled { cursor: default; opacity: 1; }
-.stanza-testi { display: flex; flex-direction: column; min-width: 0; }
-.stanza-nome { font-size: 15px; font-weight: 600; color: var(--testo); line-height: 1.2; }
-.stanza-stato { font-size: 13px; color: var(--secondario); margin-top: 2px; }
-.stanza-icona { width: 38px; height: 38px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center;
-    background: rgba(120, 120, 128, 0.18); color: var(--secondario); transition: background .25s, color .25s; }
-.scena .stanza-icona { width: 30px; height: 30px; }
 .stato-on.stanza, .stato-antigelo.stanza { background: var(--cella); box-shadow: var(--ombra); }
-.stato-on .stanza-icona { background: var(--arancione); color: #fff; }
-.stato-on .stanza-stato { color: var(--arancione); font-weight: 500; }
-.stato-antigelo .stanza-icona { background: #5AC8FA; color: #fff; }
-.stato-antigelo .stanza-stato { color: #2F9BD0; font-weight: 500; }
-.stanze-nota { margin: -6px 4px 22px; font-size: 13px; color: var(--secondario); }
-.casa-stanze > .gruppo { margin-left: -16px; margin-right: -16px; }
-.stati-stanza { display: flex; flex-direction: column; gap: 10px; margin: 6px 16px 8px; }
 .stato-stanza { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra);
     font-size: 17px; font-weight: 600; color: var(--testo); border: 2px solid transparent; transition: border-color .2s, transform .12s; }
 .stato-stanza.attivo { border-color: var(--accento); }
@@ -1038,8 +1014,6 @@ button.widget:active { transform: scale(.97); }
 .puffer-dati > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .puffer-dati small, .puffer-dati span { font-size: 12px; color: var(--secondario); }
 .puffer-dati b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.puffer-barra { display: block; height: 6px; margin-top: 4px; border-radius: 99px; background: var(--riempimento); overflow: hidden; }
-.puffer-barra i { display: block; height: 100%; background: #FF3B30; border-radius: 99px; }
 .griglia-stanze { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .stanza-eta { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 16px; background: var(--cella); box-shadow: var(--ombra); }
 .stanza-eta small { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1050,3 +1024,20 @@ button.widget:active { transform: scale(.97); }
 .nota-caldaia { margin: 14px 4px 0; font-size: 12px; color: var(--secondario); }
 
 .numeri-chiave.compatti { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+/* Caldaia: riquadri in alto, stanze per piano, dettagli tecnici */
+.caldaia-widget { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
+@media (min-width: 640px) { .caldaia-widget { grid-template-columns: repeat(4, 1fr); } }
+.cw { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 12px 14px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); }
+.cw small { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--cw); }
+.cw b { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.cw span { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-barra { display: block; height: 6px; margin-top: 4px; border-radius: 99px; background: var(--riempimento); overflow: hidden; }
+.cw-barra i { display: block; height: 100%; border-radius: 99px; background: var(--cw); }
+.caldaia-piano { margin: 18px 4px 8px; font-size: 13px; font-weight: 600; color: var(--secondario); text-transform: uppercase; letter-spacing: .3px; }
+.titolo-sezione + .caldaia-piano { margin-top: 0; }
+button.stanza-eta { text-align: left; transition: transform .12s; }
+button.stanza-eta:active { transform: scale(.97); }
+.caldaia-dettagli-apri { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 26px; padding: 14px 16px;
+    border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); font-size: 17px; font-weight: 600; color: var(--testo); }
+.caldaia-dettagli-apri .icona { color: var(--secondario); }
