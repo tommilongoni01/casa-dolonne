@@ -1041,3 +1041,4 @@ button.stanza-eta:active { transform: scale(.97); }
 .caldaia-dettagli-apri { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 26px; padding: 14px 16px;
     border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); font-size: 17px; font-weight: 600; color: var(--testo); }
 .caldaia-dettagli-apri .icona { color: var(--secondario); }
+.cw b.cw-testo { font-size: 18px; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

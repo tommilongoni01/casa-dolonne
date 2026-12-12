@@ -14,6 +14,7 @@ import {
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { statoCaldaia, quandoLettura } from './caldaia.js';
+import { PanoramicaPiscina } from './piscina.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -863,7 +864,8 @@ function quantoFa(data) {
 }
 
 /// Riquadro principale dell'impianto: il dato più importante in grande, come i widget di Salute.
-/// Fotovoltaico: produzione; Caldaia: pellet nel silo e stato del pannello; Piscina: pH; Impianto elettrico: ultima bolletta.
+/// Fotovoltaico: produzione; Caldaia: pellet nel silo e stato del pannello; Impianto elettrico: ultima bolletta.
+/// La Piscina ha una panoramica a parte (PanoramicaPiscina).
 /// Gli altri impianti non lo hanno (la prossima scadenza è nel riepilogo più in basso).
 export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
@@ -907,50 +909,6 @@ export function datoPrincipale(sezione) {
             ].filter(Boolean),
             punti: letture.slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })),
             pagina: { nome: 'caldaia', id: sezione.id }
-        };
-    }
-
-    const opPh = op('ph');
-    const misure = db.misure_ph.slice().sort((a, b) => b.data.localeCompare(a.data))
-        .map(m => ({ data: m.data, valore: Number(m.dosimetro ?? m.scuba) })).filter(m => isFinite(m.valore) && m.valore > 0);
-    // Piscina: temperatura dell'acqua dal pannello della caldaia (che la scalda), es. "25,1 °C → 26 °C".
-    const opOss = op('ossigeno'), oss = opOss && prodottiOperazione(opOss).find(p => p.categoria === 'ossigeno');
-    const eta = opPh ? statoCaldaia() : null, gradi = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(v) + ' °C';
-    const acqua = eta?.valori?.piscina_temp != null
-        ? gradi(eta.valori.piscina_temp) + (eta.valori.piscina_richiesta != null ? ' → ' + gradi(eta.valori.piscina_richiesta) : '') : null;
-    if (opPh && misure.length) {
-        const v = misure[0].valore;
-        // Scala da 6,6 a 8,0: fascia ideale 7,0–7,4, accettabile 6,8–7,8.
-        const posizione = x => limita((x - 6.6) / (8.0 - 6.6) * 100);
-        const ideale = v >= 7.0 && v <= 7.4, accettabile = v >= 6.8 && v <= 7.8;
-
-        return {
-            etichetta: "pH dell'acqua", icona: iconaOperazione(opPh), colore, copre: ['ph', 'ossigeno'],
-            valore: f.ph(v), unita: '', stato: ideale ? '' : accettabile ? 'attenzione' : 'allarme',
-            quando: 'misurato ' + quantoFa(misure[0].data),
-            barra: { tipo: 'scala', valore: posizione(v), fascia: [posizione(7.0), posizione(7.4)] },
-            dettagli: [
-                { etichetta: 'Stato', valore: ideale ? 'Nella norma' : accettabile ? 'Da tenere d’occhio' : 'Da correggere' },
-                acqua ? { etichetta: 'Acqua', valore: acqua } : { etichetta: 'Valore ideale', valore: '7,0 – 7,4' },
-                oss ? { etichetta: 'Ossigeno', valore: f.quantita(analisiScorta(oss).giacenza, oss.unita || 'l') } : null
-            ].filter(Boolean),
-            punti: misure.slice(0, 12).reverse().map(m => ({ x: new Date(m.data), y: m.valore })),
-            pagina: { nome: 'operazione', id: opPh.id }
-        };
-    }
-
-    // Senza misure del pH: il riquadro mostra l'acqua della piscina letta dalla caldaia.
-    if (opPh && acqua) {
-        return {
-            etichetta: "Acqua della piscina", icona: 'termometro', colore, copre: ['ossigeno'],
-            valore: new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(eta.valori.piscina_temp), unita: '°C',
-            quando: 'letta ' + quandoLettura(eta.momento),
-            dettagli: [
-                eta.valori.piscina_richiesta != null ? { etichetta: 'Richiesta', valore: gradi(eta.valori.piscina_richiesta) } : null,
-                eta.testi?.piscina_stato ? { etichetta: 'Stato', valore: eta.testi.piscina_stato } : null,
-                oss ? { etichetta: 'Ossigeno', valore: f.quantita(analisiScorta(oss).giacenza, oss.unita || 'l') } : null
-            ].filter(Boolean),
-            pagina: { nome: 'operazione', id: opPh.id }
         };
     }
 
@@ -1079,7 +1037,7 @@ const CopertinaGuida = {
 const PESO_STATO = { scaduta: 0, inScadenza: 1 };
 
 export const ImpiantoPagina = {
-    components: { RiquadroPrincipale, CopertinaGuida },
+    components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -1129,6 +1087,8 @@ export const ImpiantoPagina = {
 
         <!-- Il dato più importante dell'impianto -->
         <RiquadroPrincipale v-if="principale" :dato="principale"/>
+        <!-- Piscina: valori principali e grafici -->
+        <PanoramicaPiscina v-if="sezione.icona === 'piscina'" :sezione="sezione"/>
 
         <!-- Operazioni come riquadri, stile app Casa: prima quelle da fare -->
         <template v-if="operazioni.length">
@@ -1228,7 +1188,10 @@ export const ImpiantoPagina = {
         colore() { return COLORE_SEZIONE[this.sezione.icona] ?? 'var(--accento)'; },
         principale() { return datoPrincipale(this.sezione); },
         /// Numeri chiave in alto, senza quelli già nel riquadro principale.
-        numeri() { return this.r.dati.filter(d => !(this.principale?.copre ?? []).includes(d.tipo)).slice(0, 3); },
+        numeri() {
+            if (this.sezione.icona === 'piscina') return [];   // i valori sono nella panoramica
+            return this.r.dati.filter(d => !(this.principale?.copre ?? []).includes(d.tipo)).slice(0, 3);
+        },
         notaNuova() {
             return this.generale
                 ? "Una categoria di lavori (es. Verniciature): dentro registri ogni lavoro con descrizione, costo, chi l'ha eseguito, foto e fatture."
