@@ -110,7 +110,7 @@ export const CaldaiaPagina = {
           <div class="cw" style="--cw: #0A84FF">
             <small><Icona nome="neve" :dimensione="14"/>Esterno</small>
             <b>{{ mostra(s, 'esterna', 1) }}</b>
-            <span>piscina {{ mostra(s, 'piscina_temp', 1) }}</span>
+            <span v-if="esterna24">min {{ esterna24.min }} · max {{ esterna24.max }}</span>
           </div>
         </div>
 
@@ -125,6 +125,16 @@ export const CaldaiaPagina = {
                 <b>{{ mostra(s, 'stanza_' + st.k + '_temp', 1) }}</b>
                 <span>{{ st.accesa ? 'Riscalda' : 'Spenta' }} · richiesti {{ mostra(s, 'stanza_' + st.k + '_richiesta', 0) }}</span>
               </button>
+            </div>
+          </template>
+          <template v-if="s.valori.piscina_temp !== undefined">
+            <h3 class="caldaia-piano">Piscina</h3>
+            <div class="griglia-stanze">
+              <div class="stanza-eta" :class="{ accesa: piscinaScalda }">
+                <small>Acqua</small>
+                <b>{{ mostra(s, 'piscina_temp', 1) }}</b>
+                <span>{{ s.testi.piscina_stato || '–' }} · richiesti {{ mostra(s, 'piscina_richiesta', 0) }}</span>
+              </div>
             </div>
           </template>
         </template>
@@ -180,17 +190,23 @@ export const CaldaiaPagina = {
                 <template #fine><i class="pallino" :class="acceso(s.testi['circuito_' + c.k + '_stato']) ? 'verde' : ''"></i></template>
               </Riga>
             </Gruppo>
-            <h3 class="caldaia-piano">Piscina e contatori</h3>
-            <div class="numeri-chiave compatti">
-              <div><small>Piscina</small><b>{{ mostra(s, 'piscina_temp', 1) }}</b><span>{{ s.testi.piscina_stato || '' }} · richiesta {{ mostra(s, 'piscina_richiesta', 1) }}</span></div>
-              <div v-for="n in contatori" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b></div>
-            </div>
-            <Gruppo v-if="operazioneCenere">
-              <Riga icona="cenere" colore="var(--arancione)" titolo="Svuotamento cenere" :sottotitolo="testoCenere" freccia
+            <h3 class="caldaia-piano">Pellet e cenere</h3>
+            <Gruppo class="gruppo-sezione" nota="Consumi calcolati dalla caldaia (non pesati)." nota-sempre>
+              <Riga titolo="Consumo totale" :valore="mostra(s, 'consumo_totale')"/>
+              <Riga titolo="Dall'ultimo svuotamento del box cenere" :valore="mostra(s, 'consumo_box_cenere')"/>
+              <Riga titolo="Dall'ultimo asporto cenere" :valore="mostra(s, 'consumo_asporto_cenere')"/>
+              <Riga v-if="operazioneCenere" icona="cenere" colore="var(--arancione)" titolo="Svuotamento cenere" freccia
                     @click="apri({ nome: 'operazione', id: operazioneCenere.id })"/>
             </Gruppo>
+            <h3 class="caldaia-piano">Funzionamento</h3>
+            <Gruppo class="gruppo-sezione">
+              <Riga titolo="Ore a carico nominale" :valore="mostra(s, 'ore_carico')"/>
+              <Riga titolo="Ore dalla pulizia" :valore="mostra(s, 'ore_pulizia')"/>
+              <Riga titolo="Ore dalla manutenzione" :valore="mostra(s, 'ore_manutenzione')"/>
+              <Riga titolo="Accensioni" :valore="mostra(s, 'accensioni')"/>
+            </Gruppo>
           </template>
-          <p class="nota-caldaia">Valori letti dal pannello della caldaia in sola lettura{{ s.fonte ? ' (da ' + s.fonte + ')' : '' }}. Il consumo di pellet è calcolato dalla caldaia, non pesato.</p>
+          <p class="nota-caldaia">Valori letti dal pannello della caldaia in sola lettura{{ s.fonte ? ' (da ' + s.fonte + ')' : '' }}.</p>
         </template>
 
         <!-- Grafico di una stanza -->
@@ -215,7 +231,6 @@ export const CaldaiaPagina = {
         silo() { return Math.max(0, Math.min(100, (Number(this.s?.valori?.deposito_scorta) || 0) / SILO_KG * 100)); },
         pellet() { return db.prodotti.find(p => p.categoria === 'pellet') ?? null; },
         operazioneCenere() { return db.operazioni.find(o => o.tipo === 'cenere') ?? null; },
-        testoCenere() { return 'Dall’ultimo svuotamento del box: ' + mostra(this.s, 'consumo_box_cenere'); },
         /// Stanze del pannello divise per piano (gruppo "stanze_pt", "stanze_p1", "stanze_pi" nell'elenco dei valori).
         piani() {
             if (!this.s) return [];
@@ -238,14 +253,14 @@ export const CaldaiaPagina = {
                 { nome: 'Pressione', valore: mostra(s, 'caldaia_pressione', 2) }, { nome: 'Recipiente pellet', valore: s.testi.caldaia_recipiente || '–' }
             ];
         },
-        contatori() {
-            const s = this.s;
-            return [
-                { nome: 'Consumo totale', valore: mostra(s, 'consumo_totale') }, { nome: 'Dallo svuotamento box cenere', valore: mostra(s, 'consumo_box_cenere') },
-                { nome: "Dall'ultimo asporto cenere", valore: mostra(s, 'consumo_asporto_cenere') }, { nome: 'Ore a carico nominale', valore: mostra(s, 'ore_carico') },
-                { nome: 'Ore dalla pulizia', valore: mostra(s, 'ore_pulizia') }, { nome: 'Ore dalla manutenzione', valore: mostra(s, 'ore_manutenzione') },
-                { nome: 'Accensioni', valore: mostra(s, 'accensioni') }
-            ];
+        /// "Carica" = la caldaia sta scaldando la piscina; "Caricato" = temperatura raggiunta.
+        piscinaScalda() { return /^carica$|riscald/i.test((this.s?.testi?.piscina_stato ?? '').trim()); },
+        /// Temperatura esterna minima e massima delle ultime 24 ore.
+        esterna24() {
+            const da = Date.now() - 86400000;
+            const t = this.letture.filter(l => new Date(l.momento) >= da).map(l => Number(l.valori?.esterna)).filter(v => isFinite(v));
+            const g = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 }).format(v) + '°';
+            return t.length > 1 ? { min: g(Math.min(...t)), max: g(Math.max(...t)) } : null;
         },
         circuiti() { return [{ k: 'pt', nome: 'Piano Terra' }, { k: 'p1', nome: 'Piano Primo' }, { k: 'pi', nome: 'Piano Interrato' }]; },
         /// Ultimi 14 giorni di consumo (barre); i giorni senza letture restano vuoti.

@@ -913,23 +913,43 @@ export function datoPrincipale(sezione) {
     const opPh = op('ph');
     const misure = db.misure_ph.slice().sort((a, b) => b.data.localeCompare(a.data))
         .map(m => ({ data: m.data, valore: Number(m.dosimetro ?? m.scuba) })).filter(m => isFinite(m.valore) && m.valore > 0);
+    // Piscina: temperatura dell'acqua dal pannello della caldaia (che la scalda), es. "25,1 °C → 26 °C".
+    const opOss = op('ossigeno'), oss = opOss && prodottiOperazione(opOss).find(p => p.categoria === 'ossigeno');
+    const eta = opPh ? statoCaldaia() : null, gradi = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(v) + ' °C';
+    const acqua = eta?.valori?.piscina_temp != null
+        ? gradi(eta.valori.piscina_temp) + (eta.valori.piscina_richiesta != null ? ' → ' + gradi(eta.valori.piscina_richiesta) : '') : null;
     if (opPh && misure.length) {
         const v = misure[0].valore;
         // Scala da 6,6 a 8,0: fascia ideale 7,0–7,4, accettabile 6,8–7,8.
         const posizione = x => limita((x - 6.6) / (8.0 - 6.6) * 100);
         const ideale = v >= 7.0 && v <= 7.4, accettabile = v >= 6.8 && v <= 7.8;
-        const opOss = op('ossigeno'), oss = opOss && prodottiOperazione(opOss).find(p => p.categoria === 'ossigeno');
+
         return {
             etichetta: "pH dell'acqua", icona: iconaOperazione(opPh), colore, copre: ['ph', 'ossigeno'],
             valore: f.ph(v), unita: '', stato: ideale ? '' : accettabile ? 'attenzione' : 'allarme',
             quando: 'misurato ' + quantoFa(misure[0].data),
             barra: { tipo: 'scala', valore: posizione(v), fascia: [posizione(7.0), posizione(7.4)] },
             dettagli: [
-                { etichetta: 'Valore ideale', valore: '7,0 – 7,4' },
                 { etichetta: 'Stato', valore: ideale ? 'Nella norma' : accettabile ? 'Da tenere d’occhio' : 'Da correggere' },
+                acqua ? { etichetta: 'Acqua', valore: acqua } : { etichetta: 'Valore ideale', valore: '7,0 – 7,4' },
                 oss ? { etichetta: 'Ossigeno', valore: f.quantita(analisiScorta(oss).giacenza, oss.unita || 'l') } : null
             ].filter(Boolean),
             punti: misure.slice(0, 12).reverse().map(m => ({ x: new Date(m.data), y: m.valore })),
+            pagina: { nome: 'operazione', id: opPh.id }
+        };
+    }
+
+    // Senza misure del pH: il riquadro mostra l'acqua della piscina letta dalla caldaia.
+    if (opPh && acqua) {
+        return {
+            etichetta: "Acqua della piscina", icona: 'termometro', colore, copre: ['ossigeno'],
+            valore: new Intl.NumberFormat('it-IT', { maximumFractionDigits: 1 }).format(eta.valori.piscina_temp), unita: '°C',
+            quando: 'letta ' + quandoLettura(eta.momento),
+            dettagli: [
+                eta.valori.piscina_richiesta != null ? { etichetta: 'Richiesta', valore: gradi(eta.valori.piscina_richiesta) } : null,
+                eta.testi?.piscina_stato ? { etichetta: 'Stato', valore: eta.testi.piscina_stato } : null,
+                oss ? { etichetta: 'Ossigeno', valore: f.quantita(analisiScorta(oss).giacenza, oss.unita || 'l') } : null
+            ].filter(Boolean),
             pagina: { nome: 'operazione', id: opPh.id }
         };
     }
