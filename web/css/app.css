@@ -1042,3 +1042,14 @@ button.stanza-eta:active { transform: scale(.97); }
     border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); font-size: 17px; font-weight: 600; color: var(--testo); }
 .caldaia-dettagli-apri .icona { color: var(--secondario); }
 .cw b.cw-testo { font-size: 18px; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Impianti collegati alla caldaia: riquadri acceso/spento, come gli accessori dell'app Casa */
+.griglia-impianti-eta { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.impianto-eta { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border-radius: 16px; background: var(--cella); box-shadow: var(--ombra); }
+.impianto-eta-icona { width: 34px; height: 34px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--secondario); background: var(--riempimento); }
+.impianto-eta-testi { display: flex; flex-direction: column; min-width: 0; }
+.impianto-eta-testi b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.impianto-eta-testi small { font-size: 12px; color: var(--secondario); }
+.impianto-eta.acceso { background: color-mix(in srgb, var(--verde) 10%, var(--cella)); }
+.impianto-eta.acceso .impianto-eta-icona { color: #fff; background: var(--verde); }
+.impianto-eta.acceso small { color: var(--verde); font-weight: 600; }

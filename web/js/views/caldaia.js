@@ -139,6 +139,17 @@ export const CaldaiaPagina = {
           </template>
         </template>
 
+        <!-- Impianti collegati al pannello: acceso o spento (UTA, VMC, pompa di calore, acqua calda…) -->
+        <template v-if="s && impianti.length">
+          <div class="titolo-sezione"><h2>Impianti</h2><span>{{ testoImpiantiAccesi }}</span></div>
+          <div class="griglia-impianti-eta">
+            <div v-for="i in impianti" :key="i.k" class="impianto-eta" :class="{ acceso: i.acceso }">
+              <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
+              <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.acceso ? 'Acceso' : 'Spento' }}</small></span>
+            </div>
+          </div>
+        </template>
+
         <!-- Consumo di pellet giorno per giorno (contatore della caldaia) -->
         <template v-if="s">
           <div class="titolo-sezione"><h2>Consumo di pellet</h2><span v-if="mediaConsumo">media {{ f.numero(mediaConsumo) }} kg al giorno</span></div>
@@ -240,6 +251,18 @@ export const CaldaiaPagina = {
                 stanze: variabili.filter(v => v.gruppo === 'stanze_' + id && v.chiave.endsWith('_temp')).sort((a, b) => a.ordine - b.ordine)
                     .map(v => { const k = v.chiave.slice('stanza_'.length, -'_temp'.length); return { k, nome: v.nome, accesa: acceso(this.s.testi['stanza_' + k + '_stato']) }; })
             })).filter(p => p.stanze.length);
+        },
+        /// Impianti del gruppo "impianti" nell'elenco dei valori, con il loro simbolo.
+        impianti() {
+            if (!this.s) return [];
+            const ICONE = { uta_stato: 'ventola', vmc_stato: 'vento', pdc_abilitata: 'pdc', acs_circolazione: 'ciclo', acs_carico: 'goccia', caldaia_pompa: 'fiamma' };
+            return (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'impianti' && this.s.testi[v.chiave] !== undefined)
+                .sort((a, b) => a.ordine - b.ordine)
+                .map(v => ({ k: v.chiave, nome: v.nome, icona: ICONE[v.chiave] ?? 'accensione', acceso: acceso(this.s.testi[v.chiave]) }));
+        },
+        testoImpiantiAccesi() {
+            const n = this.impianti.filter(i => i.acceso).length;
+            return n === 0 ? 'tutti spenti' : n === 1 ? '1 acceso' : `${n} accesi`;
         },
         testoAccese() {
             const n = this.piani.flatMap(p => p.stanze).filter(x => x.accesa).length;
