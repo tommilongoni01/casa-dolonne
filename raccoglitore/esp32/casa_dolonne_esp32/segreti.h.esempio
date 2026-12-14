@@ -1,0 +1,7 @@
+// Copia questo file in "segreti.h" (stessa cartella) e completa i valori. segreti.h NON va su GitHub.
+#pragma once
+#define SUPABASE_URL "https://xxxxxxxx.supabase.co"
+#define CHIAVE_PUBBLICA "sb_publishable_..."          // la chiave pubblica della web app (web/js/config.js)
+#define CHIAVE_CALDAIA "..."                         // chiave del raccoglitore (Vault 'caldaia_chiave')
+#define IP_CALDAIA "192.168.1.10"                    // pannello ETAtouch nella rete dello chalet
+#define PASSWORD_CONFIGURAZIONE "..."                // password della rete CasaDolonne-ESP32 (almeno 8 caratteri)

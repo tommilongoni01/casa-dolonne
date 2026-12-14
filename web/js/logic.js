@@ -501,6 +501,20 @@ export function avvisi({ sezione = null } = {}) {
             });
         }
     }
+    // Raccoglitore fisso allo chalet (ESP32): se non invia letture da più di 2 ore qualcosa non va
+    // (corrente, Wi-Fi, caldaia). Le letture dal Mac si fermano quando si parte: lì nessun avviso.
+    const st = db.caldaia_stato?.[0];
+    if (caldaia && (!sezione || sezione.id === caldaia.id) && st?.momento && /esp32/i.test(st.fonte ?? '')) {
+        const ore = Math.floor((Date.now() - new Date(st.momento)) / 3600000);
+        if (ore >= 2) {
+            elenco.push({
+                id: 'caldaia-silenzio', gravita: 'inScadenza', icona: 'avviso',
+                titolo: `Caldaia: nessuna lettura da ${ore >= 48 ? Math.floor(ore / 24) + ' giorni' : ore + ' ore'}`,
+                dettaglio: 'Controlla che la scheda ESP32 allo chalet sia accesa e collegata al Wi-Fi',
+                data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id }
+            });
+        }
+    }
     // Promemoria del backup (solo nella home e per chi può modificare): dopo 30 giorni dall'ultimo.
     if (!sezione && stato.modo === 'supabase' && puoModificare()) {
         const ultimo = db.impostazioni.find(r => r.chiave === 'backup')?.valore?.data;

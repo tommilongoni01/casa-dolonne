@@ -11,3 +11,4 @@ xcuserdata/
 supabase/*-registri.sql
 supabase/*-storico-*.sql
 supabase/*-privato.sql
+raccoglitore/esp32/**/segreti.h
