@@ -94,3 +94,9 @@ export function dimensioneFile(byte) {
     if (byte < 1024 * 1024) return `${numero(byte / 1024)} KB`;
     return `${numero(byte / 1024 / 1024)} MB`;
 }
+
+/// Etichette brevi per gli assi dei grafici: "12 dic" oppure, per periodi lunghi, "dic 26".
+const fGiornoMese = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
+const fMeseAnno = new Intl.DateTimeFormat('it-IT', { month: 'short', year: '2-digit' });
+export const giornoMese = d => fGiornoMese.format(new Date(d));
+export const meseAnno = d => fMeseAnno.format(new Date(d));

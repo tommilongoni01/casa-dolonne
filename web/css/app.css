@@ -454,6 +454,10 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: 14px; font-va
 .grafico-borsa svg { width: 100%; display: block; overflow: visible; cursor: crosshair; }
 .grafico-borsa-linea { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 .grafico-borsa-media { stroke: var(--secondario); stroke-width: 1; stroke-dasharray: 2 4; opacity: .7; }
+.grafico-borsa-secondaria { fill: none; stroke: var(--secondario); stroke-width: 1.4; stroke-dasharray: 4 4; opacity: .8; }
+.borsa-legenda { display: flex; gap: 14px; margin: 6px 16px 0; font-size: 12px; color: var(--secondario); }
+.borsa-legenda i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--secondario); vertical-align: middle; margin-right: 5px; }
+.borsa-legenda i.tratteggiata { border-top-style: dashed; }
 .grafico-unita { font-weight: 600; }
 .grafico-borsa-cursore { stroke: var(--secondario); stroke-width: 1; }
 .barre-gruppo { max-width: 56px; gap: 1px; }

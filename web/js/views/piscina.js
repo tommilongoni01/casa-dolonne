@@ -4,7 +4,7 @@ import { db } from '../store.js';
 import { backend } from '../backend.js';
 import * as f from '../format.js';
 import { operazioniDi, prodottiOperazione, analisiScorta, quantitaScorta } from '../logic.js';
-import { statoCaldaia, quandoLettura } from './caldaia.js';
+import { statoCaldaia, quandoLettura, campiona } from './caldaia.js';
 
 const AZZURRO = '#32ADE6';
 const gradi = (v, d = 1) => new Intl.NumberFormat('it-IT', { maximumFractionDigits: d }).format(v) + ' °C';
@@ -38,11 +38,19 @@ export const PanoramicaPiscina = {
       <div class="titolo-sezione"><h2>Andamento</h2><span>ultimi 30 giorni</span></div>
       <div class="scheda-borsa">
         <div class="segmenti"><button v-for="x in serieDisponibili" :key="x.id" :class="{ attivo: serieScelta.id === x.id }" @click="serie = x.id">{{ x.nome }}</button></div>
-        <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="serieScelta.id === 'ossigeno'"
-                      :formato="serieScelta.formato" :unita="serieScelta.unita" :formato-x="d => f.dataBreve(f.isoGiorno(d))" :quante-x="4"/>
+        <div v-if="punti.length > 1" class="borsa-testa">
+          <small>{{ testa.etichetta }}</small>
+          <b>{{ testa.valore }}</b>
+          <span v-if="testa.dettaglio" class="borsa-variazione">{{ testa.dettaglio }}</span>
+        </div>
+        <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="serieScelta.id === 'ossigeno'" tempo
+                      :pausa="serieScelta.id === 'acqua' ? 18 * 3600000 : undefined"
+                      :formato="serieScelta.asse" :unita="serieScelta.unita" :formato-x="f.giornoMese" :quante-x="4" @scorri="i => scelto = i"/>
         <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Servono almeno due valori negli ultimi 30 giorni.' }}</p>
+        <p v-if="punti.length > 1 && serieScelta.id === 'acqua'" class="borsa-nota">Media ogni 6 ore. Tocca il grafico per leggere un momento.</p>
       </div>`,
-    data() { return { serie: 'acqua', letture: [], caricamento: false }; },
+    data() { return { serie: 'acqua', letture: [], caricamento: false, scelto: null }; },
+    watch: { serie() { this.scelto = null; } },
     computed: {
         operazione() { return tipo => operazioniDi(this.sezione).find(o => o.tipo === tipo); },
         acqua() {
@@ -67,17 +75,24 @@ export const PanoramicaPiscina = {
         },
         serieDisponibili() {
             return [
-                { id: 'acqua', nome: 'Acqua', colore: AZZURRO, unita: '°C', formato: v => f.numero(Math.round(v * 10) / 10) },
-                { id: 'ph', nome: 'pH', colore: '#34C759', unita: 'pH', formato: v => f.ph(v) },
-                this.prodottoOssigeno ? { id: 'ossigeno', nome: 'Ossigeno', colore: '#30B0C7', unita: this.prodottoOssigeno.unita || 'l', formato: v => f.numero(Math.round(v)) } : null
+                { id: 'acqua', nome: 'Acqua', colore: AZZURRO, unita: '°C', asse: v => f.numero(Math.round(v)), formato: v => gradi(v) },
+                { id: 'ph', nome: 'pH', colore: '#34C759', unita: 'pH', asse: v => f.ph(v), formato: v => f.ph(v) },
+                this.prodottoOssigeno ? { id: 'ossigeno', nome: 'Ossigeno', colore: '#30B0C7', unita: this.prodottoOssigeno.unita || 'l',
+                                          asse: v => f.numero(Math.round(v)), formato: v => f.numero(Math.round(v)) + ' ' + (this.prodottoOssigeno.unita || 'l') } : null
             ].filter(Boolean);
         },
         serieScelta() { return this.serieDisponibili.find(x => x.id === this.serie) ?? this.serieDisponibili[0]; },
+        /// Sopra il grafico: l'ultimo valore (con minimo e massimo dei 30 giorni) o quello del punto toccato.
+        testa() {
+            const x = this.serieScelta, p = this.scelto !== null ? this.punti[this.scelto] : null;
+            if (p) return { etichetta: f.dataBreve(f.isoGiorno(p.x)) + (x.id === 'acqua' ? ' · media di 6 ore' : ''), valore: x.formato(p.y), dettaglio: '' };
+            const v = this.punti.map(q => q.y), ultimo = this.punti.at(-1);
+            return { etichetta: 'Ultimo valore · ' + f.dataBreve(f.isoGiorno(ultimo.x)), valore: x.formato(ultimo.y),
+                     dettaglio: `min ${x.formato(Math.min(...v))} · max ${x.formato(Math.max(...v))} in 30 giorni` };
+        },
         punti() {
             const da = Date.now() - 30 * 86400000;
-            if (this.serieScelta.id === 'acqua') {
-                return this.letture.filter(l => l.valori?.piscina_temp != null).map(l => ({ x: new Date(l.momento), y: Number(l.valori.piscina_temp) }));
-            }
+            if (this.serieScelta.id === 'acqua') return campiona(this.letture, 'piscina_temp', 360);
             if (this.serieScelta.id === 'ph') {
                 return [...this.misure].reverse().filter(m => f.giorno(m.data) >= da).map(m => ({ x: f.giorno(m.data), y: m.valore }));
             }

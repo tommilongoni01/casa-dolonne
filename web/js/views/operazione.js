@@ -602,12 +602,21 @@ export const DepositoPellet = {
         <!-- Le letture arrivano dalla caldaia; a mano solo quando nessun dispositivo è allo chalet -->
         <Riga v-if="puoModificare()" azione icona="righello" titolo="Lettura a mano" @click="lettura = {}"/>
       </Gruppo>
-      <Gruppo v-if="letture.length > 1" titolo="Andamento del deposito"
-              :nota="Number(prodotto.scorta_minima) > 0 ? 'La linea tratteggiata è la scorta minima.' : ''" nota-sempre>
-        <Grafico :serie="[{ nome: 'Deposito', colore: 'var(--arancione)', punti: punti }]"
-                 :formato-y="v => f.numero(v) + ' kg'" :min-y="0" :max-y="3600"
-                 :riferimento="Number(prodotto.scorta_minima) > 0 ? prodotto.scorta_minima * 100 : null" valori/>
-      </Gruppo>
+      <template v-if="letture.length > 1">
+        <div class="titolo-sezione"><h2>Andamento del silo</h2></div>
+        <div class="scheda-borsa">
+          <div class="borsa-testa">
+            <small>{{ testaSilo.etichetta }}</small>
+            <b>{{ testaSilo.valore }}</b>
+            <span v-if="testaSilo.dettaglio" class="borsa-variazione">{{ testaSilo.dettaglio }}</span>
+          </div>
+          <GraficoBorsa v-if="punti.length > 1" :punti="punti" colore="#FF9500" tempo :media="scortaMinimaKg"
+                        :formato="v => f.numero(Math.round(v))" unita="kg" :formato-x="d => giorniSilo && giorniSilo <= 90 ? f.giornoMese(d) : f.meseAnno(d)" :quante-x="4" @scorri="i => sceltoSilo = i"/>
+          <p v-else class="borsa-nota">Nessuna lettura in questo periodo.</p>
+          <div class="segmenti segmenti-intervallo"><button v-for="[g, nome] in PERIODI_SILO" :key="g" :class="{ attivo: giorniSilo === g }" @click="giorniSilo = g">{{ nome }}</button></div>
+          <p class="borsa-nota">{{ scortaMinimaKg ? 'La linea tratteggiata è la scorta minima. ' : '' }}Tocca il grafico per leggere una lettura.</p>
+        </div>
+      </template>
       <Gruppo v-if="letture.length" titolo="Letture del deposito">
         <RigaScorrevole v-for="(l, i) in (tutti ? letture : letture.slice(0, 1))" :key="l.id" tabella="letture_deposito" :id="l.id" cosa="la lettura" @modifica="lettura = { voce: l }">
           <Riga :titolo="f.dataOra(l.momento)" :sottotitolo="descriviLettura(l)"
@@ -632,8 +641,10 @@ export const DepositoPellet = {
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
-    data() { return { lettura: null, tutti: false, b: {} }; },
+    data() { return { lettura: null, tutti: false, b: {}, giorniSilo: 90, sceltoSilo: null,
+                      PERIODI_SILO: [[30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
     watch: {
+        giorniSilo() { this.sceltoSilo = null; },
         lettura(v) {
             if (!v) return;
             const l = v.voce ?? {};
@@ -647,7 +658,19 @@ export const DepositoPellet = {
         operazionePellet() { return operazioneDiProdotto(this.prodotto); },
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
         basso() { return sottoScorta(this.prodotto); },
-        punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); }
+        punti() {
+            const da = this.giorniSilo ? Date.now() - this.giorniSilo * 86400000 : 0;
+            return [...this.letture].reverse().filter(l => new Date(l.momento) >= da).map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
+        },
+        scortaMinimaKg() { return Number(this.prodotto.scorta_minima) > 0 ? this.prodotto.scorta_minima * 100 : null; },
+        /// Sopra il grafico: l'ultima lettura o quella toccata.
+        testaSilo() {
+            const p = this.sceltoSilo !== null ? this.punti[this.sceltoSilo] : null;
+            if (p) return { etichetta: f.dataOra(p.x.toISOString()), valore: f.quantita(p.y, 'kg'), dettaglio: '' };
+            const ultima = this.letture[0];
+            return { etichetta: 'Ultima lettura · ' + f.dataOra(ultima.momento), valore: f.quantita(ultima.kg, 'kg'),
+                     dettaglio: this.scortaMinimaKg ? 'scorta minima ' + f.quantita(this.scortaMinimaKg, 'kg') : '' };
+        }
     },
     methods: {
         puoModificare, quantitaScorta, calcoliCarico, apri, descriviStanze,

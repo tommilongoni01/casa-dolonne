@@ -61,6 +61,13 @@ function creaSupabase() {
         async leggiDal(tabella, colonna, da) {
             return controlla(await client.from(tabella).select('*').gte(colonna, da).order(colonna).limit(10000));
         },
+        /// Backup automatici salvati dal server ogni 15 minuti (senza i dati, solo l'elenco), dal più recente.
+        async elencoBackupAutomatici() {
+            return controlla(await client.from('backup_automatici').select('id, momento, righe').order('momento', { ascending: false }).limit(500));
+        },
+        async backupAutomatico(id) {
+            return controlla(await client.from('backup_automatici').select('momento, dati').eq('id', id).single());
+        },
         async salva(tabella, riga) {
             const record = { ...riga };
             if (tabella !== 'membri' && !record.id) record.id = nuovoId();

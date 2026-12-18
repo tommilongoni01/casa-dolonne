@@ -3,7 +3,7 @@ import { db, stato, salva, elimina, esci, puoModificare } from '../store.js';
 import { nav, pila, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
 import { backend } from '../backend.js';
 import { inizializzaDati } from '../seed.js';
-import { creaBackup, apriBackup, salvaFile, segnaBackup, ultimoBackup, GIORNI_PROMEMORIA } from '../backup.js';
+import { creaBackup, apriBackup, salvaFile, segnaBackup, ultimoBackup, scaricaBackupAutomatico, GIORNI_PROMEMORIA } from '../backup.js';
 import * as f from '../format.js';
 
 export const Impostazioni = {
@@ -124,6 +124,22 @@ export const BackupPagina = {
           </template>
         </template>
 
+        <!-- Copie salvate dal server ogni 15 minuti (aggiornamento 34) -->
+        <Gruppo v-if="stato.modo === 'supabase'" titolo="Backup automatici" :nota="notaAutomatici" nota-sempre>
+          <template v-if="automaticoPronto">
+            <Riga icona="spuntaCerchio" colore="var(--verde)" :titolo="automaticoPronto.nome" :sottotitolo="dimensione(automaticoPronto.blob.size)"/>
+            <Riga azione icona="importa" titolo="Salva questa copia" @click="salvaAutomatico"/>
+            <Riga azione icona="chiudi" titolo="Annulla" @click="automaticoPronto = null"/>
+          </template>
+          <template v-else>
+            <Riga v-if="!automatici.length" :titolo="automaticiCaricati ? 'Ancora nessun backup automatico' : 'Caricamento…'" class="secondario"/>
+            <Riga v-for="b in (tuttiAutomatici ? automatici : automatici.slice(0, 5))" :key="b.id" icona="orologio"
+                  :titolo="b.id === inPreparazione ? 'Preparazione…' : f.dataOra(b.momento)" :sottotitolo="f.numero(b.righe) + ' righe'" freccia
+                  @click="preparaAutomatico(b)"/>
+            <RigaEspandi v-if="automatici.length > 5" :totale="automatici.length" v-model:aperto="tuttiAutomatici"/>
+          </template>
+        </Gruppo>
+
         <Gruppo titolo="Consulta un backup" nota="Apri un file di backup salvato in precedenza: i dati si vedono in sola lettura, senza modificare quelli condivisi.">
           <label class="riga toccabile azione"><span class="riga-icona"><Icona nome="libro"/></span>
             <span class="riga-testi"><span class="riga-titolo">{{ apertura || 'Apri un backup…' }}</span></span>
@@ -131,7 +147,15 @@ export const BackupPagina = {
           </label>
         </Gruppo>
       </Pagina>`,
-    data() { return { avanzamento: '', pronto: null, apertura: '' }; },
+    data() {
+        return { avanzamento: '', pronto: null, apertura: '',
+                 automatici: [], automaticiCaricati: false, tuttiAutomatici: false, inPreparazione: null, automaticoPronto: null };
+    },
+    async mounted() {
+        if (stato.modo !== 'supabase') return;
+        try { this.automatici = await backend.elencoBackupAutomatici(); } catch (e) { console.warn(e); }
+        finally { this.automaticiCaricati = true; }
+    },
     computed: {
         ultimo() { return ultimoBackup(); },
         notaUltimo() {
@@ -139,6 +163,10 @@ export const BackupPagina = {
             const giorni = f.giorniTrascorsi(this.ultimo.data);
             return giorni > GIORNI_PROMEMORIA ? `Sono passati ${giorni} giorni: è il momento di farne uno nuovo.`
                 : `Il promemoria compare nella home dopo ${GIORNI_PROMEMORIA} giorni dall'ultimo backup.`;
+        },
+        notaAutomatici() {
+            return 'Il server salva una copia dei dati ogni 15 minuti, solo se qualcosa è cambiato: tutte quelle degli ultimi 2 giorni, '
+                + 'poi una al giorno per 60 giorni. Tocca una copia per scaricarla e riaprirla qui in sola lettura (senza PDF e foto).';
         },
         notaPronto() {
             return /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1
@@ -156,6 +184,17 @@ export const BackupPagina = {
         async salvaPronto() {
             if (!await salvaFile(this.pronto.blob, this.pronto.nome)) return;
             try { await segnaBackup(); } catch (e) { console.warn(e); }
+        },
+        /// Prima si prepara lo ZIP, poi si salva con un secondo tocco (Safari condivide solo subito dopo un gesto).
+        async preparaAutomatico(b) {
+            if (this.inPreparazione) return;
+            this.inPreparazione = b.id;
+            try { this.automaticoPronto = await scaricaBackupAutomatico(b.id); }
+            catch (e) { alert('Copia non scaricata: ' + e.message); }
+            finally { this.inPreparazione = null; }
+        },
+        async salvaAutomatico() {
+            if (await salvaFile(this.automaticoPronto.blob, this.automaticoPronto.nome)) this.automaticoPronto = null;
         },
         async apri(file) {
             if (!file) return;

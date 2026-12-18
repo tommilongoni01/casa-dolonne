@@ -44,9 +44,31 @@ const acceso = testo => /^(on\b|riscald)/i.test(String(testo ?? '').trim());
 const SERIE = [
     { id: 'caldaia', nome: 'Caldaia', chiave: 'caldaia_temp', unita: '°C', colore: ARANCIONE },
     { id: 'puffer', nome: 'Puffer', chiave: 'puffer_1', unita: '°C', colore: '#FF3B30' },
+    { id: 'acs', nome: 'Acqua', chiave: 'acs_sopra', unita: '°C', colore: '#FF2D55' },
     { id: 'esterno', nome: 'Esterno', chiave: 'esterna', unita: '°C', colore: '#0A84FF', decimali: 1 }
 ];
-const PERIODI = [[1, '24 ore'], [7, '7 giorni'], [30, '30 giorni']];
+/// Periodi del grafico: giorni, nome e ogni quanti minuti si fa la media delle letture (una ogni 10 minuti).
+const PERIODI = [{ giorni: 1, nome: '24 ore', minuti: 20 }, { giorni: 7, nome: '7 giorni', minuti: 120 }, { giorni: 30, nome: '30 giorni', minuti: 360 }];
+
+/// Medie a intervalli regolari: linee pulite e leggere anche su 30 giorni.
+/// Ogni punto sta a metà del suo intervallo; gli intervalli senza letture mancano (e la linea si interrompe).
+export function campiona(letture, chiave, minuti) {
+    const passo = minuti * 60000, gruppi = new Map();
+    for (const l of letture) {
+        const grezzo = l.valori?.[chiave], v = Number(grezzo);
+        if (grezzo === undefined || grezzo === null || !isFinite(v)) continue;
+        const b = Math.floor(new Date(l.momento).getTime() / passo), g = gruppi.get(b) ?? { somma: 0, n: 0 };
+        g.somma += v; g.n++; gruppi.set(b, g);
+    }
+    return [...gruppi].sort((a, b) => a[0] - b[0]).map(([b, g]) => ({ x: new Date((b + 0.5) * passo), y: g.somma / g.n }));
+}
+const gradi = (v, d = 1) => v === null || v === undefined || !isFinite(v) ? '–'
+    : new Intl.NumberFormat('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v) + ' °C';
+/// "oggi 14:20", "ieri 9:00", "12 dic 18:00"
+function quandoPunto(d) {
+    const g = f.isoGiorno(d), oggi = f.isoGiorno(new Date()), ieri = f.isoGiorno(new Date(Date.now() - 86400000));
+    return `${g === oggi ? 'oggi' : g === ieri ? 'ieri' : f.dataBreve(g)} ${f.ora(d)}`;
+}
 
 /// Consumo di pellet giorno per giorno dal contatore "consumo totale" della caldaia: ogni aumento del contatore
 /// va al giorno della lettura; tra due letture lontane più di 6 ore (nessuno allo chalet) il consumo non si attribuisce.
@@ -169,10 +191,16 @@ export const CaldaiaPagina = {
           <div class="titolo-sezione"><h2>Andamento</h2></div>
           <div class="scheda-borsa">
             <div class="segmenti"><button v-for="x in SERIE" :key="x.id" :class="{ attivo: serie === x.id }" @click="serie = x.id">{{ x.nome }}</button></div>
-            <div class="segmenti"><button v-for="[g, nome] in PERIODI" :key="g" :class="{ attivo: giorni === g }" @click="giorni = g">{{ nome }}</button></div>
-            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="false"
-                          :formato="v => f.numero(Math.round(v))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4"/>
+            <div class="borsa-testa">
+              <small>{{ testa.etichetta }}</small>
+              <b>{{ testa.valore }}</b>
+              <span v-if="testa.dettaglio" class="borsa-variazione">{{ testa.dettaglio }}</span>
+            </div>
+            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="false" tempo :pausa="periodo.minuti * 180000"
+                          :formato="v => f.numero(Math.round(v))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4" @scorri="i => scelto = i"/>
             <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Servono almeno due letture in questo periodo.' }}</p>
+            <div class="segmenti segmenti-intervallo"><button v-for="p in PERIODI" :key="p.giorni" :class="{ attivo: giorni === p.giorni }" @click="giorni = p.giorni">{{ p.nome }}</button></div>
+            <p class="borsa-nota">{{ periodo.giorni === 1 ? 'Media ogni 20 minuti' : periodo.giorni === 7 ? 'Media ogni 2 ore' : 'Media ogni 6 ore' }}; la linea si interrompe quando non arrivano letture. Tocca il grafico per leggere un momento.</p>
           </div>
 
           <!-- Dettagli tecnici: chiusi di default -->
@@ -222,19 +250,24 @@ export const CaldaiaPagina = {
 
         <!-- Grafico di una stanza -->
         <Foglio v-if="stanzaScelta" :titolo="stanzaScelta.nome" solo-chiudi @annulla="stanzaScelta = null">
-          <div class="numeri-chiave compatti">
-            <div><small>Adesso</small><b>{{ mostra(s, 'stanza_' + stanzaScelta.k + '_temp', 1) }}</b></div>
-            <div><small>Richiesta</small><b>{{ mostra(s, 'stanza_' + stanzaScelta.k + '_richiesta', 1) }}</b></div>
-          </div>
-          <div class="scheda-borsa" style="margin-top:12px">
-            <GraficoBorsa v-if="puntiStanza.length > 1" :punti="puntiStanza" colore="#FF9500" :zero="false"
-                          :formato="v => f.numero(Math.round(v * 10) / 10)" unita="°C" :formato-x="d => f.dataBreve(f.isoGiorno(d))" :quante-x="4"/>
+          <div class="scheda-borsa">
+            <div class="borsa-testa">
+              <small>{{ testaStanza.etichetta }}</small>
+              <b>{{ testaStanza.valore }}</b>
+              <span class="borsa-variazione">{{ testaStanza.dettaglio }}</span>
+            </div>
+            <GraficoBorsa v-if="puntiStanza.length > 1" :punti="puntiStanza" :secondaria="richiestaStanza" colore="#FF9500" :zero="false" tempo :pausa="3 * 3600000"
+                          :formato="v => f.numero(Math.round(v))" unita="°C" :formato-x="f.giornoMese" :quante-x="4" @scorri="i => sceltoStanza = i"/>
             <p v-else class="borsa-nota">Il grafico si riempie con le prossime letture.</p>
+            <div v-if="puntiStanza.length > 1" class="borsa-legenda"><span><i style="border-color: #FF9500"></i>Temperatura</span><span><i class="tratteggiata"></i>Richiesta</span></div>
+            <p class="borsa-nota">Ultimi 7 giorni, media di ogni ora.</p>
           </div>
-          <p class="nota-caldaia">{{ s.testi['stanza_' + stanzaScelta.k + '_stato'] }} · ultimi 7 giorni</p>
         </Foglio>
       </Pagina>`,
-    data() { return { colore: ARANCIONE, SERIE, PERIODI, serie: 'caldaia', giorni: 7, letture: [], caricamento: false, dettagli: false, stanzaScelta: null }; },
+    data() {
+        return { colore: ARANCIONE, SERIE, PERIODI, serie: 'caldaia', giorni: 7, letture: [], caricamento: false, dettagli: false,
+                 stanzaScelta: null, scelto: null, sceltoStanza: null };
+    },
     computed: {
         s() { return statoCaldaia(); },
         accesa() { return /riscald|accension/i.test(this.s?.testi?.caldaia_stato ?? ''); },
@@ -301,17 +334,34 @@ export const CaldaiaPagina = {
             return valori.length ? Math.round(valori.reduce((t, v) => t + v, 0) / valori.length) : null;
         },
         serieScelta() { return SERIE.find(x => x.id === this.serie); },
-        punti() {
-            const k = this.serieScelta.chiave, da = Date.now() - this.giorni * 86400000;
-            return this.letture.filter(l => l.valori?.[k] !== undefined && new Date(l.momento) >= da).map(l => ({ x: new Date(l.momento), y: Number(l.valori[k]) }));
+        periodo() { return PERIODI.find(p => p.giorni === this.giorni); },
+        lettureDi() { return giorni => { const da = Date.now() - giorni * 86400000; return this.letture.filter(l => new Date(l.momento) >= da); }; },
+        punti() { return campiona(this.lettureDi(this.giorni), this.serieScelta.chiave, this.periodo.minuti); },
+        /// Sopra il grafico: il valore di adesso (con minima e massima del periodo) o quello del punto toccato.
+        testa() {
+            const d = this.serieScelta.decimali ?? 0, p = this.scelto !== null ? this.punti[this.scelto] : null;
+            if (p) return { etichetta: quandoPunto(p.x), valore: gradi(p.y, d), dettaglio: 'media di ' + (this.periodo.minuti < 60 ? this.periodo.minuti + ' minuti' : this.periodo.minuti / 60 + ' ore') };
+            const v = this.punti.map(x => x.y);
+            return { etichetta: 'Adesso', valore: mostra(this.s, this.serieScelta.chiave, d),
+                     dettaglio: v.length > 1 ? `min ${gradi(Math.min(...v), 0)} · max ${gradi(Math.max(...v), 0)} in ${this.periodo.nome}` : '' };
         },
-        puntiStanza() {
-            const k = 'stanza_' + this.stanzaScelta.k + '_temp', da = Date.now() - 7 * 86400000;
-            return this.letture.filter(l => l.valori?.[k] !== undefined && new Date(l.momento) >= da).map(l => ({ x: new Date(l.momento), y: Number(l.valori[k]) }));
+        puntiStanza() { return campiona(this.lettureDi(7), 'stanza_' + this.stanzaScelta.k + '_temp', 60); },
+        richiestaStanza() { return campiona(this.lettureDi(7), 'stanza_' + this.stanzaScelta.k + '_richiesta', 60); },
+        testaStanza() {
+            const k = this.stanzaScelta.k, p = this.sceltoStanza !== null ? this.puntiStanza[this.sceltoStanza] : null;
+            if (p) {
+                const r = this.richiestaStanza.find(x => +x.x === +p.x);
+                return { etichetta: quandoPunto(p.x), valore: gradi(p.y), dettaglio: r ? 'richiesti ' + gradi(r.y, 0) : '' };
+            }
+            return { etichetta: 'Adesso · ' + (this.s.testi['stanza_' + k + '_stato'] || '–'), valore: mostra(this.s, 'stanza_' + k + '_temp', 1),
+                     dettaglio: 'richiesti ' + mostra(this.s, 'stanza_' + k + '_richiesta', 0) };
         }
     },
     // Si caricano una volta gli ultimi 30 giorni: bastano per grafici, stanze e consumo.
-    watch: { 's.momento': { immediate: true, handler(v) { if (v) this.carica(); } } },
+    watch: {
+        's.momento': { immediate: true, handler(v) { if (v) this.carica(); } },
+        serie() { this.scelto = null; }, giorni() { this.scelto = null; }, stanzaScelta() { this.sceltoStanza = null; }
+    },
     methods: {
         mostra, acceso, quandoLettura, apri,
         kw: w => w === undefined || w === null ? '–' : f.numero(Math.round(w / 100) / 10) + ' kW',
@@ -321,7 +371,7 @@ export const CaldaiaPagina = {
             return `hsl(${Math.round(220 - p * 220)} 75% 52%)`;
         },
         dataErrore: t => t ? f.dataBreve(t.slice(0, 10)) : '–',
-        etichettaX(d) { return this.giorni === 1 ? f.ora(d) : f.dataBreve(f.isoGiorno(d)); },
+        etichettaX(d) { return this.giorni === 1 ? f.ora(d) : f.giornoMese(d); },
         async carica() {
             this.caricamento = true;
             try { this.letture = await backend.leggiDal('caldaia_letture', 'momento', new Date(Date.now() - 30 * 86400000).toISOString()); }

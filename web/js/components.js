@@ -697,7 +697,10 @@ export const GraficoBorsa = {
              zero: { type: Boolean, default: true },   // false: l'asse parte vicino al valore più basso (es. prezzo)
              unita: String,                            // unità dell'asse, scritta sopra i valori (es. kWh)
              formatoX: Function,                       // etichette dell'asse orizzontale (predefinito: "gen 26")
-             quanteX: Number },                        // quante etichette sull'asse orizzontale (predefinito: 6, o 4 se stretto)
+             quanteX: Number,                          // quante etichette sull'asse orizzontale (predefinito: 6, o 4 se stretto)
+             tempo: Boolean,                           // asse orizzontale in proporzione al tempo (x: Date), non un punto ogni tanto spazio
+             pausa: Number,                            // con tempo: oltre questi millisecondi senza dati la linea si interrompe
+             secondaria: Array },                      // con tempo: seconda linea tratteggiata [{ x: Date, y }] (es. temperatura richiesta)
     emits: ['scorri'],
     template: `
       <div class="grafico-borsa">
@@ -716,6 +719,7 @@ export const GraficoBorsa = {
           <text v-if="unita" :x="L - 2" :y="y(tacche.at(-1)) - 10" text-anchor="end" class="grafico-etichetta grafico-unita">{{ unita }}</text>
           <path v-for="(tratto, i) in tratti" :key="'a' + i" :d="area(tratto)" :fill="'url(#' + idSfumatura + ')'"/>
           <path v-for="(tratto, i) in tratti" :key="'l' + i" :d="linea(tratto)" :stroke="colore" class="grafico-borsa-linea"/>
+          <path v-if="lineaSecondaria" :d="lineaSecondaria" class="grafico-borsa-secondaria"/>
           <line v-if="media != null && media > 0" :x1="0" :x2="larghezzaPiano" :y1="y(media)" :y2="y(media)" class="grafico-borsa-media"/>
           <text v-for="(e, i) in etichetteX" :key="'x' + i" :x="e.x" :y="altezza - 4" :text-anchor="e.ancora" class="grafico-etichetta">{{ e.testo }}</text>
           <g v-if="scelto !== null && punti[scelto]">
@@ -734,22 +738,42 @@ export const GraficoBorsa = {
     unmounted() { this.osservatore?.disconnect(); },
     watch: { punti() { this.scelto = null; } },
     computed: {
-        valori() { return this.punti.map(p => p.y).filter(v => v !== null && v !== undefined); },
+        valori() {
+            return [...this.punti, ...(this.tempo ? this.secondaria ?? [] : [])].map(p => p.y).filter(v => v !== null && v !== undefined);
+        },
+        /// Con tempo: inizio e fine dell'asse orizzontale (millisecondi).
+        estremi() {
+            const t = this.punti.map(p => +p.x);
+            return t.length ? { da: Math.min(...t), a: Math.max(...t) } : { da: 0, a: 1 };
+        },
+        lineaSecondaria() {
+            if (!this.tempo || !this.secondaria?.length) return '';
+            const { da, a } = this.estremi;
+            return this.secondaria.filter(p => p.y !== null && p.y !== undefined && +p.x >= da && +p.x <= a)
+                .map((p, k) => `${k ? 'L' : 'M'}${this.xTempo(+p.x).toFixed(1)},${this.y(p.y).toFixed(1)}`).join(' ');
+        },
         /// Larghezza del piano (a destra c'è l'asse dei valori).
         larghezzaPiano() { return this.L - 8 - Math.max(...this.tacche.map(t => this.formato(t).length)) * 6.4; },
         passo() {
             const valori = [...this.valori, ...(this.media ? [this.media] : [])];
             const max = Math.max(this.zero ? 1 : 0, ...valori), minimo = this.zero ? 0 : Math.min(...valori);
-            const grezzo = Math.max((max - minimo) / 4, max * 0.02, 1e-6), ordine = 10 ** Math.floor(Math.log10(grezzo));
+            const grezzo = Math.max((max - minimo) / 4, Math.abs(max) * 0.02, 1e-6), ordine = 10 ** Math.floor(Math.log10(grezzo));
             const passo = [1, 2, 2.5, 5, 10].map(m => m * ordine).find(v => v >= grezzo);
-            const min = this.zero ? 0 : Math.max(0, Math.floor(minimo / passo) * passo - passo);
+            // Sotto zero solo se ci sono valori negativi (es. temperatura esterna).
+            const min = this.zero ? 0 : minimo < 0 ? Math.floor(minimo / passo) * passo : Math.max(0, Math.floor(minimo / passo) * passo - passo);
             return { passo, min, max: Math.ceil(max / passo) * passo + (this.zero ? 0 : passo) };
         },
         tacche() { const t = []; for (let v = this.passo.min; v <= this.passo.max + this.passo.passo / 2; v += this.passo.passo) t.push(Math.round(v * 1000) / 1000); return t; },
         /// Tratti continui di punti con dato (un mese mancante interrompe la linea).
         tratti() {
             const tratti = []; let corrente = [];
-            this.punti.forEach((p, i) => { if (p.y === null || p.y === undefined) { if (corrente.length) tratti.push(corrente); corrente = []; } else corrente.push(i); });
+            this.punti.forEach((p, i) => {
+                if (p.y === null || p.y === undefined) { if (corrente.length) tratti.push(corrente); corrente = []; return; }
+                // Asse del tempo: un buco nei dati più lungo della pausa interrompe la linea.
+                const prima = corrente.at(-1);
+                if (this.tempo && this.pausa && prima !== undefined && p.x - this.punti[prima].x > this.pausa) { tratti.push(corrente); corrente = []; }
+                corrente.push(i);
+            });
             if (corrente.length) tratti.push(corrente);
             return tratti;
         },
@@ -760,11 +784,23 @@ export const GraficoBorsa = {
             const f = new Intl.DateTimeFormat('it-IT', { month: 'short', year: '2-digit' });
             const indici = [...new Set(Array.from({ length: quante }, (_, k) => Math.round(k * (n - 1) / Math.max(1, quante - 1))))];
             const testo = this.formatoX ?? (d => f.format(d));
+            if (this.tempo) {
+                // Etichette a distanze di tempo uguali.
+                const { da, a } = this.estremi;
+                return Array.from({ length: quante }, (_, k) => {
+                    const t = da + k * (a - da) / Math.max(1, quante - 1);
+                    return { x: this.xTempo(t), testo: testo(new Date(t)), ancora: k === 0 ? 'start' : k === quante - 1 ? 'end' : 'middle' };
+                });
+            }
             return indici.map((i, k) => ({ x: this.x(i), testo: testo(this.punti[i].x), ancora: k === 0 ? 'start' : k === indici.length - 1 ? 'end' : 'middle' }));
         }
     },
     methods: {
-        x(i) { const n = this.punti.length; return n > 1 ? 4 + i / (n - 1) * (this.larghezzaPiano - 8) : this.larghezzaPiano / 2; },
+        x(i) {
+            if (this.tempo) return this.xTempo(+this.punti[i].x);
+            const n = this.punti.length; return n > 1 ? 4 + i / (n - 1) * (this.larghezzaPiano - 8) : this.larghezzaPiano / 2;
+        },
+        xTempo(t) { const { da, a } = this.estremi; return a > da ? 4 + (t - da) / (a - da) * (this.larghezzaPiano - 8) : this.larghezzaPiano / 2; },
         y(v) { const { min, max } = this.passo; return 24 + (1 - (v - min) / (max - min || 1)) * (this.altezza - 48); },
         linea(indici) { return indici.map((i, k) => `${k ? 'L' : 'M'}${this.x(i).toFixed(1)},${this.y(this.punti[i].y).toFixed(1)}`).join(' ') + (indici.length === 1 ? ' h1' : ''); },
         area(indici) {
@@ -775,7 +811,12 @@ export const GraficoBorsa = {
             const r = e.currentTarget.getBoundingClientRect();
             const px = (e.clientX - r.left) / r.width * this.L, n = this.punti.length;
             if (!n) return;
-            const i = Math.max(0, Math.min(n - 1, Math.round((px - 4) / Math.max(1, this.larghezzaPiano - 8) * (n - 1))));
+            let i = Math.max(0, Math.min(n - 1, Math.round((px - 4) / Math.max(1, this.larghezzaPiano - 8) * (n - 1))));
+            if (this.tempo) {
+                // Il punto più vicino nel tempo al dito.
+                const { da, a } = this.estremi, t = da + (px - 4) / Math.max(1, this.larghezzaPiano - 8) * (a - da);
+                i = this.punti.reduce((m, p, k) => Math.abs(p.x - t) < Math.abs(this.punti[m].x - t) ? k : m, 0);
+            }
             if (i !== this.scelto) { this.scelto = i; this.$emit('scorri', i); }
         },
         lascia() { if (this.scelto !== null) { this.scelto = null; this.$emit('scorri', null); } }
