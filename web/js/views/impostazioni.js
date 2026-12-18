@@ -124,7 +124,7 @@ export const BackupPagina = {
           </template>
         </template>
 
-        <!-- Copie salvate dal server ogni 15 minuti (aggiornamento 34) -->
+        <!-- Copie salvate dal server ogni 15 giorni (aggiornamento 34) -->
         <Gruppo v-if="stato.modo === 'supabase'" titolo="Backup automatici" :nota="notaAutomatici" nota-sempre>
           <template v-if="automaticoPronto">
             <Riga icona="spuntaCerchio" colore="var(--verde)" :titolo="automaticoPronto.nome" :sottotitolo="dimensione(automaticoPronto.blob.size)"/>
@@ -165,8 +165,8 @@ export const BackupPagina = {
                 : `Il promemoria compare nella home dopo ${GIORNI_PROMEMORIA} giorni dall'ultimo backup.`;
         },
         notaAutomatici() {
-            return 'Il server salva una copia dei dati ogni 15 minuti, solo se qualcosa è cambiato: tutte quelle degli ultimi 2 giorni, '
-                + 'poi una al giorno per 60 giorni. Tocca una copia per scaricarla e riaprirla qui in sola lettura (senza PDF e foto).';
+            return 'Il server salva da solo una copia dei dati ogni 15 giorni (il 1° e il 16 del mese) e tiene le ultime 24, circa un anno. '
+                + 'Tocca una copia per scaricarla e riaprirla qui in sola lettura. Non contiene PDF, foto e allegati: per quelli serve il backup completo qui sopra.';
         },
         notaPronto() {
             return /iPad|iPhone|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1

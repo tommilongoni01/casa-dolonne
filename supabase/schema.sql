@@ -625,16 +625,16 @@ grant execute on function caldaia_elenco(text) to anon, authenticated;
 grant execute on function caldaia_ricevi(text, jsonb, text, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
--- Backup automatico ogni 15 minuti (pg_cron), solo se qualcosa è cambiato.
--- Contiene i dati scritti dalla famiglia (non i PDF e le foto, non le tabelle riempite in automatico
--- da fotovoltaico e caldaia, che nessuno può modificare dall'app).
--- Si tengono: tutti quelli degli ultimi 2 giorni, poi l'ultimo di ogni giorno per 60 giorni.
+-- Backup automatico ogni 15 giorni (pg_cron: il 1° e il 16 di ogni mese, di notte).
+-- Contiene tutti i dati dell'app, compresi fotovoltaico e stato della caldaia; non i PDF e le foto
+-- e non lo storico delle letture della caldaia (ogni 10 minuti: troppo grande da copiare ogni volta).
+-- Si tengono gli ultimi 24 backup (circa un anno).
 -- Si leggono dall'app (Impostazioni → Backup); li scrive solo la funzione qui sotto.
 -- ---------------------------------------------------------------------
 create table if not exists backup_automatici (
     id bigint generated always as identity primary key,
     momento timestamptz not null default now(),
-    impronta text not null,          -- md5 dei dati: se non cambia, non si salva un nuovo backup
+    impronta text not null,          -- md5 dei dati, per capire se due backup sono uguali
     righe int not null default 0,
     dati jsonb not null              -- { "tabella": [righe], … }
 );
@@ -649,21 +649,14 @@ declare
     tabelle text[] := array[
         'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'svuotamenti_cenere',
-        'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento'];
+        'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
+        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato'];
     t text;
     parte jsonb;
     tutto jsonb := '{}';
     n int := 0;
     nuova text;
 begin
-    -- Pulizia: dopo 2 giorni resta solo l'ultimo backup di ogni giorno, dopo 60 giorni niente.
-    delete from backup_automatici where momento < now() - interval '60 days';
-    delete from backup_automatici b
-     where b.momento < now() - interval '2 days'
-       and exists (select 1 from backup_automatici c
-                    where (c.momento at time zone 'Europe/Rome')::date = (b.momento at time zone 'Europe/Rome')::date
-                      and c.momento > b.momento);
-
     foreach t in array tabelle loop
         continue when to_regclass('public.' || t) is null;
         -- Righe in un ordine fisso: la stessa tabella dà sempre la stessa impronta.
@@ -673,8 +666,9 @@ begin
     end loop;
 
     nuova := md5(tutto::text);
-    if nuova = (select impronta from backup_automatici order by momento desc limit 1) then return 'invariato'; end if;
     insert into backup_automatici (impronta, righe, dati) values (nuova, n, tutto);
+    -- Pulizia: restano gli ultimi 24 backup.
+    delete from backup_automatici where id not in (select id from backup_automatici order by momento desc limit 24);
     return 'salvato (' || n || ' righe)';
 end $$;
 revoke all on function backup_automatico() from public, anon, authenticated;
@@ -682,7 +676,7 @@ revoke all on function backup_automatico() from public, anon, authenticated;
 do $$
 begin
     perform cron.unschedule('backup') where exists (select 1 from cron.job where jobname = 'backup');
-    perform cron.schedule('backup', '*/15 * * * *', 'select public.backup_automatico()');
+    perform cron.schedule('backup', '0 2 1,16 * *', 'select public.backup_automatico()');
 end $$;
 
 -- ---------------------------------------------------------------------

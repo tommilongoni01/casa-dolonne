@@ -107,8 +107,8 @@ export async function creaBackup(avanzamento = () => {}) {
     return { blob, nome: `Casa Dolonne backup ${giornoFile(creato)}.zip`, file: voci.length, mancanti };
 }
 
-/// Tabelle riempite in automatico (fotovoltaico, caldaia): non sono nei backup automatici perché nessuno le modifica
-/// dall'app; nello ZIP di un backup automatico si aggiungono quelle di adesso, così l'app riaperta è completa.
+/// Tabelle riempite in automatico (fotovoltaico, caldaia): ci sono nei backup automatici; se un backup non le avesse,
+/// nello ZIP si aggiungono quelle di adesso, così l'app riaperta è completa.
 const TABELLE_AUTOMATICHE = ['fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato'];
 
 /// ZIP di un backup automatico del server (stesso formato del backup completo, senza i file allegati).
@@ -120,7 +120,7 @@ export async function scaricaBackupAutomatico(id) {
     const dati = { app: 'Casa Dolonne', versione: VERSIONE, creato: creato.toISOString(), autore, tabelle, file: [] };
     const zip = [
         { nome: 'LEGGIMI.txt', dati: leggimi(creato, autore, tabelle, 0, []) + '\r\nBACKUP AUTOMATICO: contiene i dati di quel momento, ma non i PDF, le foto e gli allegati\r\n'
-            + '(per quelli serve il backup completo). Fotovoltaico e caldaia sono quelli del giorno in cui è stato scaricato.\r\n' },
+            + '(per quelli serve il backup completo) e lo storico delle letture della caldaia.\r\n' },
         { nome: 'dati.json', dati: JSON.stringify(dati) },
         ...Object.keys(tabelle).filter(t => tabelle[t].length).map(t => ({ nome: `tabelle/${t}.csv`, dati: csv(tabelle[t]) }))
     ];
