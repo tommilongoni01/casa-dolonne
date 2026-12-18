@@ -12,3 +12,6 @@ supabase/*-registri.sql
 supabase/*-storico-*.sql
 supabase/*-privato.sql
 raccoglitore/esp32/**/segreti.h
+
+# File creati dalla compilazione della ESP32
+raccoglitore/esp32/**/build/
