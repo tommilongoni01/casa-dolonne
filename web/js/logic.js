@@ -93,6 +93,21 @@ export function descriviStanze(stanze) {
     return stanze?.piscina === 'on' ? (accese.length ? testo + ' · Piscina' : 'Solo Piscina') : testo;
 }
 
+/// Stanze del riscaldamento divise per piano, per segnarle a mano in una lettura del deposito.
+/// Vengono dall'elenco dei valori della caldaia (gruppi "stanze_pt", "stanze_p1", "stanze_pi"); se manca,
+/// dalle stanze già salvate nelle letture. Esempio: [{ nome: 'Piano Terra', stanze: [{ chiave: 'sala', nome: 'Sala' }] }].
+export function stanzePerPiano() {
+    const variabili = (db.caldaia_variabili ?? []).filter(v => /^stanze_/.test(v.gruppo ?? '') && v.chiave.endsWith('_temp'))
+        .sort((a, b) => a.ordine - b.ordine);
+    const chiave = v => v.chiave.slice('stanza_'.length, -'_temp'.length);
+    const piani = [['pt', 'Piano Terra'], ['p1', 'Piano Primo'], ['pi', 'Piano Interrato']]
+        .map(([id, nome]) => ({ nome, stanze: variabili.filter(v => v.gruppo === 'stanze_' + id).map(v => ({ chiave: chiave(v), nome: v.nome })) }))
+        .filter(p => p.stanze.length);
+    if (piani.length) return piani;
+    const note = new Set(db.letture_deposito.flatMap(l => Object.keys(l.stanze ?? {})).filter(k => k !== 'piscina'));
+    return note.size ? [{ nome: 'Stanze', stanze: [...note].sort().map(k => ({ chiave: k, nome: k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ') })) }] : [];
+}
+
 const isoLocale = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function movimentiDi(prodotto) {

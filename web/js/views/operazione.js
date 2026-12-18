@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze
+    prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze, stanzePerPiano
 } from '../logic.js';
 
 // ---------------------------------------------------------------------
@@ -635,25 +635,38 @@ export const DepositoPellet = {
           <CampoData v-model="b.momento" etichetta="Data e ora" con-ora/>
           <CampoNumero v-model="b.kg" etichetta="Pellet nel deposito" unita="kg"/>
         </Gruppo>
-        <Gruppo v-if="lettura.voce && descriviStanze(lettura.voce.stanze)" titolo="Riscaldamento" nota="Stanze accese in quel momento, lette dal pannello della caldaia.">
-          <Riga titolo="Accese" :valore="descriviStanze(lettura.voce.stanze)"/>
-        </Gruppo>
+        <template v-if="piani.length">
+          <Gruppo v-for="(piano, n) in piani" :key="piano.nome" :titolo="n === 0 ? 'Riscaldamento · ' + piano.nome : piano.nome"
+                  :nota="n === 0 ? 'Le stanze accese in quel momento. Nelle letture automatiche le segna la caldaia; a mano le scegli tu.' : ''">
+            <Interruttore v-for="st in piano.stanze" :key="st.chiave" :etichetta="st.nome"
+                          :model-value="b.stanze[st.chiave] === 'on'" @update:model-value="v => b.stanze[st.chiave] = v ? 'on' : 'off'"/>
+          </Gruppo>
+          <Gruppo :nota="descriviStanze(b.stanze)">
+            <Interruttore etichetta="Piscina" :model-value="b.stanze.piscina === 'on'" @update:model-value="v => b.stanze.piscina = v ? 'on' : 'off'"/>
+          </Gruppo>
+        </template>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
-    data() { return { lettura: null, tutti: false, b: {}, giorniSilo: 90, sceltoSilo: null,
+    data() { return { lettura: null, tutti: false, b: {}, stanzeVuote: null, giorniSilo: 90, sceltoSilo: null,
                       PERIODI_SILO: [[30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
     watch: {
         giorniSilo() { this.sceltoSilo = null; },
         lettura(v) {
             if (!v) return;
             const l = v.voce ?? {};
-            // Nuova lettura: data e ora di adesso.
-            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, note: l.note ?? '' };
+            // Nuova lettura: data e ora di adesso, stanze come nell'ultima lettura (di solito non cambiano).
+            const stanze = { ...(v.voce ? l.stanze : this.letture[0]?.stanze) };
+            for (const piano of this.piani) for (const st of piano.stanze) stanze[st.chiave] ??= 'off';
+            stanze.piscina ??= 'off';
+            // Lettura vecchia senza stanze: si salvano solo se le cambi, per non segnarla "Tutto spento".
+            this.stanzeVuote = v.voce && !Object.keys(l.stanze ?? {}).length ? JSON.stringify(stanze) : null;
+            this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, note: l.note ?? '', stanze };
         }
     },
     computed: {
         letture() { return lettureDeposito(this.prodotto); },
+        piani() { return stanzePerPiano(); },
         carico() { return movimentiDi(this.prodotto).find(m => m.tipo === 'acquisto') ?? null; },
         operazionePellet() { return operazioneDiProdotto(this.prodotto); },
         giacenza() { return analisiScorta(this.prodotto).giacenza; },
@@ -684,7 +697,8 @@ export const DepositoPellet = {
         },
         async salvaLettura() {
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
-                                             momento: this.b.momento, kg: this.b.kg, note: this.b.note.trim() });
+                                             momento: this.b.momento, kg: this.b.kg, note: this.b.note.trim(),
+                                             ...(this.piani.length && JSON.stringify(this.b.stanze) !== this.stanzeVuote ? { stanze: this.b.stanze } : {}) });
             this.lettura = null;
         },
         async eliminaLettura() {
