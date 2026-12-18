@@ -531,6 +531,20 @@ begin
     return (select coalesce(jsonb_agg(jsonb_build_object('k', v.chiave, 'uri', v.uri) order by v.ordine), '[]') from caldaia_variabili v);
 end $$;
 
+-- Stanze accese secondo il pannello: { "sala": "on", "studio": "off", …, "piscina": "on" }.
+-- Dai testi "stanza_<nome>_stato" (On / Riscaldare = accesa) e dallo stato del riscaldamento della piscina.
+create or replace function caldaia_stanze(testi jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+    select coalesce(jsonb_object_agg(nome, stato), '{}') from (
+        select substring(key from '^stanza_(.*)_stato$') as nome,
+               case when trim(value) ~* '^(on\y|riscald)' then 'on' else 'off' end as stato
+          from jsonb_each_text(coalesce(testi, '{}')) where key ~ '^stanza_.*_stato$'
+        union all
+        select 'piscina', case when trim(testi ->> 'piscina_stato') ~* '^(carica$|riscald)' then 'on' else 'off' end
+         where testi ? 'piscina_stato'
+    ) s
+$$;
+
 -- Riceve le risposte del pannello così come arrivano (XML) e le salva.
 -- letture: [{ "k": "caldaia_temp", "x": "<?xml …><eta …><value … unit=\"°C\" scaleFactor=\"10\" …>700</value></eta>" }]
 -- errori: la risposta di /user/errors (XML), facoltativa.
@@ -595,13 +609,13 @@ begin
     where id = 1;
     insert into caldaia_letture (valori, testi) values (val, txt);
 
-    -- Deposito del pellet: una lettura automatica ogni 3 ore, con lo stato attuale delle stanze.
+    -- Deposito del pellet: una lettura automatica ogni 3 ore, con le stanze accese in quel momento (dal pannello).
     kg := (val ->> 'deposito_scorta')::numeric;
     select id into pellet from prodotti where categoria = 'pellet' order by ordine limit 1;
     if kg is not null and pellet is not null and not exists (
         select 1 from letture_deposito where prodotto_id = pellet and momento > now() - interval '3 hours') then
         insert into letture_deposito (prodotto_id, momento, kg, stanze, note)
-        values (pellet, now(), round(kg), coalesce((select stanze from riscaldamento order by momento desc limit 1), '{}'), 'Lettura automatica dalla caldaia');
+        values (pellet, now(), round(kg), caldaia_stanze(txt), 'Lettura automatica dalla caldaia');
     end if;
     return 'ok ' || (select count(*) from jsonb_object_keys(val)) || ' valori, ' || jsonb_array_length(elenco_errori) || ' errori';
 end $$;

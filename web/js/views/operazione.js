@@ -11,7 +11,7 @@ import {
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
-    prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO
+    prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze
 } from '../logic.js';
 
 // ---------------------------------------------------------------------
@@ -626,6 +626,9 @@ export const DepositoPellet = {
           <CampoData v-model="b.momento" etichetta="Data e ora" con-ora/>
           <CampoNumero v-model="b.kg" etichetta="Pellet nel deposito" unita="kg"/>
         </Gruppo>
+        <Gruppo v-if="lettura.voce && descriviStanze(lettura.voce.stanze)" titolo="Riscaldamento" nota="Stanze accese in quel momento, lette dal pannello della caldaia.">
+          <Riga titolo="Accese" :valore="descriviStanze(lettura.voce.stanze)"/>
+        </Gruppo>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
@@ -647,10 +650,15 @@ export const DepositoPellet = {
         punti() { return [...this.letture].reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })); }
     },
     methods: {
-        puoModificare, quantitaScorta, calcoliCarico, apri,
+        puoModificare, quantitaScorta, calcoliCarico, apri, descriviStanze,
         /// Consumo rispetto alla lettura precedente (positivo = pellet bruciato).
         delta(i) { const prima = this.letture[i + 1]; return prima ? Number(prima.kg) - Number(this.letture[i].kg) : null; },
-        descriviLettura: l => l.note || '',
+        /// Sotto la data: le stanze accese in quel momento (letture automatiche), altrimenti le note.
+        descriviLettura(l) {
+            const stanze = descriviStanze(l.stanze);
+            if (!stanze) return l.note || '';
+            return l.note && l.note !== 'Lettura automatica dalla caldaia' ? stanze + ' · ' + l.note : stanze;
+        },
         async salvaLettura() {
             await salva('letture_deposito', { ...(this.lettura.voce ?? {}), id: this.lettura.voce?.id, prodotto_id: this.prodotto.id,
                                              momento: this.b.momento, kg: this.b.kg, note: this.b.note.trim() });

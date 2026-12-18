@@ -62,6 +62,37 @@ export const quantitaScorta = (p, valore) => quantita(Number(valore) * unitaScor
 export const lettureDeposito = prodotto => db.letture_deposito.filter(l => l.prodotto_id === prodotto.id)
     .sort((a, b) => b.momento.localeCompare(a.momento));
 
+/// Stanze accese al momento di una lettura del deposito. Le letture automatiche salvano lo stato dal pannello
+/// della caldaia ({ sala: 'on', studio: 'off', …, piscina: 'on' }); nomi e piani vengono dall'elenco dei valori.
+/// Un piano con tutte le stanze accese si chiama per nome. Esempi: "Piano Primo, Sala · Piscina", "Tutto spento".
+export function descriviStanze(stanze) {
+    const voci = Object.entries(stanze ?? {}).filter(([k]) => k !== 'piscina');
+    if (!voci.length && !stanze?.piscina) return '';
+    const variabili = (db.caldaia_variabili ?? []).filter(v => /^stanze_/.test(v.gruppo ?? '') && v.chiave.endsWith('_temp'))
+        .sort((a, b) => a.ordine - b.ordine);
+    const chiave = v => v.chiave.slice('stanza_'.length, -'_temp'.length);
+    const nomeDi = k => variabili.find(v => chiave(v) === k)?.nome ?? k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ');
+    const posizione = k => { const i = variabili.findIndex(v => chiave(v) === k); return i < 0 ? 999 : i; };
+    const accese = voci.filter(([, st]) => st === 'on').map(([k]) => k).sort((a, b) => posizione(a) - posizione(b));
+    let testo;
+    if (!accese.length) testo = 'Tutto spento';
+    else if (accese.length === voci.length && voci.length > 1) testo = 'Tutto acceso';
+    else {
+        const parti = [];
+        let restanti = accese;
+        // Piani interi (con più di una stanza) al posto dell'elenco delle loro stanze.
+        for (const [id, nome] of [['p1', 'Piano Primo'], ['pi', 'Piano Interrato']]) {
+            const delPiano = variabili.filter(v => v.gruppo === 'stanze_' + id).map(chiave);
+            if (delPiano.length > 1 && delPiano.every(k => accese.includes(k))) {
+                parti.push(nome);
+                restanti = restanti.filter(k => !delPiano.includes(k));
+            }
+        }
+        testo = [...parti, ...restanti.map(nomeDi)].join(', ');
+    }
+    return stanze?.piscina === 'on' ? (accese.length ? testo + ' · Piscina' : 'Solo Piscina') : testo;
+}
+
 const isoLocale = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function movimentiDi(prodotto) {
