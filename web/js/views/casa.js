@@ -16,6 +16,7 @@ import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { statoCaldaia, quandoLettura } from './caldaia.js';
 import { PanoramicaPiscina } from './piscina.js';
 import { SchedaChiusura } from './chiusura.js';
+import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -116,6 +117,13 @@ const PilloleStato = {
                 elenco.push({ id: 'ossigeno', nome: 'Ossigeno piscina', icona: iconaOperazione(oo), colore: coloreImpianto(oo.sezione_id), punti: puntiOss,
                     valore: f.quantita(litri, oss.unita || 'l'), nota: minimo ? `Scorta minima ${f.quantita(minimo, oss.unita || 'l')}` : '',
                     stato: minimo > 0 && litri <= minimo ? 'attenzione' : '', pagine: pagineOperazione(oo) });
+            }
+            // Luci esterne CAME (lette dalla ESP32): quante accese e quali.
+            const sl = statoLuci();
+            if (sl.luci.length) {
+                elenco.push({ id: 'luci', nome: 'Luci esterne', icona: 'lampadina', colore: sl.accese.length ? GIALLO_LUCE : 'var(--secondario)',
+                    valore: testoLuci(sl.accese.length), nota: sl.ferma ? 'lettura ferma' : sl.accese.map(l => l.nome).join(', ') || sl.luci.length + ' luci',
+                    stato: sl.ferma ? 'attenzione' : '', pagine: [{ nome: 'luci' }] });
             }
             return elenco;
         }

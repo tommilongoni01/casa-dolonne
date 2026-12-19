@@ -660,6 +660,76 @@ grant execute on function caldaia_elenco(text) to anon, authenticated;
 grant execute on function caldaia_ricevi(text, jsonb, text, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
+-- Luci CAME Domotic (sola lettura): la ESP32 allo chalet chiede al server CAME l'elenco delle luci
+-- (solo accesso, light_list_req, uscita: nessun comando) e invia la risposta così com'è a luci_ricevi.
+-- "luci" è lo stato attuale; "luci_eventi" ogni accensione e spegnimento (per "accesa da" e lo storico).
+-- ---------------------------------------------------------------------
+create table if not exists luci (
+    act_id int primary key,
+    nome text not null default '',
+    acceso boolean not null default false,
+    dal timestamptz,                 -- da quando è in questo stato (accesa / spenta)
+    letto timestamptz,               -- ultima lettura dal server CAME
+    ordine int not null default 0
+);
+create table if not exists luci_eventi (
+    id bigint generated always as identity primary key,
+    act_id int not null,
+    acceso boolean not null,
+    momento timestamptz not null default now()
+);
+create index if not exists luci_eventi_momento on luci_eventi (momento);
+
+-- I familiari leggono; nessuno scrive dall'app (scrive solo luci_ricevi).
+do $$
+declare tabella text;
+begin
+    foreach tabella in array array['luci', 'luci_eventi'] loop
+        execute format('alter table %I enable row level security', tabella);
+        execute format('drop policy if exists "lettura familiari" on %I', tabella);
+        execute format('create policy "lettura familiari" on %I for select using (is_membro())', tabella);
+    end loop;
+    begin alter publication supabase_realtime add table luci; exception when duplicate_object then null; end;
+end $$;
+
+-- Risposta del server CAME a light_list_req: { "cmd_name": "light_list_resp", "array": [{ "act_id": 1, "name": "…", "status": 0 }, …] }.
+-- Stessa chiave del raccoglitore della caldaia.
+create or replace function luci_ricevi(chiave text, risposta jsonb, fonte text default '') returns text
+language plpgsql security definer set search_path = public as $$
+declare
+    e jsonb;
+    lid int;
+    acc boolean;
+    prima luci%rowtype;
+    n int := 0;
+    accese int := 0;
+begin
+    if not caldaia_chiave_valida(chiave) then raise exception 'Chiave non valida'; end if;
+    if jsonb_typeof(risposta -> 'array') <> 'array' then raise exception 'Risposta senza elenco delle luci'; end if;
+    for e in select * from jsonb_array_elements(risposta -> 'array') loop
+        continue when (e ->> 'act_id') is null;
+        lid := (e ->> 'act_id')::int;
+        acc := coalesce((e ->> 'status')::int, 0) <> 0;
+        select * into prima from luci where act_id = lid;
+        if not found then
+            insert into luci (act_id, nome, acceso, dal, letto, ordine) values (lid, coalesce(e ->> 'name', ''), acc, now(), now(), lid);
+            insert into luci_eventi (act_id, acceso) values (lid, acc);
+        elsif prima.acceso <> acc then
+            update luci set acceso = acc, dal = now(), letto = now(), nome = coalesce(e ->> 'name', nome) where act_id = lid;
+            insert into luci_eventi (act_id, acceso) values (lid, acc);
+        else
+            update luci set letto = now(), nome = coalesce(e ->> 'name', nome) where act_id = lid;
+        end if;
+        n := n + 1;
+        if acc then accese := accese + 1; end if;
+    end loop;
+    delete from luci_eventi where momento < now() - interval '400 days';
+    return format('ok: %s luci, %s accese', n, accese);
+end $$;
+revoke execute on function luci_ricevi(text, jsonb, text) from public;
+grant execute on function luci_ricevi(text, jsonb, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- Backup automatico ogni 15 giorni (pg_cron: il 1° e il 16 di ogni mese, di notte).
 -- Contiene tutti i dati dell'app, compresi fotovoltaico e stato della caldaia; non i PDF e le foto
 -- e non lo storico delle letture della caldaia (ogni 10 minuti: troppo grande da copiare ogni volta).
@@ -685,7 +755,7 @@ declare
         'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'svuotamenti_cenere',
         'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci'];
+        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'luci_eventi'];
     t text;
     parte jsonb;
     tutto jsonb := '{}';

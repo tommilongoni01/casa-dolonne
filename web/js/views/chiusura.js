@@ -4,6 +4,8 @@
 import { db, salva, salvaMolti, elimina, aggiornaTabella, puoModificare } from '../store.js';
 import { backend } from '../backend.js';
 import * as f from '../format.js';
+import { apri } from '../nav.js';
+import { statoLuci, GIALLO_LUCE } from './luci.js';
 
 /// Lista proposta la prima volta (poi chi può modificare la cambia dall'app).
 const VOCI_PROPOSTE = [
@@ -132,6 +134,11 @@ export const ChiusuraPagina = {
             <button v-if="s.fatte" type="button" class="pulsante-testo" @click="ricomincia">Ricomincia</button>
           </div>
 
+          <!-- Dalla lettura automatica: luci esterne rimaste accese -->
+          <Gruppo v-if="!modifica && luciAccese.length">
+            <Riga icona="lampadina" :colore="GIALLO_LUCE" :titolo="luciAccese.length === 1 ? 'Una luce esterna è accesa' : luciAccese.length + ' luci esterne accese'"
+                  :sottotitolo="luciAccese.map(l => l.nome).join(', ')" freccia @click="apri({ nome: 'luci' })"/>
+          </Gruppo>
           <Gruppo v-for="z in zone" :key="z.nome" :titolo="z.nome">
             <template v-if="!modifica">
               <button v-for="v in z.voci" :key="v.id" type="button" class="riga toccabile voce-chiusura" :class="{ fatta: v.fatta_il }"
@@ -177,11 +184,12 @@ export const ChiusuraPagina = {
           <Gruppo v-if="voce.id"><Riga distruttiva titolo="Elimina voce" @click="eliminaVoce"/></Gruppo>
         </Foglio>
       </Pagina>`,
-    data() { return { modifica: false, voce: null }; },
+    data() { return { modifica: false, voce: null, GIALLO_LUCE }; },
     computed: {
         s() { return statoChiusura(); },
         zone() { return zoneChiusura(); },
         nomiZone() { return this.zone.map(z => z.nome); },
+        luciAccese() { return statoLuci().accese; },
         titoloStato() {
             const s = this.s;
             if (s.completa) return 'Casa chiusa';
@@ -196,7 +204,7 @@ export const ChiusuraPagina = {
         }
     },
     methods: {
-        puoModificare, quando, daChi,
+        puoModificare, quando, daChi, apri,
         /// Spunta o toglie la spunta subito sullo schermo, poi la salva (il nome lo mette il server).
         async segna(v) {
             const fatta = !v.fatta_il;

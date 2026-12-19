@@ -35,3 +35,15 @@ La cartella `casa_dolonne_esp32/` contiene il programma. Il file `segreti.h` (ch
 
 - Verso la caldaia solo richieste `GET`; nessuna porta aperta sul router: è la scheda a contattare Supabase, con collegamento cifrato.
 - La chiave del raccoglitore permette solo di inviare letture della caldaia. Per cambiarla: in Supabase `delete from vault.secrets where name = 'caldaia_chiave';`, riesegui l'aggiornamento 32 e aggiorna `segreti.h` (e `~/.casa-dolonne/caldaia.json` sul Mac).
+
+## Luci CAME (sola lettura)
+
+Ogni 2 minuti la scheda chiede al server CAME Domotic (`192.168.1.35`) **solo** l'elenco delle luci: accesso, `light_list_req`, uscita. Nessun comando di accensione o spegnimento è nel programma. La risposta va a Supabase (`luci_ricevi`, aggiornamento 36) quando cambia qualcosa e comunque ogni 30 minuti.
+
+Utente e password **dell'impianto** CAME (quelli scritti nell'app CAME Domotic dentro l'impianto, non l'account CAME) si salvano nella scheda dalla pagina `http://casa-dolonne-esp32.local/luci` (utente `casa`, password: quella della rete CasaDolonne-ESP32). Non sono nel programma né su GitHub.
+
+## Aggiornare il programma senza cavo
+
+Dalla versione "2026-12-19 luci": nella rete dello chalet apri `http://casa-dolonne-esp32.local/aggiorna` (utente `casa`, password della rete CasaDolonne-ESP32), scegli il file `.bin` preparato sul Mac (`casa_dolonne_esp32.ino.bin`, non il `merged`) e premi **Carica e riavvia**. Il Wi-Fi e le credenziali CAME salvati restano.
+
+Per passare a questa versione da quella precedente serve ancora il cavo, una volta: con esptool-js in Chrome si scrive **solo** `casa_dolonne_esp32.ino.bin` all'indirizzo **0x10000** (così il Wi-Fi salvato resta).

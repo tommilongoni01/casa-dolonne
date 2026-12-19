@@ -1088,3 +1088,12 @@ button.stanza-eta:active { transform: scale(.97); }
 .zone-proposte { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 4px 22px; }
 .zone-proposte button { padding: 5px 11px; border-radius: 999px; font-size: 14px; background: var(--riempimento); color: var(--testo); }
 .zone-proposte button.attiva { background: var(--accento); color: #fff; }
+
+/* Luci esterne (CAME, sola lettura) */
+.luci-testa { display: flex; align-items: center; gap: 14px; margin: 4px 0 6px; padding: 16px; border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); }
+.luci-testa-icona { flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--riempimento); color: var(--secondario); transition: background-color .3s, color .3s; }
+.luci-testa.accese .luci-testa-icona { background: #FFB800; color: #fff; box-shadow: 0 0 24px rgba(255, 184, 0, .45); }
+.luci-testa-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.luci-testa-testi b { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+.luci-lettura { margin: 0 16px 22px; font-size: 13px; color: var(--secondario); }
+.luci-lettura.ferma { color: var(--arancione); }
