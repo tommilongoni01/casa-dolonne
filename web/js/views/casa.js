@@ -123,7 +123,7 @@ const PilloleStato = {
             if (sl.luci.length) {
                 elenco.push({ id: 'luci', nome: 'Luci esterne', icona: 'lampadina', colore: sl.accese.length ? GIALLO_LUCE : 'var(--secondario)',
                     valore: testoLuci(sl.accese.length), nota: sl.ferma ? 'lettura ferma' : sl.accese.map(l => l.nome).join(', ') || sl.luci.length + ' luci',
-                    stato: sl.ferma ? 'attenzione' : '', pagine: [{ nome: 'luci' }] });
+                    stato: sl.ferma ? 'attenzione' : '', pagine: [...(giardino() ? [{ nome: 'impianto', id: giardino().id }] : []), { nome: 'luci' }] });
             }
             return elenco;
         }
@@ -867,6 +867,10 @@ export const CasaHome = {
 // Pagina di un impianto
 // ---------------------------------------------------------------------
 const limita = v => Math.max(0, Math.min(100, v));
+/// L'impianto Giardino, che contiene le luci esterne.
+const eGiardino = s => s.icona === 'germoglio' || /giardino/i.test(s.nome ?? '');
+const giardino = () => db.sezioni.find(eGiardino) ?? null;
+
 /// "oggi", "ieri", "5 giorni fa"
 function quantoFa(data) {
     const giorni = f.giorniTrascorsi(data);
@@ -880,6 +884,21 @@ function quantoFa(data) {
 export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
     const colore = COLORE_SEZIONE[sezione.icona] ?? 'var(--accento)';
+
+    // Giardino: luci esterne CAME lette dalla ESP32 (quante accese, quali e da quanto).
+    if (eGiardino(sezione) && db.luci?.length) {
+        const sl = statoLuci();
+        const da = l => f.durata(Date.now() - new Date(l.dal));
+        return {
+            etichetta: 'Luci esterne', icona: 'lampadina', colore: sl.accese.length ? GIALLO_LUCE : colore, copre: [],
+            valore: sl.accese.length ? String(sl.accese.length) : 'Tutte spente', soloTesto: !sl.accese.length,
+            unita: sl.accese.length ? (sl.accese.length === 1 ? 'accesa' : 'accese') + ' su ' + sl.luci.length : '',
+            quando: sl.ferma ? 'lettura ferma' : sl.letto ? 'letta alle ' + f.ora(sl.letto) : '', stato: sl.ferma ? 'attenzione' : '',
+            dettagli: sl.accese.length ? sl.accese.slice(0, 3).map(l => ({ etichetta: l.nome, valore: l.dal ? 'da ' + da(l) : 'accesa' }))
+                : [{ etichetta: 'Luci', valore: String(sl.luci.length) }],
+            pagina: { nome: 'luci', id: sezione.id }
+        };
+    }
 
     if (sezione.icona === 'sole') {
         const stato = db.fotovoltaico_stato?.[0]?.aggiornato ? db.fotovoltaico_stato[0] : null;

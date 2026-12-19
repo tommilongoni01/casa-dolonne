@@ -36,6 +36,7 @@ function periodiAccesa(eventi, luce) {
 }
 
 export const LuciPagina = {
+    props: { id: String },   // l'impianto Giardino da cui si apre (non serve ai dati)
     template: `
       <Pagina titolo="Luci esterne">
         <Vuoto v-if="!s.luci.length" icona="lampadina" titolo="Ancora nessuna lettura"
