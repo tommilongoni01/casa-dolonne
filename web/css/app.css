@@ -478,7 +478,7 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 /* =====================================================================
    Cruscotto della Casa: stato, avvisi, impianti e calendario
    ===================================================================== */
-.cruscotto { display: grid; gap: 22px; margin-top: 4px; }
+.cruscotto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 4px; }
 .cruscotto-stato { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* Due colonne: a sinistra stato, impianti e costi; a destra meteo, da fare e calendario, allineati in alto */
 .pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr; grid-template-areas: "stato calendario" "impianti calendario"; align-items: start; gap: 22px 26px; }
@@ -1057,3 +1057,34 @@ button.stanza-eta:active { transform: scale(.97); }
 .impianto-eta.acceso { background: color-mix(in srgb, var(--verde) 10%, var(--cella)); }
 .impianto-eta.acceso .impianto-eta-icona { color: #fff; background: var(--verde); }
 .impianto-eta.acceso small { color: var(--verde); font-weight: 600; }
+
+/* Chiudi casa: riquadro nella home, anello di avanzamento e voci da spuntare (come Promemoria) */
+.scheda-chiusura { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 12px 16px; border-radius: var(--raggio);
+    background: var(--cella); box-shadow: var(--ombra); text-align: left; color: var(--testo); transition: transform .15s; }
+.scheda-chiusura:active { transform: scale(0.985); }
+.scheda-chiusura-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.scheda-chiusura-testi b { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; }
+.scheda-chiusura-testi .secondario { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.anello-chiusura { position: relative; flex: none; display: inline-grid; place-items: center; color: var(--arancione); }
+.anello-chiusura > svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.anello-chiusura circle { fill: none; stroke-width: 4.5; }
+.anello-fondo { stroke: var(--riempimento); }
+.anello-pieno { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray .45s cubic-bezier(.2,.8,.2,1); }
+.anello-chiusura.completo { color: var(--verde); }
+.anello-chiusura > b { position: relative; font-size: 17px; font-weight: 700; color: var(--testo); font-variant-numeric: tabular-nums; letter-spacing: -0.3px; }
+.anello-chiusura > b small { font-size: 12px; font-weight: 600; color: var(--secondario); }
+.anello-chiusura > .icona { position: relative; display: inline-flex; }
+.chiusura-testa { display: flex; align-items: center; gap: 14px; margin: 4px 0 22px; padding: 14px 16px; border-radius: var(--raggio);
+    background: var(--cella); box-shadow: var(--ombra); }
+.chiusura-testa-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.chiusura-testa-testi b { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+.voce-chiusura { width: 100%; text-align: left; gap: 12px; }
+.spunta-cerchio { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+    border: 1.5px solid var(--terziario); color: #fff; transition: background-color .2s, border-color .2s, transform .2s; }
+.voce-chiusura.fatta .spunta-cerchio { background: var(--verde); border-color: var(--verde); animation: spunta .3s cubic-bezier(.2,.8,.2,1); }
+.voce-chiusura.fatta .riga-titolo { color: var(--secondario); }
+@keyframes spunta { 50% { transform: scale(1.18); } }
+.chiusura-nota { margin: 0 16px 24px; font-size: 13px; }
+.zone-proposte { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 4px 22px; }
+.zone-proposte button { padding: 5px 11px; border-radius: 999px; font-size: 14px; background: var(--riempimento); color: var(--testo); }
+.zone-proposte button.attiva { background: var(--accento); color: #fff; }

@@ -6,7 +6,7 @@ export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato'
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci'
 ];
 
 /// Tabelle con lo storico lungo: non si caricano all'avvio ma per periodo (leggiDal) e vanno nel backup.
@@ -82,6 +82,10 @@ function creaSupabase() {
         async elimina(tabella, id) {
             controlla(await client.from(tabella).delete().eq(chiave(tabella), id));
         },
+        /// Chiusura della casa: spuntare e ricominciare lo può fare ogni familiare (funzioni del server),
+        /// modificare le voci solo chi può modificare. Il nome di chi spunta lo mette il server.
+        async segnaChiusura(id, fatta) { controlla(await client.rpc('chiusura_segna', { voce: id, fatta })); },
+        async azzeraChiusura() { controlla(await client.rpc('chiusura_azzera')); },
         async carica(file, percorso) {
             controlla(await client.storage.from(BUCKET).upload(percorso, file, {
                 upsert: true, contentType: file.type || undefined
@@ -185,6 +189,15 @@ function creaProva() {
             for (const [figlia, campo] of figli) dati[figlia] = righe(figlia).filter(r => r[campo] !== id);
             scrivi();
         },
+        async segnaChiusura(id, fatta) {
+            const voce = righe('chiusura_voci').find(r => r.id === id);
+            if (voce) Object.assign(voce, { fatta_il: fatta ? new Date().toISOString() : null, fatta_da: fatta ? 'Prova' : '' });
+            scrivi();
+        },
+        async azzeraChiusura() {
+            for (const voce of righe('chiusura_voci')) Object.assign(voce, { fatta_il: null, fatta_da: '' });
+            scrivi();
+        },
         async carica(file, percorso) {
             // In prova i file caricati restano solo finché la pagina è aperta.
             fileTemporanei.set(percorso, URL.createObjectURL(file));
@@ -232,6 +245,7 @@ function creaBackup(tabelle, file) {
             return structuredClone((tabelle[tabella] ?? []).filter(r => r[colonna] >= da).sort((a, b) => String(a[colonna]).localeCompare(String(b[colonna]))));
         },
         salva: solaLettura, salvaMolti: solaLettura, elimina: solaLettura, carica: solaLettura, rimuoviFile: solaLettura,
+        segnaChiusura: solaLettura, azzeraChiusura: solaLettura,
         inviaCodice: solaLettura, verificaCodice: solaLettura,
         async esci() {},
         async url(percorso) {

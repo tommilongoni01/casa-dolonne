@@ -12,6 +12,7 @@ import * as casa from './views/casa.js';
 import * as contatti from './views/contatti.js';
 import * as impostazioni from './views/impostazioni.js';
 import * as caldaia from './views/caldaia.js';
+import * as chiusura from './views/chiusura.js';
 
 // Errori visibili sullo schermo: utili quando l'app è installata sulla Home e non c'è la console.
 const riquadroErrori = document.getElementById('errori');
@@ -47,7 +48,8 @@ const PAGINE = {
     costi: casa.CostiPagina,
     produzione: casa.ProduzionePagina,
     backup: impostazioni.BackupPagina,
-    caldaia: caldaia.CaldaiaPagina
+    caldaia: caldaia.CaldaiaPagina,
+    chiusura: chiusura.ChiusuraPagina
 };
 
 const ETICHETTE = {

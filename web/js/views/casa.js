@@ -15,6 +15,7 @@ import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } fr
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { statoCaldaia, quandoLettura } from './caldaia.js';
 import { PanoramicaPiscina } from './piscina.js';
+import { SchedaChiusura } from './chiusura.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -506,7 +507,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
+    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma, SchedaChiusura },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -587,6 +588,7 @@ export const CasaHome = {
             <div class="cruscotto">
               <div class="cruscotto-stato">
                 <PilloleStato @apri="apriPagine"/>
+                <SchedaChiusura @apri="apriDaElenco({ nome: 'chiusura' })"/>
               </div>
 
               <!-- Impianti -->

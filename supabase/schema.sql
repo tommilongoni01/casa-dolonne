@@ -326,6 +326,41 @@ values ('gelo', '{"voci": ["Verifica grondaie", "Verifica pannelli solari"], "sp
 on conflict (chiave) do nothing;
 
 -- ---------------------------------------------------------------------
+-- Chiudi casa: le cose da fare prima di partire. Si conserva solo la chiusura in corso (o l'ultima).
+-- Le voci le cambia chi può modificare; spuntare e ricominciare lo può fare ogni familiare,
+-- con le due funzioni qui sotto (che toccano solo le spunte e mettono il nome di chi spunta).
+-- ---------------------------------------------------------------------
+create table if not exists chiusura_voci (
+    id uuid primary key default gen_random_uuid(),
+    zona text not null default '',
+    testo text not null,
+    nota text not null default '',
+    ordine int not null default 0,
+    fatta_il timestamptz,
+    fatta_da text not null default ''
+);
+
+create or replace function chiusura_segna(voce uuid, fatta boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+    if not is_membro() then raise exception 'Non autorizzato'; end if;
+    update chiusura_voci
+       set fatta_il = case when fatta then now() end,
+           fatta_da = case when fatta then coalesce((select nullif(nome, '') from membri where lower(email) = email_corrente()), email_corrente(), '') else '' end
+     where id = voce;
+end $$;
+
+create or replace function chiusura_azzera() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+    if not is_membro() then raise exception 'Non autorizzato'; end if;
+    update chiusura_voci set fatta_il = null, fatta_da = '' where fatta_il is not null;
+end $$;
+
+revoke all on function chiusura_segna(uuid, boolean), chiusura_azzera() from public, anon;
+grant execute on function chiusura_segna(uuid, boolean), chiusura_azzera() to authenticated;
+
+-- ---------------------------------------------------------------------
 -- Regole di accesso: i familiari leggono, gli editor modificano.
 -- Le tabelle del fotovoltaico le scrive solo la lettura automatica.
 -- ---------------------------------------------------------------------
@@ -336,7 +371,7 @@ begin
     foreach tabella in array array[
         'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'svuotamenti_cenere',
-        'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
+        'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento', 'chiusura_voci',
         'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi'
     ] loop
         execute format('alter table %I enable row level security', tabella);
@@ -650,7 +685,7 @@ declare
         'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'svuotamenti_cenere',
         'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato'];
+        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci'];
     t text;
     parte jsonb;
     tutto jsonb := '{}';
