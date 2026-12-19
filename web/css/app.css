@@ -519,28 +519,25 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .scheda-costi-testi b { font-size: 20px; font-weight: 700; letter-spacing: -0.3px; font-variant-numeric: tabular-nums; }
 .segmenti-anni { overflow-x: auto; }
 .segmenti-anni button { flex: 0 0 auto; min-width: 64px; }
-/* Pillole di stato in cima alla home */
-/* Un'unica barra colorata, divisa in segmenti: così si distingue dai riquadri bianchi degli impianti */
-.pillole-stato { display: flex; padding: 5px; border-radius: 18px; overflow-x: auto; scrollbar-width: none;
-    background: color-mix(in srgb, var(--accento) 13%, var(--sfondo)); border: 0.5px solid color-mix(in srgb, var(--accento) 28%, transparent); }
-.pillole-stato::-webkit-scrollbar { display: none; }
-.voce-stato { flex: 1 0 170px; position: relative; display: flex; align-items: center; gap: 11px; min-width: 0; padding: 9px 14px; text-align: left;
-    color: var(--testo); background: transparent; border-radius: 13px; transition: background-color .15s; }
-.voce-stato + .voce-stato::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: color-mix(in srgb, var(--accento) 30%, transparent); }
-.voce-stato:active { background: color-mix(in srgb, var(--accento) 14%, transparent); }
-.voce-stato-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.voce-stato-testi small { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.voce-stato-testi b { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* Avvisi con i colori di sistema: fondo chiaro e pieno (non mescolato alla barra), testo nel colore dell'avviso */
-.voce-stato.attenzione { --c: var(--arancione); background: color-mix(in srgb, var(--c) 12%, var(--cella)); }
-.voce-stato.attenzione .voce-stato-testi small { color: var(--c); font-weight: 500; }
-.voce-stato.attenzione .voce-stato-testi b { color: var(--c); }
-.voce-stato.attenzione + .voce-stato::before, .voce-stato + .voce-stato.attenzione::before { display: none; }
+/* Capsule di stato in cima alla home, come nell'app Casa: icona tonda, nome e un valore */
+.capsule-stato { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 6px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 16px; }
+.capsule-stato::-webkit-scrollbar { display: none; }
+.capsula-stato { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 16px 8px 8px; border-radius: 99px; text-align: left;
+    color: var(--testo); background: var(--cella); box-shadow: var(--ombra); scroll-snap-align: start; transition: transform .15s; }
+.capsula-stato:active { transform: scale(0.96); }
+.capsula-icona { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); transition: background-color .3s, color .3s; }
+.capsula-icona.piena { color: #fff; background: var(--c); }
+.capsula-testi { display: flex; flex-direction: column; line-height: 1.2; white-space: nowrap; }
+.capsula-testi small { font-size: 12px; font-weight: 600; color: var(--secondario); }
+.capsula-testi b { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; }
+.capsula-stato.attenzione { background: color-mix(in srgb, var(--arancione) 12%, var(--cella)); }
+.capsula-stato.attenzione .capsula-testi b { color: var(--arancione); }
+.capsula-stato:focus:not(:focus-visible) { outline: none; }
+@media (hover: hover) and (pointer: fine) { .capsula-stato:hover .capsula-icona { filter: brightness(1.08); } }
 .pallino { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .pallino.verde { background: var(--verde); } .pallino.arancione { background: #FFCC00; } .pallino.rosso { background: var(--rosso); }
 /* Nessun fondo al passaggio del mouse o dopo il tocco: le voci restano uguali, si scurisce solo l'icona */
-.voce-stato:focus:not(:focus-visible) { outline: none; }
-@media (hover: hover) and (pointer: fine) { .voce-stato:hover .icona-quadrata { filter: brightness(1.12); } }
 /* In programma e attività recenti */
 .calendario-intestazione { display: flex; justify-content: space-between; align-items: center; padding: 0 8px 8px; font-size: 15px; font-weight: 600; }
 .calendario-intestazione .pulsante-testo { font-size: 14px; font-weight: 500; padding: 0; }
@@ -615,7 +612,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .numeri-chiave span { font-size: 12px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sezione-operazione + .scheda-borsa, .sezione-operazione + .numeri-chiave { margin-top: 10px; }
 /* La nota delle voci di stato può andare a capo (es. "in 14 giorni dallo svuotamento cenere") */
-.voce-stato-testi .voce-stato-nota { white-space: normal; line-height: 1.25; }
 
 /* Righe che si fanno scorrere per Modifica / Elimina */
 .riga-scorrevole { position: relative; overflow: hidden; }
@@ -679,7 +675,6 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .riga-programma .riga-sottotitolo, .riga-programma .riga-titolo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Mini-andamento nelle voci di stato */
-.voce-stato-andamento { display: block; width: 100%; height: 18px; margin-top: 4px; }
 .mini-linea { width: 100%; height: 100%; display: block; overflow: visible; }
 .cruscotto-impianti > .intestazione-cruscotto:first-child { margin-top: 6px; }
 
@@ -762,9 +757,8 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .app:not(.pieno) .cruscotto-calendario { order: -1; }
 .app:not(.pieno) .cruscotto-stato { order: -2; }
 
-/* Barra di stato nella colonna di sinistra: le voci vanno a capo invece di scorrere */
-.pieno .pillole-stato { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); overflow: visible; }
-.pieno .voce-stato { min-width: 0; }
+/* Schermo largo: le capsule vanno a capo invece di scorrere */
+.pieno .capsule-stato { flex-wrap: wrap; margin: 0; padding: 0 0 4px; overflow: visible; }
 
 /* Visore degli allegati: a tutto schermo sopra l'app, con Chiudi in alto */
 .visore { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; background: var(--sfondo);
@@ -1058,13 +1052,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .impianto-eta.acceso .impianto-eta-icona { color: #fff; background: var(--verde); }
 .impianto-eta.acceso small { color: var(--verde); font-weight: 600; }
 
-/* Chiudi casa: riquadro nella home, anello di avanzamento e voci da spuntare (come Promemoria) */
-.scheda-chiusura { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 12px 16px; border-radius: var(--raggio);
-    background: var(--cella); box-shadow: var(--ombra); text-align: left; color: var(--testo); transition: transform .15s; }
-.scheda-chiusura:active { transform: scale(0.985); }
-.scheda-chiusura-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
-.scheda-chiusura-testi b { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; }
-.scheda-chiusura-testi .secondario { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Chiudi casa: anello di avanzamento e voci da spuntare (come Promemoria) */
 .anello-chiusura { position: relative; flex: none; display: inline-grid; place-items: center; color: var(--arancione); }
 .anello-chiusura > svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .anello-chiusura circle { fill: none; stroke-width: 4.5; }
@@ -1090,10 +1078,27 @@ button.stanza-eta:active { transform: scale(.97); }
 .zone-proposte button.attiva { background: var(--accento); color: #fff; }
 
 /* Luci esterne (CAME, sola lettura) */
-.luci-testa { display: flex; align-items: center; gap: 14px; margin: 4px 0 6px; padding: 16px; border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); }
-.luci-testa-icona { flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--riempimento); color: var(--secondario); transition: background-color .3s, color .3s; }
-.luci-testa.accese .luci-testa-icona { background: #FFB800; color: #fff; box-shadow: 0 0 24px rgba(255, 184, 0, .45); }
-.luci-testa-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
-.luci-testa-testi b { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
-.luci-lettura { margin: 0 16px 22px; font-size: 13px; color: var(--secondario); }
-.luci-lettura.ferma { color: var(--arancione); }
+/* Luci esterne: intestazione come la Caldaia, riquadri come gli accessori dell'app Casa */
+.luci-testa { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding: 16px; border-radius: 22px; box-shadow: var(--ombra); background: var(--cella);
+    transition: background .4s; }
+.luci-testa.accese { background: linear-gradient(180deg, color-mix(in srgb, #FFB800 22%, var(--cella)), var(--cella)); }
+.luci-testa h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+.luci-testa p { margin: 2px 0 0; font-size: 14px; color: var(--secondario); }
+.luci-testa p.ferma { color: var(--arancione); }
+.luci-testa-icona { width: 56px; height: 56px; flex: none; border-radius: 16px; display: grid; place-items: center; color: #fff; background: var(--terziario); transition: background .3s, box-shadow .3s; }
+.luci-testa.accese .luci-testa-icona { background: linear-gradient(180deg, #FFD60A, #FFB800); box-shadow: 0 6px 18px rgba(255, 184, 0, .4); }
+.luci-widget { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.griglia-luci { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 640px) { .griglia-luci { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } }
+.tessera-luce { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 112px; padding: 12px 14px; border-radius: 20px; text-align: left;
+    color: var(--testo); background: var(--cella); box-shadow: var(--ombra); transition: transform .15s, background-color .3s; }
+.tessera-luce:active { transform: scale(0.96); }
+.tessera-luce-icona { width: 38px; height: 38px; margin-bottom: auto; border-radius: 50%; display: grid; place-items: center;
+    color: var(--secondario); background: var(--riempimento); transition: background .3s, color .3s, box-shadow .3s; }
+.tessera-luce-nome { margin-top: 10px; max-width: 100%; font-size: 15px; font-weight: 600; letter-spacing: -0.2px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tessera-luce-stato { font-size: 13px; color: var(--secondario); }
+.tessera-luce.accesa { background: color-mix(in srgb, #FFB800 14%, var(--cella)); }
+.tessera-luce.accesa .tessera-luce-icona { color: #fff; background: #FFB800; box-shadow: 0 0 18px rgba(255, 184, 0, .55); }
+.tessera-luce.accesa .tessera-luce-stato { color: #B37E00; font-weight: 500; }
+@media (prefers-color-scheme: dark) { .tessera-luce.accesa .tessera-luce-stato { color: #FFD60A; } }
+.luci-nota { margin: 12px 16px 24px; font-size: 13px; color: var(--secondario); }

@@ -8,14 +8,14 @@ import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, iniziali, calendarioScadenze,
-    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, carichiOrdinati, contrattoDiImpianto,
+    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, contrattoDiImpianto,
     bolletteOrdinate, nomeBimestre, TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { statoCaldaia, quandoLettura } from './caldaia.js';
 import { PanoramicaPiscina } from './piscina.js';
-import { SchedaChiusura } from './chiusura.js';
+import { statoChiusura } from './chiusura.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -62,69 +62,48 @@ const MiniLinea = {
     }
 };
 
-/// Pillole in cima alla home: i valori da tenere d'occhio (pellet, pellet bruciato, ossigeno), come i riepiloghi dell'app Casa.
-/// Si colorano solo quando c'è qualcosa da fare.
+/// Capsule in cima alla home, come quelle dell'app Casa: pochi concetti chiave, un valore ciascuno.
+/// Si colorano solo quando c'è qualcosa da fare; i dettagli stanno nelle pagine.
 const PilloleStato = {
-    components: { MiniLinea },
     emits: ['apri'],
     template: `
-      <div v-if="pillole.length" class="pillole-stato">
-        <button v-for="p in pillole" :key="p.id" type="button" class="voce-stato" :class="p.stato" @click="$emit('apri', p.pagine)">
-          <IconaQuadrata :nome="p.icona" :colore="p.colore" :dimensione="32"/>
-          <span class="voce-stato-testi">
-            <small>{{ p.nome }}</small>
-            <b><span v-conta="p.valore">{{ p.valore }}</span> <i v-if="p.pallino" class="pallino" :class="p.pallino"></i></b>
-            <small v-if="p.nota" class="voce-stato-nota">{{ p.nota }}</small>
-            <span v-if="p.punti && p.punti.length > 1" class="voce-stato-andamento"><MiniLinea :punti="p.punti" :colore="p.colore"/></span>
-          </span>
+      <div v-if="pillole.length" class="capsule-stato">
+        <button v-for="p in pillole" :key="p.id" type="button" class="capsula-stato" :class="p.stato" :style="{ '--c': p.colore }" @click="$emit('apri', p.pagine)">
+          <span class="capsula-icona" :class="{ piena: p.piena }"><Icona :nome="p.icona" :dimensione="17"/></span>
+          <span class="capsula-testi"><small>{{ p.nome }}</small><b v-conta="p.valore">{{ p.valore }}</b></span>
         </button>
       </div>`,
     computed: {
         pillole() {
             const elenco = [];
             const operazione = tipo => db.operazioni.find(o => o.tipo === tipo);
-            const prodotto = (o, categoria) => o && prodottiOperazione(o).find(p => p.categoria === categoria);
-            // Pellet nel deposito (kg), con il riempimento rispetto al silo pieno (3.600 kg).
-            const op = operazione('pellet'), pel = prodotto(op, 'pellet');
+            // Pellet nel deposito (kg): arancione sotto la scorta minima.
+            const op = operazione('pellet'), pel = op && prodottiOperazione(op).find(p => p.categoria === 'pellet');
             if (pel) {
-                const kg = analisiScorta(pel).giacenza * 100;
-                // Andamento: le ultime letture del deposito.
-                const punti = lettureDeposito(pel).slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
-                elenco.push({ id: 'pellet', nome: 'Pellet - Silos', icona: iconaOperazione(op), colore: coloreImpianto(op.sezione_id), valore: f.quantita(kg, 'kg'),
-                    nota: `${Math.round(Math.max(0, Math.min(100, kg / SILO_KG * 100)))}% del silo`, punti,
-                    stato: sottoScorta(pel) ? 'attenzione' : '', pagine: [{ nome: 'impianto', id: op.sezione_id }, { nome: 'caldaia', id: op.sezione_id }] });
+                const sotto = sottoScorta(pel);
+                elenco.push({ id: 'pellet', nome: 'Pellet', icona: iconaOperazione(op), colore: sotto ? 'var(--arancione)' : coloreImpianto(op.sezione_id),
+                    piena: true, valore: f.quantita(analisiScorta(pel).giacenza * 100, 'kg'), stato: sotto ? 'attenzione' : '',
+                    pagine: [{ nome: 'impianto', id: op.sezione_id }, { nome: 'caldaia', id: op.sezione_id }] });
             }
-            // Pellet bruciato dall'ultimo svuotamento della cenere (al posto del pH, che resta nella sua operazione).
+            // Pellet bruciato dall'ultimo svuotamento della cenere.
             const oc = operazione('cenere'), br = pelletDallUltimoSvuotamento();
             if (oc && br) {
-                const giorni = br.giorni === 1 ? '1 giorno' : `${br.giorni} giorni`;
-                // Andamento: pellet bruciato dallo svuotamento a ogni lettura del deposito successiva (parte da 0).
-                const pel2 = db.prodotti.find(p => p.categoria === 'pellet');
-                const carichiFino = d => carichiOrdinati().filter(c => c.data > br.svuotamento.data && c.data <= d).reduce((t, c) => t + (Number(c.quantita) || 0) * 100, 0);
-                const puntiBr = [{ x: new Date(br.svuotamento.data), y: 0 }, ...(pel2 ? lettureDeposito(pel2) : [])
-                    .filter(l => l.momento.slice(0, 10) >= br.svuotamento.data).reverse()
-                    .map(l => ({ x: new Date(l.momento), y: Math.max(0, Number(br.svuotamento.scorta_kg) + carichiFino(l.momento.slice(0, 10)) - Number(l.kg)) }))];
-                elenco.push({ id: 'cenere', nome: 'Pellet - Combusto', icona: 'andamento', colore: coloreImpianto(oc.sezione_id), punti: puntiBr,
-                    valore: br.kg !== null ? f.quantita(Math.round(br.kg), 'kg') : '–',
-                    nota: br.kg !== null ? `in ${giorni}, da svuotamento cenere` : 'serve una lettura del deposito',
-                    stato: '', pagine: pagineOperazione(oc) });
+                elenco.push({ id: 'cenere', nome: 'Combusto', icona: 'fiamma', colore: coloreImpianto(oc.sezione_id), piena: true,
+                    valore: br.kg !== null ? f.quantita(Math.round(br.kg), 'kg') : '–', stato: '', pagine: pagineOperazione(oc) });
             }
-            // Ossigeno attivo della piscina, confrontato con la scorta minima.
-            const oo = operazione('ossigeno'), oss = prodotto(oo, 'ossigeno');
-            if (oss) {
-                const litri = analisiScorta(oss).giacenza, minimo = Number(oss.scorta_minima) || 0;
-                const puntiOss = (analisiScorta(oss).andamento ?? []).slice(-12).map(a => ({ x: new Date(a.data), y: Number(a.valore) }));
-                elenco.push({ id: 'ossigeno', nome: 'Ossigeno piscina', icona: iconaOperazione(oo), colore: coloreImpianto(oo.sezione_id), punti: puntiOss,
-                    valore: f.quantita(litri, oss.unita || 'l'), nota: minimo ? `Scorta minima ${f.quantita(minimo, oss.unita || 'l')}` : '',
-                    stato: minimo > 0 && litri <= minimo ? 'attenzione' : '', pagine: pagineOperazione(oo) });
-            }
-            // Luci esterne CAME (lette dalla ESP32): quante accese e quali.
+            // Luci esterne CAME: gialle se ce n'è almeno una accesa, arancioni se la lettura è ferma.
             const sl = statoLuci();
             if (sl.luci.length) {
-                elenco.push({ id: 'luci', nome: 'Luci esterne', icona: 'lampadina', colore: sl.accese.length ? GIALLO_LUCE : 'var(--secondario)',
-                    valore: testoLuci(sl.accese.length), nota: sl.ferma ? 'lettura ferma' : sl.accese.map(l => l.nome).join(', ') || sl.luci.length + ' luci',
-                    stato: sl.ferma ? 'attenzione' : '', pagine: [...(giardino() ? [{ nome: 'impianto', id: giardino().id }] : []), { nome: 'luci' }] });
+                elenco.push({ id: 'luci', nome: 'Luci esterne', icona: 'lampadina', colore: sl.ferma ? 'var(--arancione)' : GIALLO_LUCE, piena: sl.accese.length > 0 || sl.ferma,
+                    valore: sl.ferma ? 'Lettura ferma' : testoLuci(sl.accese.length), stato: sl.ferma ? 'attenzione' : '',
+                    pagine: [...(giardino() ? [{ nome: 'impianto', id: giardino().id }] : []), { nome: 'luci' }] });
             }
+            // Chiudi casa: a che punto è la lista prima di partire.
+            const sc = statoChiusura();
+            elenco.push({ id: 'chiusura', nome: sc.completa ? 'Casa chiusa' : 'Chiudi casa', icona: 'lucchetto',
+                colore: sc.completa ? 'var(--verde)' : sc.fatte ? 'var(--arancione)' : 'var(--accento)', piena: true,
+                valore: !sc.totale ? 'Prepara la lista' : sc.completa ? 'Tutto fatto' : sc.fatte ? `${sc.fatte} di ${sc.totale}` : `${sc.totale} da fare`,
+                stato: '', pagine: [{ nome: 'chiusura' }] });
             return elenco;
         }
     }
@@ -515,7 +494,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma, SchedaChiusura },
+    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -596,7 +575,6 @@ export const CasaHome = {
             <div class="cruscotto">
               <div class="cruscotto-stato">
                 <PilloleStato @apri="apriPagine"/>
-                <SchedaChiusura @apri="apriDaElenco({ nome: 'chiusura' })"/>
               </div>
 
               <!-- Impianti -->

@@ -79,34 +79,6 @@ const Anello = {
 };
 
 // ---------------------------------------------------------------------
-// Riquadro nella home
-// ---------------------------------------------------------------------
-export const SchedaChiusura = {
-    components: { Anello },
-    emits: ['apri'],
-    template: `
-      <button type="button" class="scheda-chiusura" :class="{ completa: s.completa, 'in-corso': s.fatte && !s.completa }" @click="$emit('apri')">
-        <IconaQuadrata nome="lucchetto" :colore="s.completa ? 'var(--verde)' : s.fatte ? 'var(--arancione)' : 'var(--accento)'" :dimensione="34"/>
-        <span class="scheda-chiusura-testi">
-          <b>{{ s.completa ? 'Casa chiusa' : 'Chiudi casa' }}</b>
-          <span class="secondario">{{ testo }}</span>
-        </span>
-        <Anello v-if="s.totale" :fatte="s.fatte" :totale="s.totale"/>
-        <Icona nome="avanti" :dimensione="16" class="secondario"/>
-      </button>`,
-    computed: {
-        s() { return statoChiusura(); },
-        testo() {
-            const s = this.s;
-            if (!s.totale) return 'Prepara la lista delle cose da fare prima di partire';
-            if (s.completa) return 'Tutto fatto ' + quando(s.ultima.fatta_il) + daChi(s.ultima);
-            if (s.fatte) return `In corso · ${s.fatte} di ${s.totale}`;
-            return `${s.totale} cose da fare prima di partire`;
-        }
-    }
-};
-
-// ---------------------------------------------------------------------
 // Pagina
 // ---------------------------------------------------------------------
 export const ChiusuraPagina = {
