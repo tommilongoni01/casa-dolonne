@@ -77,6 +77,47 @@ const PilloleStato = {
         pillole() {
             const elenco = [];
             const operazione = tipo => db.operazioni.find(o => o.tipo === tipo);
+            const tutti = avvisi();
+            // Prima le capsule che compaiono solo quando serve (spariscono da sole).
+            // Gelo nei prossimi tre giorni: la minima più bassa e quando.
+            const gelo = giorniGelo();
+            if (gelo.length) {
+                // La minima più bassa e da quando comincia il gelo: "−7° lunedì" oppure "−7° · da domani".
+                const g = gelo.reduce((a, x) => (x.min < a.min ? x : a));
+                const giorno = d => f.isoGiorno(new Date()) === d ? 'oggi' : f.isoGiorno(new Date(Date.now() + 86400000)) === d ? 'domani'
+                    : new Intl.DateTimeFormat('it-IT', { weekday: 'long' }).format(f.giorno(d));
+                const gradi = gradiGelo(g.min).replace(' °C', '°');
+                elenco.push({ id: 'gelo', nome: 'Gelo', icona: 'termometro', colore: 'var(--blu)', piena: true,
+                    valore: g.data === gelo[0].data ? `${gradi} ${giorno(g.data)}` : `${gradi} · da ${giorno(gelo[0].data)}`, stato: '', pagine: [{ nome: 'meteo' }] });
+            }
+            // Qualcosa in corso (svuotamento o riempimento della piscina).
+            const inCorso = tutti.filter(a => a.gravita === 'inCorso');
+            if (inCorso.length) {
+                elenco.push({ id: 'inCorso', nome: 'In corso', icona: inCorso[0].icona, colore: 'var(--blu)', piena: true,
+                    valore: inCorso.length === 1 ? inCorso[0].titolo.replace(/ in corso$/, '') : `${inCorso.length} attività`,
+                    stato: '', pagine: inCorso.length === 1 ? [inCorso[0].pagina] : [{ scorri: 'da-fare' }] });
+            }
+            // Scorte basse in magazzino (il pellet ha già la sua capsula).
+            const scorte = tutti.filter(a => a.id.startsWith('scorta-') && !db.prodotti.some(p => a.id === 'scorta-' + p.id && p.categoria === 'pellet'));
+            if (scorte.length) {
+                elenco.push({ id: 'scorte', nome: 'Scorte basse', icona: 'scatola', colore: 'var(--arancione)', piena: true,
+                    valore: scorte.length === 1 ? scorte[0].titolo.replace('Scorta bassa: ', '') : `${scorte.length} prodotti`, stato: 'attenzione',
+                    pagine: scorte.length === 1 ? [scorte[0].pagina] : [{ scheda: 'magazzino' }] });
+            }
+            // Operazioni e contratti scaduti.
+            const ritardi = tutti.filter(a => a.gravita === 'scaduto' && (a.id.startsWith('op-') || a.id.startsWith('contratto-')));
+            if (ritardi.length) {
+                elenco.push({ id: 'scadenze', nome: 'Scadenze', icona: 'calendario', colore: 'var(--rosso)', piena: true,
+                    valore: ritardi.length === 1 ? '1 in ritardo' : `${ritardi.length} in ritardo`, stato: 'urgente',
+                    pagine: ritardi.length === 1 ? [ritardi[0].pagina] : [{ scorri: 'da-fare' }] });
+            }
+            // Backup da fare (solo per chi può modificare, dopo 30 giorni).
+            const backup = tutti.find(a => a.id === 'backup');
+            if (backup) {
+                const giorni = backup.dettaglio.match(/\d+/)?.[0];
+                elenco.push({ id: 'backup', nome: 'Backup', icona: 'importa', colore: 'var(--arancione)', piena: true,
+                    valore: giorni ? `${giorni} giorni fa` : 'Mai fatto', stato: 'attenzione', pagine: [backup.pagina] });
+            }
             // Pellet nel deposito (kg): arancione sotto la scorta minima.
             const op = operazione('pellet'), pel = op && prodottiOperazione(op).find(p => p.categoria === 'pellet');
             if (pel) {
@@ -816,7 +857,15 @@ export const CasaHome = {
             const o = p.nome === 'operazione' ? db.operazioni.find(o => o.id === p.id) : null;
             if (o) { apriDaElenco({ nome: 'impianto', id: o.sezione_id }); apri(p); } else apriDaElenco(p);
         },
-        apriPagine(pagine) { if (!pagine?.[0]) return; apriDaElenco(pagine[0]); for (const p of pagine.slice(1)) apri(p); },
+        apriPagine(pagine) {
+            const primo = pagine?.[0];
+            if (!primo) return;
+            // Capsule speciali: previsioni del meteo, una scheda in basso, oppure la lista "Da fare" della home.
+            if (primo.nome === 'meteo') { this.meteoAperto = true; return; }
+            if (primo.scheda) { cambiaScheda(primo.scheda); return; }
+            if (primo.scorri) { (this.$el?.querySelector?.('.' + primo.scorri) ?? document.querySelector('.' + primo.scorri))?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+            apriDaElenco(primo); for (const p of pagine.slice(1)) apri(p);
+        },
         apriOperazione(o) { apriDaElenco({ nome: 'impianto', id: o.sezione_id }); apri({ nome: 'operazione', id: o.id }); },
         async sposta(i, d) {
             const elenco = [...this.sezioni];

@@ -533,6 +533,9 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .capsula-testi b { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; font-variant-numeric: tabular-nums; }
 .capsula-stato.attenzione { background: color-mix(in srgb, var(--arancione) 12%, var(--cella)); }
 .capsula-stato.attenzione .capsula-testi b { color: var(--arancione); }
+.capsula-stato.urgente { background: color-mix(in srgb, var(--rosso) 11%, var(--cella)); }
+.capsula-stato.urgente .capsula-testi b { color: var(--rosso); }
+.cruscotto .da-fare { scroll-margin-top: 70px; }
 .capsula-stato:focus:not(:focus-visible) { outline: none; }
 @media (hover: hover) and (pointer: fine) { .capsula-stato:hover .capsula-icona { filter: brightness(1.08); } }
 .pallino { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
