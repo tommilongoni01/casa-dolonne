@@ -963,7 +963,6 @@ export function datoPrincipale(sezione) {
                 gradi('esterna', 1) ? { etichetta: 'Esterno', valore: gradi('esterna', 1) } : null,
                 !eta && a.autonomia !== null && a.autonomia < 365 ? { etichetta: 'Autonomia', valore: `circa ${a.autonomia} giorni` } : null
             ].filter(Boolean),
-            punti: letture.slice(0, 12).reverse().map(l => ({ x: new Date(l.momento), y: Number(l.kg) })),
             pagina: { nome: 'caldaia', id: sezione.id }
         };
     }

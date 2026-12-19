@@ -6,6 +6,9 @@ import { apri } from '../nav.js';
 import { DepositoPellet } from './operazione.js';
 import { backend } from '../backend.js';
 import * as f from '../format.js';
+import { lettureDeposito } from '../logic.js';
+
+const maiuscola = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 
 const ARANCIONE = '#FF9500';
 const PIANI = [['pt', 'Piano Terra'], ['p1', 'Piano Primo'], ['pi', 'Piano Interrato']];
@@ -87,8 +90,102 @@ function consumoGiornaliero(letture) {
     return giorni;
 }
 
+/// Ore di riscaldamento di ogni stanza (e della piscina) giorno per giorno, dalle letture della caldaia (una ogni 10 minuti):
+/// ogni lettura con la stanza accesa conta fino alla lettura dopo, al massimo 30 minuti (se mancano letture non si inventa).
+/// Restituisce Map(giorno → { chiave stanza: ore }).
+function oreStanze(letture, stanze) {
+    const giorni = new Map();
+    for (let i = 0; i < letture.length; i++) {
+        const l = letture[i], dopo = letture[i + 1];
+        const ms = Math.min(dopo ? new Date(dopo.momento) - new Date(l.momento) : 10 * 60000, 30 * 60000);
+        if (ms <= 0) continue;
+        const g = f.isoGiorno(new Date(l.momento)), ore = giorni.get(g) ?? {};
+        for (const st of stanze) {
+            const testo = st.k === 'piscina' ? l.testi?.piscina_stato : l.testi?.['stanza_' + st.k + '_stato'];
+            const on = st.k === 'piscina' ? /^carica$|riscald/i.test(String(testo ?? '').trim()) : acceso(testo);
+            if (on) ore[st.k] = (ore[st.k] ?? 0) + ms / 3600000;
+        }
+        giorni.set(g, ore);
+    }
+    return giorni;
+}
+
+/// Consumo di pellet degli ultimi giorni con sotto, allineata alle barre, una griglia delle stanze:
+/// una riga per stanza, più arancione quante più ore ha scaldato quel giorno (come l'attività in Salute).
+/// giorni: [{ chiave, etichetta, nome, kg, ore: { stanza: ore } | null, mano: { stanza: 'on' | 'off' } | null }]
+const ConsumoStanze = {
+    props: { giorni: Array, stanze: Array, media: Number, caricamento: Boolean },
+    template: `
+      <div class="consumo-stanze">
+        <div class="borsa-testa">
+          <small>{{ scelto ? scelto.nome : 'Media al giorno · ultimi ' + giorni.length + ' giorni' }}</small>
+          <b>{{ scelto ? (scelto.kg !== null ? f.numero(scelto.kg) + ' kg' : '– kg') : (media ? f.numero(media) + ' kg' : '–') }}</b>
+          <span class="borsa-variazione">{{ scelto ? testoStanzeAccese(scelto) : 'Tocca un giorno per vedere le stanze accese' }}</span>
+        </div>
+        <p v-if="!conDati" class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Le barre si riempiono man mano che arrivano le letture della caldaia.' }}</p>
+        <div v-else class="consumo-griglia" :style="{ '--n': giorni.length }">
+          <span></span>
+          <button v-for="g in giorni" :key="g.chiave" type="button" class="consumo-colonna" :class="{ scelta: sceltaChiave === g.chiave, attenuata: sceltaChiave && sceltaChiave !== g.chiave }"
+                  @click="scegli(g)" :aria-label="g.nome">
+            <i :style="{ height: g.kg ? 'max(3px, ' + g.kg / massimo * 100 + '%)' : '0' }"></i>
+          </button>
+          <span></span>
+          <small v-for="g in giorni" :key="'e' + g.chiave" class="consumo-giorno" :class="{ scelta: sceltaChiave === g.chiave }">{{ g.etichetta }}</small>
+          <template v-for="st in stanze" :key="st.k">
+            <span class="consumo-nome" :class="{ spenta: !usata(st) }">{{ st.nome }}</span>
+            <button v-for="g in giorni" :key="st.k + g.chiave" type="button" class="consumo-cella" :class="classeCella(g, st)"
+                    :style="stileCella(g, st)" :title="st.nome + ' · ' + g.nome" @click="scegli(g)"></button>
+          </template>
+        </div>
+        <div v-if="conDati" class="consumo-legenda">
+          <span>Meno</span><i v-for="p in [0, 25, 50, 75, 100]" :key="p" class="consumo-cella" :style="{ '--p': p + '%' }"></i><span>Più ore accese</span>
+          <span class="consumo-legenda-mano"><i class="consumo-cella mano"></i>segnata a mano</span>
+        </div>
+        <div v-if="scelto && dettaglio.length" class="consumo-dettaglio">
+          <span v-for="d in dettaglio" :key="d.k"><b>{{ d.nome }}</b>{{ d.testo }}</span>
+        </div>
+        <p class="borsa-nota">Consumo calcolato dal contatore della caldaia; le ore delle stanze dalle letture del pannello (o segnate a mano nelle letture del deposito). Sono una prima indicazione, non una misura per stanza.</p>
+      </div>`,
+    data() { return { sceltaChiave: null }; },
+    computed: {
+        /// Il giorno toccato (si conserva la chiave: gli oggetti dei giorni si ricreano a ogni nuova lettura).
+        scelto() { return this.giorni.find(g => g.chiave === this.sceltaChiave) ?? null; },
+        massimo() { return Math.max(1, ...this.giorni.map(g => g.kg || 0)); },
+        conDati() { return this.giorni.some(g => g.kg || g.ore || g.mano); },
+        dettaglio() {
+            const g = this.scelto;
+            if (!g) return [];
+            return this.stanze.map(st => {
+                const ore = g.ore?.[st.k] ?? 0;
+                if (ore >= 0.1) return { k: st.k, nome: st.nome, testo: this.durata(ore), ore };
+                if (!g.ore && g.mano?.[st.k] === 'on') return { k: st.k, nome: st.nome, testo: 'accesa (a mano)', ore: 0 };
+                return null;
+            }).filter(Boolean).sort((a, b) => b.ore - a.ore);
+        }
+    },
+    methods: {
+        scegli(g) { this.sceltaChiave = this.sceltaChiave === g.chiave ? null : g.chiave; },
+        usata(st) { return this.giorni.some(g => (g.ore?.[st.k] ?? 0) >= 0.1 || g.mano?.[st.k] === 'on'); },
+        durata(ore) { return ore < 1 ? Math.round(ore * 60) + ' min' : f.numero(Math.round(ore * 10) / 10) + ' h'; },
+        classeCella(g, st) {
+            const scelta = this.sceltaChiave === g.chiave;
+            if (g.ore) return { scelta };
+            if (g.mano) return { mano: g.mano[st.k] === 'on', scelta };
+            return { vuota: true, scelta };
+        },
+        stileCella(g, st) { return g.ore ? { '--p': Math.min(100, Math.round((g.ore[st.k] ?? 0) / 24 * 100 * 1.6)) + '%' } : {}; },
+        testoStanzeAccese(g) {
+            const n = this.dettaglio.length;
+            if (!g.ore && !g.mano) return 'nessuna lettura delle stanze';
+            if (g.kg === null && g.mano) return (n === 1 ? '1 stanza segnata' : n + ' stanze segnate') + ' a mano · consumo non letto';
+            return n === 0 ? 'nessuna stanza accesa' : n === 1 ? '1 stanza accesa' : n + ' stanze accese';
+        }
+    },
+    setup() { return { f }; }
+};
+
 export const CaldaiaPagina = {
-    components: { DepositoPellet },
+    components: { DepositoPellet, ConsumoStanze },
     props: { id: String },
     template: `
       <Pagina titolo="Caldaia">
@@ -172,19 +269,14 @@ export const CaldaiaPagina = {
           </div>
         </template>
 
-        <!-- Consumo di pellet giorno per giorno (contatore della caldaia) -->
-        <template v-if="s">
-          <div class="titolo-sezione"><h2>Consumo di pellet</h2><span v-if="mediaConsumo">media {{ f.numero(mediaConsumo) }} kg al giorno</span></div>
-          <div class="scheda-borsa">
-            <Barre v-if="barreConsumo.some(b => b.valore)" :voci="barreConsumo" :colore="colore" :formato="v => f.numero(Math.round(v))" :altezza="140"/>
-            <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Le barre si riempiono man mano che arrivano le letture della caldaia.' }}</p>
-          </div>
-        </template>
-
-        <!-- Silo: scorta, letture e registro dei carichi -->
+        <!-- Silo: scorta, azioni, grafici (scorta e consumo con le stanze accese) e letture -->
         <template v-if="pellet">
           <div class="titolo-sezione"><h2>Silo</h2></div>
-          <DepositoPellet :prodotto="pellet"/>
+          <DepositoPellet :prodotto="pellet">
+            <template v-if="s" #consumo>
+              <ConsumoStanze :giorni="giorniConsumo" :stanze="stanzeConsumo" :media="mediaConsumo" :caricamento="caricamento"/>
+            </template>
+          </DepositoPellet>
         </template>
 
         <template v-if="s">
@@ -327,6 +419,25 @@ export const CaldaiaPagina = {
                 voci.push({ chiave: g, etichetta: i === 0 ? 'oggi' : String(d.getDate()), valore: giorni.has(g) ? Math.round(giorni.get(g)) : null });
             }
             return voci;
+        },
+        /// Righe della griglia: le stanze per piano e la piscina (se la caldaia la legge).
+        stanzeConsumo() {
+            const st = this.piani.flatMap(p => p.stanze.map(x => ({ k: x.k, nome: x.nome })));
+            return this.s?.valori?.piscina_temp !== undefined ? [...st, { k: 'piscina', nome: 'Piscina' }] : st;
+        },
+        /// Colonne del grafico: kg consumati e ore delle stanze; nei giorni senza letture della caldaia
+        /// le stanze segnate nelle letture a mano del deposito (l'ultima di quel giorno).
+        giorniConsumo() {
+            const ore = oreStanze(this.letture, this.stanzeConsumo);
+            const mano = new Map();
+            for (const l of [...(this.pellet ? lettureDeposito(this.pellet) : [])].reverse()) {
+                if (Object.keys(l.stanze ?? {}).length) mano.set(f.isoGiorno(new Date(l.momento)), l.stanze);
+            }
+            return this.barreConsumo.map(b => {
+                const d = f.giorno(b.chiave);
+                const nome = maiuscola(new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }).format(d));
+                return { chiave: b.chiave, etichetta: b.etichetta, nome, kg: b.valore, ore: ore.get(b.chiave) ?? null, mano: ore.has(b.chiave) ? null : mano.get(b.chiave) ?? null };
+            });
         },
         /// Media dei giorni completi (oggi escluso) con un consumo misurato.
         mediaConsumo() {

@@ -538,7 +538,7 @@ const Pellet = {
     props: { operazione: Object },
     template: `
       <p v-if="!prodotto" class="gruppo-nota">Collega il prodotto Pellet dal magazzino per registrare i carichi con “Acquisto”.</p>
-      <div v-else class="titolo-sezione"><h2>Registro carichi</h2><span v-if="carichi.length">{{ carichi.length }} carichi</span></div>
+      <div v-else class="titolo-sezione"><h2>Registro carichi</h2><span v-if="carichi.length">{{ carichi.length === 1 ? '1 carico' : carichi.length + ' carichi' }}</span></div>
       <Azioni v-if="prodotto && puoModificare()" :voci="[{ id: 'acquisto', nome: 'Nuovo carico', icona: 'carrello' }]" @scegli="acquisto = true"/>
       <Gruppo v-if="carichi.length" class="gruppo-sezione" nota="Tocca una riga per modificarla">
         <div class="tabella-scorri">
@@ -596,27 +596,49 @@ export const DepositoPellet = {
           <Riga titolo="Spesa (IVA incl.)" :valore="f.euro(carico.costo)"/>
         </template>
       </Gruppo>
-      <Gruppo v-if="operazionePellet">
-        <Riga icona="carrello" colore="var(--arancione)" titolo="Registro carichi" :valore="carico ? f.dataBreve(carico.data) : ''" freccia
-              @click="apri({ nome: 'operazione', id: operazionePellet.id })"/>
-        <!-- Le letture arrivano dalla caldaia; a mano solo quando nessun dispositivo è allo chalet -->
-        <Riga v-if="puoModificare()" azione icona="righello" titolo="Lettura a mano" @click="lettura = {}"/>
-      </Gruppo>
-      <template v-if="letture.length > 1">
-        <div class="titolo-sezione"><h2>Andamento del silo</h2></div>
-        <div class="scheda-borsa">
-          <div class="borsa-testa">
-            <small>{{ testaSilo.etichetta }}</small>
-            <b>{{ testaSilo.valore }}</b>
-            <span v-if="testaSilo.dettaglio" class="borsa-variazione">{{ testaSilo.dettaglio }}</span>
+      <!-- Due azioni distinte: segnare il livello del silo a mano, oppure aprire i carichi (consegne e spese) -->
+      <div v-if="operazionePellet || puoModificare()" class="azioni-silo">
+        <button v-if="puoModificare()" type="button" class="azione-silo" style="--c: var(--blu)" @click="lettura = {}">
+          <span class="azione-silo-icona"><Icona nome="righello" :dimensione="19"/></span>
+          <b>Segna il livello</b><small>Lettura a mano dei kg nel silo</small>
+        </button>
+        <button v-if="operazionePellet" type="button" class="azione-silo" style="--c: var(--arancione)" @click="apri({ nome: 'operazione', id: operazionePellet.id })">
+          <span class="azione-silo-icona"><Icona nome="carrello" :dimensione="19"/></span>
+          <b>Carichi di pellet</b><small>Consegne e spese{{ carico ? ' · ultimo ' + f.dataBreve(carico.data) : '' }}</small>
+        </button>
+      </div>
+
+      <!-- Grafici: scorta del silo e (dalla pagina Caldaia) consumo giorno per giorno.
+           Su schermo stretto uno alla volta con il selettore, su schermo largo affiancati. -->
+      <div v-if="letture.length > 1 || $slots.consumo" class="silo-grafici">
+        <div v-if="!$slots.consumo" class="titolo-sezione"><h2>Andamento del silo</h2></div>
+        <div class="silo-grafici-interno" :class="$slots.consumo ? 'con-consumo vista-' + vistaSilo : ''">
+          <div v-if="$slots.consumo" class="segmenti silo-selettore">
+            <button :class="{ attivo: vistaSilo === 'scorta' }" @click="vistaSilo = 'scorta'">Scorta</button>
+            <button :class="{ attivo: vistaSilo === 'consumo' }" @click="vistaSilo = 'consumo'">Consumo</button>
           </div>
-          <GraficoBorsa v-if="punti.length > 1" :punti="punti" colore="#FF9500" tempo :media="scortaMinimaKg"
-                        :formato="v => f.numero(Math.round(v))" unita="kg" :formato-x="d => giorniSilo && giorniSilo <= 90 ? f.giornoMese(d) : f.meseAnno(d)" :quante-x="4" @scorri="i => sceltoSilo = i"/>
-          <p v-else class="borsa-nota">Nessuna lettura in questo periodo.</p>
-          <div class="segmenti segmenti-intervallo"><button v-for="[g, nome] in PERIODI_SILO" :key="g" :class="{ attivo: giorniSilo === g }" @click="giorniSilo = g">{{ nome }}</button></div>
-          <p class="borsa-nota">{{ scortaMinimaKg ? 'La linea tratteggiata è la scorta minima. ' : '' }}Tocca il grafico per leggere una lettura.</p>
+          <div class="scheda-borsa grafico-scorta">
+            <h3 v-if="$slots.consumo" class="silo-titolo-grafico">Scorta</h3>
+            <template v-if="letture.length > 1">
+              <div class="borsa-testa">
+                <small>{{ testaSilo.etichetta }}</small>
+                <b>{{ testaSilo.valore }}</b>
+                <span v-if="testaSilo.dettaglio" class="borsa-variazione">{{ testaSilo.dettaglio }}</span>
+              </div>
+              <GraficoBorsa v-if="punti.length > 1" :punti="punti" colore="#FF9500" tempo :media="scortaMinimaKg"
+                            :formato="v => f.numero(Math.round(v))" unita="kg" :formato-x="d => giorniSilo && giorniSilo <= 90 ? f.giornoMese(d) : f.meseAnno(d)" :quante-x="4" @scorri="i => sceltoSilo = i"/>
+              <p v-else class="borsa-nota">Nessuna lettura in questo periodo.</p>
+              <div class="segmenti segmenti-intervallo"><button v-for="[g, nome] in PERIODI_SILO" :key="g" :class="{ attivo: giorniSilo === g }" @click="giorniSilo = g">{{ nome }}</button></div>
+              <p class="borsa-nota">{{ scortaMinimaKg ? 'La linea tratteggiata è la scorta minima. ' : '' }}Tocca il grafico per leggere una lettura.</p>
+            </template>
+            <p v-else class="borsa-nota">Il grafico compare dalla seconda lettura del deposito.</p>
+          </div>
+          <div v-if="$slots.consumo" class="scheda-borsa grafico-consumo">
+            <h3 class="silo-titolo-grafico">Consumo</h3>
+            <slot name="consumo"/>
+          </div>
         </div>
-      </template>
+      </div>
       <Gruppo v-if="letture.length" titolo="Letture del deposito">
         <RigaScorrevole v-for="(l, i) in (tutti ? letture : letture.slice(0, 1))" :key="l.id" tabella="letture_deposito" :id="l.id" cosa="la lettura" @modifica="lettura = { voce: l }">
           <Riga :titolo="f.dataOra(l.momento)" :sottotitolo="descriviLettura(l)"
@@ -648,7 +670,7 @@ export const DepositoPellet = {
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
       </Foglio>`,
-    data() { return { lettura: null, tutti: false, b: {}, stanzeVuote: null, giorniSilo: 90, sceltoSilo: null,
+    data() { return { lettura: null, tutti: false, b: {}, stanzeVuote: null, giorniSilo: 90, sceltoSilo: null, vistaSilo: 'scorta',
                       PERIODI_SILO: [[30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
     watch: {
         giorniSilo() { this.sceltoSilo = null; },

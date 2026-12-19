@@ -1105,3 +1105,43 @@ button.stanza-eta:active { transform: scale(.97); }
 .tessera-luce.accesa .tessera-luce-stato { color: #B37E00; font-weight: 500; }
 @media (prefers-color-scheme: dark) { .tessera-luce.accesa .tessera-luce-stato { color: #FFD60A; } }
 .luci-nota { margin: 12px 16px 24px; font-size: 13px; color: var(--secondario); }
+
+/* Silo: due azioni distinte e grafici di scorta e consumo */
+.azioni-silo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 16px 0 22px; }
+.azione-silo { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 18px; text-align: left;
+    color: var(--testo); background: var(--cella); box-shadow: var(--ombra); transition: transform .15s; }
+.azione-silo:active { transform: scale(0.97); }
+.azione-silo-icona { width: 36px; height: 36px; margin-bottom: 8px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--c); }
+.azione-silo b { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
+.azione-silo small { font-size: 13px; color: var(--secondario); line-height: 1.25; }
+.silo-grafici { container-type: inline-size; margin-bottom: 22px; }
+.silo-selettore { margin: 0 0 10px; }
+.silo-titolo-grafico { display: none; margin: 2px 16px 0; font-size: 15px; font-weight: 600; }
+.con-consumo.vista-scorta .grafico-consumo, .con-consumo.vista-consumo .grafico-scorta { display: none; }
+@container (min-width: 700px) {
+    .silo-grafici-interno.con-consumo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .con-consumo .silo-selettore { display: none; }
+    .con-consumo .grafico-scorta, .con-consumo .grafico-consumo { display: block !important; }
+    .con-consumo .silo-titolo-grafico { display: block; }
+}
+/* Consumo con le stanze: barre e griglia nelle stesse colonne */
+.consumo-griglia { display: grid; grid-template-columns: minmax(78px, 112px) repeat(var(--n), minmax(0, 1fr)); gap: 3px; align-items: center; padding: 6px 12px 0; }
+.consumo-colonna { height: 110px; display: flex; align-items: flex-end; justify-content: center; padding: 0; border-radius: 4px; }
+.consumo-colonna i { display: block; width: 100%; max-width: 18px; border-radius: 4px 4px 2px 2px; background: #FF9500; transition: height .3s, opacity .2s; }
+.consumo-colonna.attenuata i { opacity: .35; }
+.consumo-giorno { text-align: center; font-size: 10px; color: var(--secondario); font-variant-numeric: tabular-nums; margin-bottom: 6px; white-space: nowrap; }
+.consumo-giorno.scelta { color: var(--testo); font-weight: 700; }
+.consumo-nome { font-size: 10.5px; letter-spacing: -0.1px; color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.consumo-nome.spenta { color: var(--terziario); }
+.consumo-cella { display: block; height: 13px; padding: 0; border-radius: 3px; background: color-mix(in srgb, #FF9500 var(--p, 0%), var(--riempimento)); }
+.consumo-cella.scelta { outline: 1.5px solid var(--testo); outline-offset: -1px; }
+.consumo-cella.vuota { background: transparent; box-shadow: inset 0 0 0 1px var(--riempimento); }
+.consumo-cella.mano { background: repeating-linear-gradient(135deg, #FF9500 0 3px, color-mix(in srgb, #FF9500 35%, var(--riempimento)) 3px 6px); }
+.consumo-legenda { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 10px 16px 0; font-size: 11px; color: var(--secondario); }
+.consumo-legenda .consumo-cella { width: 13px; }
+.consumo-legenda > span:first-child { margin-right: 3px; } .consumo-legenda > span:nth-child(7) { margin-left: 3px; }
+.consumo-legenda-mano { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.consumo-dettaglio { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+.consumo-dettaglio span { display: inline-flex; gap: 5px; padding: 4px 10px; border-radius: 99px; font-size: 13px; color: var(--secondario);
+    background: color-mix(in srgb, #FF9500 12%, var(--riempimento)); }
+.consumo-dettaglio b { color: var(--testo); font-weight: 600; }
