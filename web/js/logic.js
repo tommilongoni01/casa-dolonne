@@ -497,8 +497,38 @@ export function statoComponente(t) {
     const carica = dosatore && prodotto ? movimentiDi(prodotto).find(m => m.tipo === 'consumo')?.data ?? null : null;
     const intervento = ultimoInterventoDi(t)?.data ?? null;
     const ultima = [carica, intervento].filter(Boolean).sort().at(-1) ?? null;
-    const prossima = !t.mesi_avviso ? null : ultima ? aggiungiMesi(ultima, t.mesi_avviso) : new Date(Date.now() - 86400000);
-    return { dosatore, prodotto, ultima, prossima };
+    // Dosatore con abbastanza cariche: la prossima viene dalla stima del consumo, altrimenti dai mesi del promemoria.
+    const stima = dosatore ? stimaDosatore(t) : null;
+    const prossima = stima?.caricaEntro ?? (!t.mesi_avviso ? null : ultima ? aggiungiMesi(ultima, t.mesi_avviso) : new Date(Date.now() - 86400000));
+    return { dosatore, prodotto, ultima, prossima, stima };
+}
+
+/// Capienza del dosatore (kg) se non indicata.
+export const CAPIENZA_DOSATORE = 1.5;
+/// Sotto questa parte della capienza conviene caricarlo (non deve mai restare vuoto).
+const RISERVA_DOSATORE = 0.2;
+
+/// Stima del dosatore dalle cariche (consumi del prodotto collegato): ogni volta si riempie fino alla capienza,
+/// quindi prima della carica c'erano (capienza − aggiunto) kg e tra due cariche se n'è consumato quanto si è aggiunto.
+/// { capienza, cariche: [{ data, aggiunto, residuo }] dalla più vecchia, alGiorno (kg), livello (kg stimati adesso),
+///   vuoto (Date), caricaEntro (Date: quando scende alla riserva) } — alGiorno e date solo con almeno due cariche.
+export function stimaDosatore(t) {
+    const prodotto = db.prodotti.find(p => p.id === t.prodotto_id);
+    if (!prodotto) return null;
+    const capienza = Number(t.capienza) > 0 ? Number(t.capienza) : CAPIENZA_DOSATORE;
+    const cariche = movimentiDi(prodotto).filter(m => m.tipo === 'consumo' && m.data && Number(m.quantita) > 0).reverse()
+        .map(m => { const aggiunto = Math.min(capienza, Number(m.quantita)); return { data: m.data, aggiunto, residuo: Math.max(0, capienza - aggiunto) }; });
+    if (!cariche.length) return { capienza, cariche, alGiorno: null, livello: null, vuoto: null, caricaEntro: null };
+    let consumato = 0;
+    for (const c of cariche.slice(1)) consumato += c.aggiunto;
+    const giorni = cariche.length > 1 ? giorniTra(cariche[0].data, cariche.at(-1).data) : 0;
+    const alGiorno = giorni > 0 && consumato > 0 ? consumato / giorni : null;
+    const ultima = cariche.at(-1).data;
+    if (!alGiorno) return { capienza, cariche, alGiorno: null, livello: null, vuoto: null, caricaEntro: null };
+    const livello = Math.max(0, capienza - alGiorno * giorniTrascorsi(ultima));
+    return { capienza, cariche, alGiorno, livello,
+             vuoto: aggiungiGiorni(ultima, Math.floor(capienza / alGiorno)),
+             caricaEntro: aggiungiGiorni(ultima, Math.floor(capienza * (1 - RISERVA_DOSATORE) / alGiorno)) };
 }
 
 /// L'avviso periodico non vale per il pellet: il consumo lo segue la caldaia e c'è già l'avviso di scorta minima.

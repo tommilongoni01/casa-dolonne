@@ -1264,3 +1264,12 @@ button.stanza-eta:active { transform: scale(.97); }
 .comp-prossima { color: var(--c); font-weight: 600; }
 .comp-promemoria { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 0.5px solid var(--separatore); font-size: 13px; color: var(--secondario); }
 .comp-promemoria > span:first-of-type { flex: 1; }
+
+/* Livello del dosatore: barre (rimasto a ogni carica), linea del livello stimato e tendenza fino a vuoto */
+.livello-svg { display: block; width: 100%; height: auto; margin-top: 8px; }
+.livello-barra { fill: #FF9500; opacity: .75; }
+.livello-barra.bassa { fill: var(--rosso); }
+.livello-linea { fill: none; stroke: var(--blu); stroke-width: 2; stroke-linejoin: round; }
+.livello-tendenza { fill: none; stroke: var(--blu); stroke-width: 2; stroke-dasharray: 5 4; opacity: .7; }
+.livello-riserva { stroke: var(--rosso); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
+.livello-oggi { fill: var(--blu); stroke: var(--cella); stroke-width: 2; }

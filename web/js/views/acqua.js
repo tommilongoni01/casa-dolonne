@@ -6,7 +6,7 @@ import { riduciFoto } from './manuale.js';
 import { apriAllegato } from '../components.js';
 import * as f from '../format.js';
 import {
-    tipologieDi, statoComponente, movimentiDi, statoScadenza, contatoriDi, lettureContatore, prossimaLettura, bolletteAcqua
+    tipologieDi, statoComponente, movimentiDi, CAPIENZA_DOSATORE, statoScadenza, contatoriDi, lettureContatore, prossimaLettura, bolletteAcqua
 } from '../logic.js';
 
 /// "1.234,5 m³"
@@ -93,7 +93,7 @@ export const Componenti = {
             <span class="comp-icona"><Icona :nome="s(t).dosatore ? 'goccia' : 'filtro'" :dimensione="20"/></span>
             <span class="comp-nomi">
               <b>{{ t.nome }}</b>
-              <button v-if="s(t).dosatore" type="button" class="comp-prodotto" :disabled="!puoModificare()" @click="scegli = { t, prodotto_id: t.prodotto_id ?? '' }">
+              <button v-if="s(t).dosatore" type="button" class="comp-prodotto" :disabled="!puoModificare()" @click="scegli = { t, prodotto_id: t.prodotto_id ?? '', capienza: Number(t.capienza) > 0 ? Number(t.capienza) : CAPIENZA_DOSATORE }">
                 {{ s(t).prodotto ? s(t).prodotto.nome : 'Scegli il prodotto' }}<Icona v-if="puoModificare()" nome="avanti" :dimensione="12"/>
               </button>
               <small v-else>Filtro</small>
@@ -108,8 +108,10 @@ export const Componenti = {
           </div>
           <!-- Promemoria del componente, qui accanto invece che in fondo alla pagina -->
           <div class="comp-promemoria">
-            <Icona nome="campana" :dimensione="14"/><span>{{ s(t).dosatore ? 'Carica' : 'Pulizia' }} · {{ ogniMesi(t.mesi_avviso).toLowerCase() }}</span>
-            <span v-if="puoModificare()" class="passo-soglia">
+            <Icona nome="campana" :dimensione="14"/>
+            <span v-if="s(t).stima?.alGiorno">Carica · stimata dai consumi</span>
+            <span v-else>{{ s(t).dosatore ? 'Carica' : 'Pulizia' }} · {{ ogniMesi(t.mesi_avviso).toLowerCase() }}</span>
+            <span v-if="puoModificare() && !s(t).stima?.alGiorno" class="passo-soglia">
               <button type="button" :disabled="!t.mesi_avviso" @click="salva('tipologie', { ...t, mesi_avviso: t.mesi_avviso - 1 })" :aria-label="'Meno mesi per ' + t.nome">−</button>
               <button type="button" :disabled="t.mesi_avviso >= 36" @click="salva('tipologie', { ...t, mesi_avviso: (t.mesi_avviso || 0) + 1 })" :aria-label="'Più mesi per ' + t.nome">+</button>
             </span>
@@ -117,22 +119,29 @@ export const Componenti = {
         </div>
       </div>
 
-      <!-- Le ultime puliture e cariche, tutte insieme -->
+      <!-- Dosatore: livello stimato nel tempo dalle cariche, per non lasciarlo mai vuoto -->
+      <template v-for="t in componenti.filter(t => s(t).dosatore && s(t).stima)" :key="'l' + t.id">
+        <h2 class="sezione-operazione">Livello {{ t.nome.toLowerCase().startsWith('dosatore') ? 'del dosatore' : t.nome }}</h2>
+        <LivelloDosatore :stima="s(t).stima"/>
+      </template>
+
+      <!-- Le ultime puliture e cariche, tutte insieme (solo le ultime) -->
       <Gruppo v-if="storico.length" titolo="Ultime operazioni">
-        <Riga v-for="v in (tutte ? storico : storico.slice(0, 5))" :key="v.id" :titolo="v.nome" :sottotitolo="v.dettaglio"
+        <Riga v-for="v in storico.slice(0, 3)" :key="v.id" :titolo="v.nome" :sottotitolo="v.dettaglio"
               :valore="f.dataBreve(v.data)" :icona="v.icona" :colore="v.colore" :freccia="puoModificare()" @click="puoModificare() && modifica(v)"/>
-        <RigaEspandi v-if="storico.length > 5" :totale="storico.length" v-model:aperto="tutte"/>
       </Gruppo>
-      <Gruppo v-if="puoModificare()"><Riga azione icona="piuCerchio" titolo="Aggiungi componente" @click="aggiungi"/></Gruppo>
 
       <PuliziaFoglio v-if="pulitura" :filtro="pulitura.t" :intervento="pulitura.voce" @chiudi="pulitura = null"/>
       <MovimentoFoglio v-if="carica" :prodotto-iniziale="carica.prodotto" tipo="consumo" :movimento="carica.voce" @chiudi="carica = null"/>
-      <Foglio v-if="scegli" :titolo="scegli.t.nome" :conferma-disabilitata="!scegli.prodotto_id" @annulla="scegli = null" @conferma="salvaProdotto">
+      <Foglio v-if="scegli" :titolo="scegli.t.nome" :conferma-disabilitata="!scegli.prodotto_id || !(scegli.capienza > 0)" @annulla="scegli = null" @conferma="salvaProdotto">
         <Gruppo nota="Il prodotto del magazzino con cui si carica il dosatore: ogni carica è un consumo di quel prodotto, così la giacenza resta giusta.">
           <CampoScelta v-model="scegli.prodotto_id" etichetta="Prodotto" :opzioni="prodotti"/>
         </Gruppo>
+        <Gruppo nota="Quanto prodotto contiene il dosatore pieno. Ogni volta lo riempi fino all'orlo: da quanto aggiungi si stima quanto ne era rimasto e il consumo.">
+          <CampoNumero v-model="scegli.capienza" etichetta="Capienza" unita="kg"/>
+        </Gruppo>
       </Foglio>`,
-    data() { return { pulitura: null, carica: null, scegli: null, tutte: false }; },
+    data() { return { pulitura: null, carica: null, scegli: null }; },
     computed: {
         componenti() { return tipologieDi(this.operazione); },
         prodotti() {
@@ -171,17 +180,82 @@ export const Componenti = {
             else this.pulitura = { t: v.t, voce: v.intervento };
         },
         async salvaProdotto() {
-            const { t, prodotto_id } = this.scegli;
-            await salva('tipologie', { ...t, prodotto_id });
+            const { t, prodotto_id, capienza } = this.scegli;
+            await salva('tipologie', { ...t, prodotto_id, capienza });
             // Il prodotto si collega a questa operazione: la gestione scorte compare qui sotto.
             const p = db.prodotti.find(p => p.id === prodotto_id);
             if (p && p.operazione_id !== this.operazione.id) await salva('prodotti', { ...p, operazione_id: this.operazione.id });
             this.scegli = null;
-        },
-        async aggiungi() {
-            const nome = prompt('Nome del componente (filtro)', '');
-            if (nome?.trim()) await salva('tipologie', { operazione_id: this.operazione.id, nome: nome.trim(), mesi_avviso: 6, ordine: this.componenti.length, tipo: 'filtro' });
         }
+    },
+    setup() { return { f, CAPIENZA_DOSATORE }; }
+};
+
+/// Grafico del dosatore: kg dentro nel tempo (da 0 alla capienza). Barre: quanto ne era rimasto a ogni carica;
+/// linea: livello stimato (pieno dopo ogni carica, poi cala fino a quanto restava alla carica dopo);
+/// tratteggio: tendenza da oggi fino a vuoto, con il consumo medio. Linea puntinata: riserva sotto cui caricarlo.
+const LivelloDosatore = {
+    props: { stima: Object },
+    template: `
+      <div class="scheda-borsa livello-dosatore">
+        <div class="borsa-testa">
+          <small>{{ stima.livello !== null ? 'Adesso, stimati' : 'Cariche registrate' }}</small>
+          <b>{{ stima.livello !== null ? kg(stima.livello) : stima.cariche.length }}</b>
+          <span v-if="stima.alGiorno" class="borsa-variazione" :class="{ giu: stima.livello < stima.capienza * 0.2 }">
+            consumo {{ f.numero(Math.round(stima.alGiorno * 30 * 100) / 100) }} kg al mese · vuoto verso il {{ f.dataBreve(f.isoGiorno(stima.vuoto)) }}
+          </span>
+        </div>
+        <svg v-if="stima.cariche.length" :viewBox="'0 0 ' + L + ' ' + H" class="livello-svg" role="img" :aria-label="descrizione">
+          <g v-for="v in tacche" :key="v">
+            <line :x1="0" :x2="P" :y1="y(v)" :y2="y(v)" class="grafico-griglia"/>
+            <text :x="L - 2" :y="y(v) + 4" text-anchor="end" class="grafico-etichetta">{{ f.numero(v) }}</text>
+          </g>
+          <line :x1="0" :x2="P" :y1="y(riserva)" :y2="y(riserva)" class="livello-riserva"/>
+          <rect v-for="(c, i) in stima.cariche" :key="'b' + i" :x="x(c.data) - 5" :y="Math.min(y(c.residuo), y(0) - 3)" width="10" :height="Math.max(3, y(0) - y(c.residuo))"
+                rx="3" :class="c.residuo < riserva ? 'livello-barra bassa' : 'livello-barra'"/>
+          <path :d="storia" class="livello-linea"/>
+          <path v-if="tendenza" :d="tendenza" class="livello-tendenza"/>
+          <circle v-if="stima.livello !== null" :cx="x(oggi)" :cy="y(stima.livello)" r="4.5" class="livello-oggi"/>
+          <text v-for="(e, i) in etichette" :key="'e' + i" :x="e.x" :y="H - 4" :text-anchor="e.ancora" class="grafico-etichetta">{{ e.testo }}</text>
+        </svg>
+        <p class="borsa-nota">Barre: kg rimasti a ogni carica (capienza {{ kg(stima.capienza) }} meno quanto hai aggiunto). Linea: livello stimato; tratteggio: tendenza fino a vuoto. La puntinata è la riserva: sotto, compare l'avviso di caricarlo.{{ stima.alGiorno ? '' : ' Dalla seconda carica si stima anche il consumo.' }}</p>
+      </div>`,
+    data() { return { L: 340, H: 170 }; },
+    computed: {
+        P() { return this.L - 30; },
+        oggi() { return f.oggiISO(); },
+        riserva() { return this.stima.capienza * 0.2; },
+        tacche() { const c = this.stima.capienza, passo = c <= 2 ? 0.5 : c <= 5 ? 1 : Math.ceil(c / 4); const t = []; for (let v = 0; v <= c + 1e-9; v += passo) t.push(Math.round(v * 100) / 100); return t; },
+        /// Estremi dell'asse del tempo (millisecondi): dalla prima carica a oggi o, se più avanti, al giorno in cui si vuota.
+        da() { return +f.giorno(this.stima.cariche[0]?.data ?? this.oggi) - 5 * 86400000; },
+        a() { return Math.max(+f.giorno(this.oggi), this.stima.vuoto ? +this.stima.vuoto : 0) + 5 * 86400000; },
+        storia() {
+            const c = this.stima.cariche, punti = [];
+            c.forEach((v, i) => {
+                if (i) punti.push([v.data, v.residuo]);
+                punti.push([v.data, this.stima.capienza]);
+            });
+            if (this.stima.livello !== null) punti.push([this.oggi, this.stima.livello]);
+            return punti.map(([d, v], i) => `${i ? 'L' : 'M'}${this.x(d).toFixed(1)},${this.y(v).toFixed(1)}`).join(' ');
+        },
+        tendenza() {
+            if (this.stima.livello === null || !this.stima.vuoto) return '';
+            return `M${this.x(this.oggi).toFixed(1)},${this.y(this.stima.livello).toFixed(1)} L${this.x(this.stima.vuoto).toFixed(1)},${this.y(0).toFixed(1)}`;
+        },
+        etichette() {
+            const t = [[this.da + 5 * 86400000, 'start'], [+f.giorno(this.oggi), 'middle'], [this.a - 5 * 86400000, 'end']];
+            return t.map(([ms, ancora], i) => ({ x: this.xMs(ms), ancora, testo: i === 1 ? 'oggi' : f.giornoMese(new Date(ms)) }))
+                .filter((e, i, tutte) => i !== 1 || (e.x - tutte[0].x > 40 && tutte[2].x - e.x > 40));
+        },
+        descrizione() {
+            return `Livello del dosatore: ${this.stima.cariche.length} cariche` + (this.stima.livello !== null ? `, adesso circa ${this.kg(this.stima.livello)}` : '');
+        }
+    },
+    methods: {
+        kg: v => f.numero(Math.round(v * 100) / 100) + ' kg',
+        xMs(ms) { return 14 + (ms - this.da) / Math.max(1, this.a - this.da) * (this.P - 22); },
+        x(d) { return this.xMs(d instanceof Date ? +d : +f.giorno(d)); },
+        y(v) { return 8 + (1 - v / this.stima.capienza) * (this.H - 30); }
     },
     setup() { return { f }; }
 };
@@ -540,6 +614,6 @@ const BollettaAcquaFoglio = {
 };
 
 // I fogli sono definiti dopo le pagine che li usano: si registrano qui.
-Componenti.components = { PuliziaFoglio };
+Componenti.components = { PuliziaFoglio, LivelloDosatore };
 Acqua.components = { FotoSalvata, LetturaContatoreFoglio, BollettaAcquaFoglio };
 ContatorePagina.components = { FotoSalvata, LetturaContatoreFoglio };

@@ -109,10 +109,10 @@ begin
     if not exists (select 1 from tipologie where operazione_id = filtri and nome = 'Dosatore polifosfati') then
         insert into tipologie (operazione_id, nome, mesi_avviso, ordine) values (filtri, 'Dosatore polifosfati', 6, 0);
     end if;
-    if not exists (select 1 from tipologie where operazione_id = filtri and nome = 'Filtro ingresso acqua 1') then
+    if not exists (select 1 from tipologie where operazione_id = filtri and nome in ('Filtro ingresso acqua 1', 'Filtro H2O sanitaria')) then
         insert into tipologie (operazione_id, nome, mesi_avviso, ordine) values (filtri, 'Filtro ingresso acqua 1', 6, 1);
     end if;
-    if not exists (select 1 from tipologie where operazione_id = filtri and nome = 'Filtro ingresso acqua 2') then
+    if not exists (select 1 from tipologie where operazione_id = filtri and nome in ('Filtro ingresso acqua 2', 'Filtro H2O giardino')) then
         insert into tipologie (operazione_id, nome, mesi_avviso, ordine) values (filtri, 'Filtro ingresso acqua 2', 6, 2);
     end if;
     select id into dosatore from tipologie where operazione_id = filtri and nome = 'Dosatore polifosfati';
@@ -121,12 +121,12 @@ begin
     update interventi set tipologia_id = dosatore
      where operazione_id = filtri
        and (tipologia_id is null or tipologia_id not in
-            (select id from tipologie where operazione_id = filtri and nome in ('Dosatore polifosfati', 'Filtro ingresso acqua 1', 'Filtro ingresso acqua 2')));
+            (select id from tipologie where operazione_id = filtri and nome in ('Dosatore polifosfati', 'Filtro ingresso acqua 1', 'Filtro ingresso acqua 2', 'Filtro H2O sanitaria', 'Filtro H2O giardino')));
     get diagnostics spostati = row_count;
     if spostati > 0 then raise notice 'Interventi spostati sul Dosatore polifosfati: %', spostati; end if;
     delete from tipologie t
      where t.operazione_id = filtri
-       and t.nome not in ('Dosatore polifosfati', 'Filtro ingresso acqua 1', 'Filtro ingresso acqua 2')
+       and t.nome not in ('Dosatore polifosfati', 'Filtro ingresso acqua 1', 'Filtro ingresso acqua 2', 'Filtro H2O sanitaria', 'Filtro H2O giardino')
        and not exists (select 1 from interventi i where i.tipologia_id = t.id);
 
     -- Acqua: operazione con i due contatori.

@@ -66,7 +66,7 @@ export const OperazionePagina = {
             <div v-if="prodottiScorta.length > 1" class="segmenti">
               <button v-for="p in prodottiScorta" :key="p.id" :class="{ attivo: p.id === prodottoScelto.id }" @click="scelto = p.id">{{ p.nome }}</button>
             </div>
-            <SezioniScorta :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici :consumo-linea="o.tipo === 'filtri'"/>
+            <SezioniScorta :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici :senza-andamenti="o.tipo === 'filtri'"/>
           </template>
 
           <!-- Altre operazioni specifiche (misure pH, cambio acqua, cenere) -->
