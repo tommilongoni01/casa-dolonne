@@ -181,7 +181,9 @@ create table if not exists tipologie (
     tipo text not null default 'filtro',
     prodotto_id uuid references prodotti(id) on delete set null,
     -- Dosatore: kg quando è pieno (per stimare livello e consumo dalle cariche).
-    capienza numeric
+    capienza numeric,
+    -- Chiusure: giorno e mese entro cui fare la voce ogni anno (l'anno non conta).
+    entro date
 );
 alter table tipologie add column if not exists descrizione text not null default '';
 alter table tipologie add column if not exists passaggi jsonb not null default '[]';

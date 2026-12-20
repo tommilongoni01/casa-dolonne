@@ -833,29 +833,48 @@ const Cenere = {
 const Chiusure = {
     props: { operazione: Object },
     template: `
-      <Gruppo :nota="voci.length ? 'Tocca una voce per spuntarla (fatta oggi). Ogni anno torna da fare e l’avviso arriva un mese prima.' : ''">
+      <Gruppo :nota="voci.length ? 'Tocca una voce per spuntarla (fatta oggi). A destra la data entro cui farla ogni anno: l’avviso arriva un mese prima.' : ''">
         <Riga v-if="!voci.length" titolo="Nessuna voce" class="secondario"/>
-        <button v-for="v in voci" :key="v.t.id" type="button" class="riga toccabile riga-spunta" :class="{ fatta: v.fatta }"
-                :disabled="!puoModificare()" @click="tocca(v)">
-          <span class="spunta-cerchio" aria-hidden="true"><Icona v-if="v.fatta" nome="spunta" :dimensione="15"/></span>
-          <span class="riga-testi">
-            <span class="riga-titolo">{{ v.t.nome }}</span>
-            <span class="riga-sottotitolo" :class="'stato-' + v.stato">{{ v.testo }}</span>
-          </span>
-        </button>
-      </Gruppo>`,
+        <div v-for="v in voci" :key="v.t.id" class="riga riga-chiusura">
+          <button type="button" class="riga-spunta" :class="{ fatta: v.fatta }" :disabled="!puoModificare()" @click="tocca(v)">
+            <span class="spunta-cerchio" aria-hidden="true"><Icona v-if="v.fatta" nome="spunta" :dimensione="15"/></span>
+            <span class="riga-testi">
+              <span class="riga-titolo">{{ v.t.nome }}</span>
+              <span class="riga-sottotitolo" :class="'stato-' + v.stato">{{ v.testo }}</span>
+            </span>
+          </button>
+          <button type="button" class="pulsante-entro" :disabled="!puoModificare()" @click="entro = { t: v.t, data: v.t.entro ?? null }" :class="'stato-' + v.stato"
+                  :aria-label="'Entro ' + (v.t.entro ? giornoMese(v.t.entro) : 'nessuna data') + ': cambia la data per ' + v.t.nome">
+            <small>entro</small>{{ v.t.entro ? giornoMese(v.t.entro) : 'scegli' }}
+          </button>
+        </div>
+      </Gruppo>
+      <Foglio v-if="entro" :titolo="entro.t.nome" :conferma-disabilitata="!entro.data" @annulla="entro = null" @conferma="salvaEntro">
+        <Gruppo nota="Ogni anno va fatta entro questo giorno (conta solo giorno e mese): l’avviso arriva un mese prima.">
+          <CampoData v-model="entro.data" etichetta="Entro il"/>
+        </Gruppo>
+        <Gruppo v-if="entro.t.entro"><Riga distruttiva titolo="Togli la data (ogni 12 mesi dall’ultima volta)" @click="salvaEntro(null)"/></Gruppo>
+      </Foglio>`,
+    data() { return { entro: null }; },
     computed: {
         voci() {
             return tipologieDi(this.operazione).map(t => {
                 const c = statoChiusuraVoce(t), stato = statoScadenza(c.prossima, 30), fatta = !!c.ultima && stato === 'ok';
-                const testo = fatta ? `Fatto il ${f.dataBreve(c.ultima)} · di nuovo entro il ${f.dataBreve(f.isoGiorno(c.prossima))}`
-                    : c.ultima ? `Da rifare entro il ${f.dataBreve(f.isoGiorno(c.prossima))} · l'ultima il ${f.dataBreve(c.ultima)}` : 'Da fare';
+                const entro = f.dataBreve(f.isoGiorno(c.prossima));
+                const testo = fatta ? `Fatto il ${f.dataBreve(c.ultima)} · prossima entro il ${entro}`
+                    : c.ultima ? `Da rifare entro il ${entro} · l'ultima il ${f.dataBreve(c.ultima)}` : t.entro ? `Da fare entro il ${entro}` : 'Da fare';
                 return { t, c, stato: fatta ? 'ok' : stato, fatta, testo };
             });
         }
     },
     methods: {
         puoModificare,
+        giornoMese: d => f.giornoMese(f.giorno(String(d).slice(0, 10))),
+        async salvaEntro(data) {
+            const { t } = this.entro;
+            await salva('tipologie', { ...t, entro: data === null ? null : this.entro.data });
+            this.entro = null;
+        },
         async tocca(v) {
             if (v.fatta) {
                 const i = ultimoInterventoDi(v.t);

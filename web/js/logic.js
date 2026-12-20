@@ -536,6 +536,16 @@ export function stimaDosatore(t) {
 /// Mai fatta: da fare da ieri, così si spunta la prima volta.
 export function statoChiusuraVoce(t) {
     const ultima = ultimoInterventoDi(t)?.data ?? null;
+    // Con una data "entro il" (si usano giorno e mese, ogni anno): la scadenza è la prima dopo l'ultima volta
+    // (più due mesi, così farla un po' prima o un po' dopo vale per quell'anno); mai fatta: quella di quest'anno,
+    // anche se passata da poco (fino a due mesi), altrimenti quella dell'anno dopo.
+    if (t.entro) {
+        const [, mm, gg] = String(t.entro).slice(0, 10).split('-').map(Number);
+        const da = ultima ? aggiungiMesi(ultima, 2) : aggiungiMesi(new Date(), -2);
+        let d = new Date(da.getFullYear(), mm - 1, gg);
+        if (d < da) d = new Date(da.getFullYear() + 1, mm - 1, gg);
+        return { ultima, prossima: d };
+    }
     const mesi = t.mesi_avviso || 12;
     return { ultima, prossima: ultima ? aggiungiMesi(ultima, mesi) : new Date(Date.now() - 86400000) };
 }
@@ -572,7 +582,8 @@ export function allarmi(operazione) {
         for (const t of tipologieDi(operazione)) {
             const c = statoChiusuraVoce(t);
             if (c.prossima) elenco.push({ id: 'chiusura-' + t.id, data: c.prossima, preavviso: 30, titolo: t.nome,
-                dettaglio: c.ultima ? `Fatto l'ultima volta il ${giorno(c.ultima).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Mai segnato' });
+                dettaglio: c.ultima ? `Fatto l'ultima volta il ${giorno(c.ultima).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`
+                    : t.entro ? `Entro il ${c.prossima.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Mai segnato' });
         }
     }
     // Acqua: lettura di ogni contatore dopo i mesi del suo promemoria (dall'ultima lettura).

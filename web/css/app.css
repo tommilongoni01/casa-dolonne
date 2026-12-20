@@ -1281,3 +1281,9 @@ button.stanza-eta:active { transform: scale(.97); }
 .riga-spunta.fatta .spunta-cerchio { border-color: var(--verde); background: var(--verde); }
 .riga-spunta .stato-scaduta { color: var(--rosso); }
 .riga-spunta .stato-inScadenza { color: var(--arancione); }
+.riga-chiusura { gap: 8px; }
+.riga-chiusura .riga-spunta { flex: 1; min-width: 0; display: flex; align-items: center; width: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.pulsante-entro { flex: none; display: flex; flex-direction: column; align-items: flex-end; padding: 4px 0 4px 8px; border: 0; background: none; color: var(--accento); font: inherit; font-size: 15px; font-weight: 600; }
+.pulsante-entro small { font-size: 11px; font-weight: 500; color: var(--secondario); text-transform: uppercase; letter-spacing: .3px; }
+.pulsante-entro:disabled { color: var(--testo); }
+.pulsante-entro.stato-scaduta { color: var(--rosso); } .pulsante-entro.stato-inScadenza { color: var(--arancione); }
