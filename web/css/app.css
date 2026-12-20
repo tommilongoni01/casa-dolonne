@@ -1020,8 +1020,10 @@ button.widget:active { transform: scale(.97); }
 .stanza-eta small { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stanza-eta b { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
 .stanza-eta span { font-size: 12px; color: var(--secondario); }
-.stanza-eta.accesa { background: color-mix(in srgb, #FF9500 12%, var(--cella)); }
-.stanza-eta.accesa span { color: #FF9500; font-weight: 600; }
+.stanza-eta.accesa, .stanza-eta.stato-uso { background: color-mix(in srgb, #FF9500 12%, var(--cella)); }
+.stanza-eta.accesa span, .stanza-eta.stato-uso span { color: #FF9500; font-weight: 600; }
+.stanza-eta.stato-antigelo { background: color-mix(in srgb, #5AC8FA 14%, var(--cella)); }
+.stanza-eta.stato-antigelo span { color: #0A84FF; font-weight: 600; }
 .nota-caldaia { margin: 14px 4px 0; font-size: 12px; color: var(--secondario); }
 
 .numeri-chiave.compatti { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -1139,13 +1141,25 @@ button.stanza-eta:active { transform: scale(.97); }
 .consumo-cella.mano { background: repeating-linear-gradient(135deg, #FF9500 0 3px, color-mix(in srgb, #FF9500 35%, var(--riempimento)) 3px 6px); }
 .consumo-legenda { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 10px 16px 0; font-size: 11px; color: var(--secondario); }
 .consumo-legenda .consumo-cella { width: 13px; }
-.consumo-legenda > span:first-child { margin-right: 3px; } .consumo-legenda > span:nth-child(7) { margin-left: 3px; }
 .consumo-legenda-mano { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .consumo-dettaglio { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
 .consumo-dettaglio span { display: inline-flex; gap: 5px; padding: 4px 10px; border-radius: 99px; font-size: 13px; color: var(--secondario);
     background: color-mix(in srgb, #FF9500 12%, var(--riempimento)); }
 .consumo-dettaglio b { color: var(--testo); font-weight: 600; }
+.consumo-dettaglio span.uso { background: color-mix(in srgb, #FF9500 16%, var(--cella)); }
+.consumo-dettaglio span.antigelo { background: color-mix(in srgb, #5AC8FA 18%, var(--cella)); }
 .cw.toccabile { text-align: left; color: var(--testo); transition: transform .15s; }
 .cw.toccabile:active { transform: scale(0.97); }
 .cw.toccabile small .cw-freccia { margin-left: auto; color: var(--terziario); }
 .silo-titolo { scroll-margin-top: 64px; }
+.caldaia-piano-soglia { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.caldaia-piano-soglia .pulsante-testo, .caldaia-piano-soglia small { font-size: 13px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.caldaia-piano-soglia small { color: var(--secondario); }
+.nota-soglie { margin: 10px 16px 0; font-size: 12px; color: var(--secondario); line-height: 1.35; }
+.consumo-cella.antigelo { background: color-mix(in srgb, #5AC8FA var(--p, 0%), var(--riempimento)); }
+.consumo-legenda > span { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.stanza-eta span.stanza-richiesta { color: var(--secondario) !important; font-weight: 400 !important; }
+.passo-soglia { display: inline-flex; align-items: center; gap: 10px; }
+.passo-soglia b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.passo-soglia button { width: 34px; height: 30px; border-radius: 8px; background: var(--riempimento); font-size: 19px; font-weight: 600; color: var(--accento); }
+.passo-soglia button:disabled { opacity: .35; }

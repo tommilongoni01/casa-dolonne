@@ -1,7 +1,7 @@
 // Pagina Caldaia: valori letti dal pannello ETAtouch (solo lettura) da un dispositivo collegato alla rete dello chalet
 // (vedi supabase/aggiornamento-32-caldaia.sql e raccoglitore/caldaia.py): stato, stanze per piano, consumo di pellet,
 // silo, andamento e dettagli tecnici. Il registro dei carichi sta nell'operazione Pellet.
-import { db } from '../store.js';
+import { db, salva, puoModificare } from '../store.js';
 import { apri } from '../nav.js';
 import { DepositoPellet } from './operazione.js';
 import { backend } from '../backend.js';
@@ -53,6 +53,28 @@ function mostra(s, chiave, decimali = 0) {
 /// Lo stato di un circuito o di una stanza è "acceso" quando il pannello dice On, ON o Riscaldare.
 const acceso = testo => /^(on\b|riscald)/i.test(String(testo ?? '').trim());
 
+/// Soglia per piano (temperatura richiesta, °C): sotto la soglia una stanza che scalda è in antigelo (mantenimento),
+/// dalla soglia in su la stanza è in uso. Si salvano nelle impostazioni condivise ("soglie_stanze").
+export const SOGLIA_PREDEFINITA = 16;
+const rigaSoglie = () => db.impostazioni?.find(r => r.chiave === 'soglie_stanze') ?? null;
+export const sogliaPiano = piano => Number(rigaSoglie()?.valore?.[piano]) || SOGLIA_PREDEFINITA;
+export async function salvaSoglie(soglie) {
+    const riga = rigaSoglie();
+    await salva('impostazioni', { ...(riga ?? {}), id: riga?.id, chiave: 'soglie_stanze', valore: { ...(riga?.valore ?? {}), ...soglie } });
+}
+/// Piano di una stanza ("pt", "p1", "pi") dal gruppo della sua temperatura nell'elenco dei valori.
+const pianoStanza = k => (db.caldaia_variabili ?? []).find(v => v.chiave === 'stanza_' + k + '_temp')?.gruppo?.replace('stanze_', '') ?? null;
+/// Stato di una stanza in una lettura: 'uso' (richiesta dalla soglia in su), 'antigelo' (sotto la soglia e scalda), 'spenta'.
+/// scalda: se in quel momento sta riscaldando. Senza temperatura richiesta conta solo se scalda.
+export function statoStanza(testi, valori, k, piano = pianoStanza(k)) {
+    const scalda = acceso(testi?.['stanza_' + k + '_stato']);
+    const richiesta = Number(valori?.['stanza_' + k + '_richiesta']);
+    const conRichiesta = valori?.['stanza_' + k + '_richiesta'] != null && isFinite(richiesta);
+    const stato = conRichiesta ? (richiesta >= sogliaPiano(piano) ? 'uso' : scalda ? 'antigelo' : 'spenta') : (scalda ? 'uso' : 'spenta');
+    return { stato, scalda };
+}
+const TESTO_STATO = { uso: 'In uso', antigelo: 'Antigelo', spenta: 'Spenta' };
+
 /// Grafici degli ultimi giorni: una serie alla volta.
 const SERIE = [
     { id: 'caldaia', nome: 'Caldaia', chiave: 'caldaia_temp', unita: '°C', colore: ARANCIONE },
@@ -100,9 +122,9 @@ function consumoGiornaliero(letture) {
     return giorni;
 }
 
-/// Ore di riscaldamento di ogni stanza (e della piscina) giorno per giorno, dalle letture della caldaia (una ogni 10 minuti):
-/// ogni lettura con la stanza accesa conta fino alla lettura dopo, al massimo 30 minuti (se mancano letture non si inventa).
-/// Restituisce Map(giorno → { chiave stanza: ore }).
+/// Ore di ogni stanza (e della piscina) giorno per giorno, divise tra in uso e antigelo, dalle letture della caldaia
+/// (una ogni 10 minuti): ogni lettura conta fino a quella dopo, al massimo 30 minuti (se mancano letture non si inventa).
+/// Restituisce Map(giorno → { chiave stanza: { uso, antigelo } }).
 function oreStanze(letture, stanze) {
     const giorni = new Map();
     for (let i = 0; i < letture.length; i++) {
@@ -111,9 +133,12 @@ function oreStanze(letture, stanze) {
         if (ms <= 0) continue;
         const g = f.isoGiorno(new Date(l.momento)), ore = giorni.get(g) ?? {};
         for (const st of stanze) {
-            const testo = st.k === 'piscina' ? l.testi?.piscina_stato : l.testi?.['stanza_' + st.k + '_stato'];
-            const on = st.k === 'piscina' ? /^carica$|riscald/i.test(String(testo ?? '').trim()) : acceso(testo);
-            if (on) ore[st.k] = (ore[st.k] ?? 0) + ms / 3600000;
+            let stato;
+            if (st.k === 'piscina') stato = /^carica$|riscald/i.test(String(l.testi?.piscina_stato ?? '').trim()) ? 'uso' : 'spenta';
+            else ({ stato } = statoStanza(l.testi, l.valori, st.k, st.piano));
+            if (stato === 'spenta') continue;
+            const o = ore[st.k] ??= { uso: 0, antigelo: 0 };
+            o[stato] += ms / 3600000;
         }
         giorni.set(g, ore);
     }
@@ -130,7 +155,7 @@ const ConsumoStanze = {
         <div class="borsa-testa">
           <small>{{ scelto ? scelto.nome : 'Media al giorno · ultimi ' + giorni.length + ' giorni' }}</small>
           <b>{{ scelto ? (scelto.kg !== null ? f.numero(scelto.kg) + ' kg' : '– kg') : (media ? f.numero(media) + ' kg' : '–') }}</b>
-          <span class="borsa-variazione">{{ scelto ? testoStanzeAccese(scelto) : 'Tocca un giorno per vedere le stanze accese' }}</span>
+          <span class="borsa-variazione">{{ scelto ? testoStanzeAccese(scelto) : 'Tocca un giorno per vedere le stanze in uso e in antigelo' }}</span>
         </div>
         <p v-if="!conDati" class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Le barre si riempiono man mano che arrivano le letture della caldaia.' }}</p>
         <div v-else class="consumo-griglia" :style="{ '--n': giorni.length }">
@@ -148,11 +173,13 @@ const ConsumoStanze = {
           </template>
         </div>
         <div v-if="conDati" class="consumo-legenda">
-          <span>Meno</span><i v-for="p in [0, 25, 50, 75, 100]" :key="p" class="consumo-cella" :style="{ '--p': p + '%' }"></i><span>Più ore accese</span>
-          <span class="consumo-legenda-mano"><i class="consumo-cella mano"></i>segnata a mano</span>
+          <span><i class="consumo-cella" style="--p: 85%"></i>in uso</span>
+          <span><i class="consumo-cella antigelo" style="--p: 85%"></i>antigelo</span>
+          <span class="secondario">più intenso = più ore</span>
+          <span class="consumo-legenda-mano"><i class="consumo-cella mano"></i>a mano</span>
         </div>
         <div v-if="scelto && dettaglio.length" class="consumo-dettaglio">
-          <span v-for="d in dettaglio" :key="d.k"><b>{{ d.nome }}</b>{{ d.testo }}</span>
+          <span v-for="d in dettaglio" :key="d.k" :class="d.tipo"><b>{{ d.nome }}</b>{{ d.testo }}</span>
         </div>
         <p class="borsa-nota">Consumo calcolato dal contatore della caldaia; le ore delle stanze dalle letture del pannello (o segnate a mano nelle letture del deposito). Sono una prima indicazione, non una misura per stanza.</p>
       </div>`,
@@ -166,29 +193,40 @@ const ConsumoStanze = {
             const g = this.scelto;
             if (!g) return [];
             return this.stanze.map(st => {
-                const ore = g.ore?.[st.k] ?? 0;
-                if (ore >= 0.1) return { k: st.k, nome: st.nome, testo: this.durata(ore), ore };
-                if (!g.ore && g.mano?.[st.k] === 'on') return { k: st.k, nome: st.nome, testo: 'accesa (a mano)', ore: 0 };
+                const o = g.ore?.[st.k], uso = o?.uso ?? 0, anti = o?.antigelo ?? 0;
+                if (uso >= 0.1 || anti >= 0.1) {
+                    const parti = [uso >= 0.1 ? this.durata(uso) + ' in uso' : '', anti >= 0.1 ? this.durata(anti) + ' antigelo' : ''].filter(Boolean);
+                    return { k: st.k, nome: st.nome, testo: parti.join(' · '), ore: uso * 100 + anti, tipo: uso >= anti ? 'uso' : 'antigelo' };
+                }
+                if (!g.ore && g.mano?.[st.k] === 'on') return { k: st.k, nome: st.nome, testo: 'accesa (a mano)', ore: 0, tipo: 'uso' };
                 return null;
             }).filter(Boolean).sort((a, b) => b.ore - a.ore);
         }
     },
     methods: {
         scegli(g) { this.sceltaChiave = this.sceltaChiave === g.chiave ? null : g.chiave; },
-        usata(st) { return this.giorni.some(g => (g.ore?.[st.k] ?? 0) >= 0.1 || g.mano?.[st.k] === 'on'); },
+        usata(st) { return this.giorni.some(g => (g.ore?.[st.k]?.uso ?? 0) + (g.ore?.[st.k]?.antigelo ?? 0) >= 0.1 || g.mano?.[st.k] === 'on'); },
         durata(ore) { return ore < 1 ? Math.round(ore * 60) + ' min' : f.numero(Math.round(ore * 10) / 10) + ' h'; },
         classeCella(g, st) {
             const scelta = this.sceltaChiave === g.chiave;
-            if (g.ore) return { scelta };
+            if (g.ore) { const o = g.ore[st.k]; return { scelta, antigelo: !!o && o.antigelo > o.uso }; }
             if (g.mano) return { mano: g.mano[st.k] === 'on', scelta };
             return { vuota: true, scelta };
         },
-        stileCella(g, st) { return g.ore ? { '--p': Math.min(100, Math.round((g.ore[st.k] ?? 0) / 24 * 100 * 1.6)) + '%' } : {}; },
+        /// Intensità: le ore del colore che prevale (in uso o antigelo); 15 ore o più = colore pieno.
+        stileCella(g, st) {
+            if (!g.ore) return {};
+            const o = g.ore[st.k], ore = o ? Math.max(o.uso, o.antigelo) : 0;
+            return { '--p': Math.min(100, Math.round(ore / 15 * 100)) + '%' };
+        },
         testoStanzeAccese(g) {
             const n = this.dettaglio.length;
             if (!g.ore && !g.mano) return 'nessuna lettura delle stanze';
             if (g.kg === null && g.mano) return (n === 1 ? '1 stanza segnata' : n + ' stanze segnate') + ' a mano · consumo non letto';
-            return n === 0 ? 'nessuna stanza accesa' : n === 1 ? '1 stanza accesa' : n + ' stanze accese';
+            const uso = this.stanze.filter(st => (g.ore?.[st.k]?.uso ?? 0) >= 0.1).length;
+            const anti = this.stanze.filter(st => (g.ore?.[st.k]?.antigelo ?? 0) >= 0.1).length;
+            if (!uso && !anti) return 'nessuna stanza accesa';
+            return [uso ? (uso === 1 ? '1 stanza in uso' : uso + ' stanze in uso') : '', anti ? anti + ' in antigelo' : ''].filter(Boolean).join(' · ');
         }
     },
     setup() { return { f }; }
@@ -247,15 +285,19 @@ export const CaldaiaPagina = {
         <template v-if="s && piani.length">
           <div class="titolo-sezione"><h2>Stanze</h2><span>{{ testoAccese }}</span></div>
           <template v-for="p in piani" :key="p.id">
-            <h3 class="caldaia-piano">{{ p.nome }}</h3>
+            <h3 class="caldaia-piano caldaia-piano-soglia">{{ p.nome }}
+              <button v-if="puoModificare()" type="button" class="pulsante-testo" @click="apriSoglie">In uso da {{ sogliaPiano(p.id) }}°</button>
+              <small v-else>in uso da {{ sogliaPiano(p.id) }}°</small>
+            </h3>
             <div class="griglia-stanze">
-              <button v-for="st in p.stanze" :key="st.k" type="button" class="stanza-eta" :class="{ accesa: st.accesa }" @click="stanzaScelta = st">
+              <button v-for="st in p.stanze" :key="st.k" type="button" class="stanza-eta" :class="'stato-' + st.stato" @click="stanzaScelta = st">
                 <small>{{ st.nome }}</small>
                 <b>{{ mostra(s, 'stanza_' + st.k + '_temp', 1) }}</b>
-                <span>{{ st.accesa ? 'Riscalda' : 'Spenta' }} · richiesti {{ mostra(s, 'stanza_' + st.k + '_richiesta', 0) }}</span>
+                <span>{{ testoStanza(st) }}</span><span class="stanza-richiesta">richiesti {{ mostra(s, 'stanza_' + st.k + '_richiesta', 0) }}</span>
               </button>
             </div>
           </template>
+          <p class="nota-soglie">In uso: temperatura richiesta pari o sopra la soglia del piano. Antigelo: richiesta sotto la soglia, ma la stanza scalda (mantenimento). Spenta: sotto la soglia e non scalda.</p>
           <template v-if="s.valori.piscina_temp !== undefined">
             <h3 class="caldaia-piano">Piscina</h3>
             <div class="griglia-stanze">
@@ -350,6 +392,21 @@ export const CaldaiaPagina = {
           <p class="nota-caldaia">Valori letti dal pannello della caldaia in sola lettura{{ s.fonte ? ' (da ' + s.fonte + ')' : '' }}.</p>
         </template>
 
+        <!-- Soglie per piano -->
+        <Foglio v-if="soglie" titolo="Soglie per piano" @annulla="soglie = null" @conferma="confermaSoglie">
+          <Gruppo nota="Temperatura richiesta da cui una stanza conta come in uso. Sotto la soglia, se scalda, è in antigelo (mantenimento della casa). Valgono anche per lo storico e per il consumo per stanze.">
+            <Riga v-for="p in piani" :key="p.id" :titolo="p.nome">
+              <template #fine>
+                <span class="passo-soglia">
+                  <button type="button" :disabled="soglie[p.id] <= 5" @click="soglie[p.id]--" aria-label="Meno">−</button>
+                  <b>{{ soglie[p.id] }} °C</b>
+                  <button type="button" :disabled="soglie[p.id] >= 25" @click="soglie[p.id]++" aria-label="Più">+</button>
+                </span>
+              </template>
+            </Riga>
+          </Gruppo>
+        </Foglio>
+
         <!-- Grafico di una stanza -->
         <Foglio v-if="stanzaScelta" :titolo="stanzaScelta.nome" solo-chiudi @annulla="stanzaScelta = null">
           <div class="scheda-borsa">
@@ -368,7 +425,7 @@ export const CaldaiaPagina = {
       </Pagina>`,
     data() {
         return { colore: ARANCIONE, SERIE, PERIODI, serie: 'caldaia', giorni: 7, letture: [], caricamento: false, dettagli: false,
-                 stanzaScelta: null, scelto: null, sceltoStanza: null };
+                 stanzaScelta: null, scelto: null, sceltoStanza: null, soglie: null };
     },
     computed: {
         s() { return statoCaldaia(); },
@@ -384,7 +441,7 @@ export const CaldaiaPagina = {
             return PIANI.map(([id, nome]) => ({
                 id, nome,
                 stanze: variabili.filter(v => v.gruppo === 'stanze_' + id && v.chiave.endsWith('_temp')).sort((a, b) => a.ordine - b.ordine)
-                    .map(v => { const k = v.chiave.slice('stanza_'.length, -'_temp'.length); return { k, nome: v.nome, accesa: acceso(this.s.testi['stanza_' + k + '_stato']) }; })
+                    .map(v => { const k = v.chiave.slice('stanza_'.length, -'_temp'.length); return { k, nome: v.nome, ...statoStanza(this.s.testi, this.s.valori, k, id) }; })
             })).filter(p => p.stanze.length);
         },
         /// Impianti del gruppo "impianti" nell'elenco dei valori, con il loro simbolo.
@@ -400,8 +457,10 @@ export const CaldaiaPagina = {
             return n === 0 ? 'tutti spenti' : n === 1 ? '1 acceso' : `${n} accesi`;
         },
         testoAccese() {
-            const n = this.piani.flatMap(p => p.stanze).filter(x => x.accesa).length;
-            return n === 0 ? 'nessuna riscalda' : n === 1 ? '1 riscalda' : `${n} riscaldano`;
+            const tutte = this.piani.flatMap(p => p.stanze);
+            const uso = tutte.filter(x => x.stato === 'uso').length, anti = tutte.filter(x => x.stato === 'antigelo').length;
+            if (!uso && !anti) return 'tutte spente';
+            return [uso ? `${uso} in uso` : '', anti ? `${anti} in antigelo` : ''].filter(Boolean).join(' · ');
         },
         numeriCaldaia() {
             const s = this.s;
@@ -432,7 +491,7 @@ export const CaldaiaPagina = {
         },
         /// Righe della griglia: le stanze per piano e la piscina (se la caldaia la legge).
         stanzeConsumo() {
-            const st = this.piani.flatMap(p => p.stanze.map(x => ({ k: x.k, nome: x.nome })));
+            const st = this.piani.flatMap(p => p.stanze.map(x => ({ k: x.k, nome: x.nome, piano: p.id })));
             return this.s?.valori?.piscina_temp !== undefined ? [...st, { k: 'piscina', nome: 'Piscina' }] : st;
         },
         /// Colonne del grafico: kg consumati e ore delle stanze; nei giorni senza letture della caldaia
@@ -474,7 +533,7 @@ export const CaldaiaPagina = {
                 const r = this.richiestaStanza.find(x => +x.x === +p.x);
                 return { etichetta: quandoPunto(p.x), valore: gradi(p.y), dettaglio: r ? 'richiesti ' + gradi(r.y, 0) : '' };
             }
-            return { etichetta: 'Adesso · ' + (this.s.testi['stanza_' + k + '_stato'] || '–'), valore: mostra(this.s, 'stanza_' + k + '_temp', 1),
+            return { etichetta: 'Adesso · ' + this.testoStanza(this.stanzaScelta), valore: mostra(this.s, 'stanza_' + k + '_temp', 1),
                      dettaglio: 'richiesti ' + mostra(this.s, 'stanza_' + k + '_richiesta', 0) };
         }
     },
@@ -484,7 +543,15 @@ export const CaldaiaPagina = {
         serie() { this.scelto = null; }, giorni() { this.scelto = null; }, stanzaScelta() { this.sceltoStanza = null; }
     },
     methods: {
-        mostra, acceso, quandoLettura, apri, pelletNelSilo,
+        mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano,
+        /// "In uso · scalda", "In uso · a temperatura", "Antigelo", "Spenta"
+        testoStanza(st) { return st.stato === 'uso' ? 'In uso · ' + (st.scalda ? 'scalda' : 'a temperatura') : TESTO_STATO[st.stato]; },
+        apriSoglie() { this.soglie = Object.fromEntries(this.piani.map(p => [p.id, sogliaPiano(p.id)])); },
+        async confermaSoglie() {
+            const valide = Object.fromEntries(Object.entries(this.soglie).filter(([, v]) => v !== null && isFinite(Number(v))).map(([k, v]) => [k, Number(v)]));
+            await salvaSoglie(valide);
+            this.soglie = null;
+        },
         vaiAlSilo() { this.$refs.silo?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
         kw: w => w === undefined || w === null ? '–' : f.numero(Math.round(w / 100) / 10) + ' kW',
         /// Colore di una sonda del puffer: dal blu (freddo) al rosso (caldo).
