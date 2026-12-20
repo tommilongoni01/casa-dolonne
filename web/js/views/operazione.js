@@ -671,7 +671,7 @@ export const DepositoPellet = {
         </Gruppo>
       </Foglio>`,
     data() { return { lettura: null, tutti: false, b: {}, stanzeVuote: null, giorniSilo: 90, sceltoSilo: null, vistaSilo: 'scorta',
-                      PERIODI_SILO: [[30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
+                      PERIODI_SILO: [[7, '7 giorni'], [30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
     watch: {
         giorniSilo() { this.sceltoSilo = null; },
         lettura(v) {
