@@ -486,11 +486,14 @@ export function prossimaLettura(c) {
 }
 export const bolletteAcqua = () => (db.bollette_acqua ?? []).slice().sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
 
+/// L'avviso periodico non vale per il pellet: il consumo lo segue la caldaia e c'è già l'avviso di scorta minima.
+export const conAvvisoPeriodico = o => !prodottiOperazione(o).some(p => p.categoria === 'pellet');
+
 /// Allarmi di un'operazione: riempimento dopo N giorni e scadenze delle tipologie di manutenzione.
 export function allarmi(operazione) {
     const elenco = [];
     const ultimo = ultimaEsecuzione(operazione);
-    if (operazione.giorni_allarme > 0 && ultimo) {
+    if (operazione.giorni_allarme > 0 && ultimo && conAvvisoPeriodico(operazione)) {
         const data = aggiungiGiorni(ultimo, operazione.giorni_allarme);
         const nome = nomeEsecuzione(operazione);
         elenco.push({

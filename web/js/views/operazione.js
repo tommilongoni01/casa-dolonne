@@ -11,7 +11,7 @@ import {
     prodottoDi, prodottiOperazione, operazioneDiProdotto, sezioneDi, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
-    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, consumoTraSvuotamenti, kgSiloDallaCaldaia, caloSilo, ultimoCaricoSilo, contrattoDiImpianto,
+    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, consumoTraSvuotamenti, conAvvisoPeriodico, kgSiloDallaCaldaia, caloSilo, ultimoCaricoSilo, contrattoDiImpianto,
     prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze, stanzePerPiano
 } from '../logic.js';
 
@@ -200,14 +200,14 @@ export const NotificheOperazione = {
             Pulizia {{ t.nome }}<br><small class="secondario">{{ t.mesi_avviso ? 'Ogni ' + t.mesi_avviso + ' mesi' : 'Nessun avviso' }}</small>
           </Passo>
         </template>
-        <Riga v-if="!periodico && !['storico', 'filtri'].includes(o.tipo)" class="secondario" titolo="Collega un prodotto per impostare gli avvisi di scorta"/>
+        <Riga v-if="!periodico && !prodotti.length && !['storico', 'filtri'].includes(o.tipo)" class="secondario" titolo="Collega un prodotto per impostare gli avvisi di scorta"/>
       </Gruppo>`,
     computed: {
         o() { return this.operazione; },
         prodotto() { return prodottoDi(this.o.prodotto_id); },
         prodotti() { return prodottiOperazione(this.o); },
         /// Avviso periodico: per le operazioni con prodotti e per quelle che si ripetono (cenere, cambio acqua).
-        periodico() { return this.prodotti.length > 0 || ['cenere', 'cambioAcqua'].includes(this.o.tipo); },
+        periodico() { return (this.prodotti.length > 0 || ['cenere', 'cambioAcqua'].includes(this.o.tipo)) && conAvvisoPeriodico(this.o); },
         nomeConsumo() { return nomeEsecuzione(this.o); },
         etichettaPeriodico() { return `Avviso periodico dopo l'ultimo ${this.nomeConsumo}`; },
         giorniPredefiniti() { return { cenere: 14, cambioAcqua: 365 }[this.o.tipo] ?? 20; },
@@ -219,6 +219,7 @@ export const NotificheOperazione = {
                 const scorta = this.prodotti.length ? ' Scorta minima: segnala quando la giacenza scende sotto la soglia.' : '';
                 return `Avviso periodico: ricorda di ripetere l'operazione N giorni dopo l'ultimo ${this.nomeConsumo}.${scorta}`;
             }
+            if (this.prodotti.length) return 'Scorta minima: segnala quando la giacenza scende sotto la soglia.';
             return '';
         }
     },
