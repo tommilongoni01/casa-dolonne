@@ -57,7 +57,9 @@ const acceso = testo => /^(on\b|riscald)/i.test(String(testo ?? '').trim());
 /// della casa), sopra la soglia è in uso; vale sia che stia scaldando sia che sia già a temperatura. Si salvano nelle impostazioni condivise ("soglie_stanze").
 export const SOGLIA_PREDEFINITA = 16;
 const rigaSoglie = () => db.impostazioni?.find(r => r.chiave === 'soglie_stanze') ?? null;
-export const sogliaPiano = piano => Number(rigaSoglie()?.valore?.[piano]) || SOGLIA_PREDEFINITA;
+/// Piscina: soglia propria (chiave "piscina"), predefinita più alta perché l'acqua in uso si tiene più calda.
+export const SOGLIA_PISCINA = 20;
+export const sogliaPiano = piano => Number(rigaSoglie()?.valore?.[piano]) || (piano === 'piscina' ? SOGLIA_PISCINA : SOGLIA_PREDEFINITA);
 export async function salvaSoglie(soglie) {
     const riga = rigaSoglie();
     await salva('impostazioni', { ...(riga ?? {}), id: riga?.id, chiave: 'soglie_stanze', valore: { ...(riga?.valore ?? {}), ...soglie } });
@@ -73,6 +75,16 @@ export function statoStanza(testi, valori, k, piano = pianoStanza(k)) {
     const conRichiesta = valori?.['stanza_' + k + '_richiesta'] != null && isFinite(richiesta);
     const spenta = /^(off|aus|spent)/i.test(String(testi?.['stanza_' + k + '_stato'] ?? '').trim());
     const stato = spenta ? 'spenta' : conRichiesta ? (richiesta > sogliaPiano(piano) ? 'uso' : 'antigelo') : (scalda ? 'uso' : 'spenta');
+    return { stato, scalda };
+}
+/// Stato della piscina con la stessa regola delle stanze. "Carica" = la caldaia la sta scaldando; "Caricato" = a temperatura.
+export function statoPiscina(testi, valori) {
+    const testo = String(testi?.piscina_stato ?? '').trim();
+    const scalda = /^carica$|riscald/i.test(testo);
+    const richiesta = Number(valori?.piscina_richiesta);
+    const conRichiesta = valori?.piscina_richiesta != null && isFinite(richiesta);
+    const stato = /^(off|aus|spent)/i.test(testo) ? 'spenta'
+        : conRichiesta ? (richiesta > sogliaPiano('piscina') ? 'uso' : 'antigelo') : (scalda ? 'uso' : 'spenta');
     return { stato, scalda };
 }
 const TESTO_STATO = { uso: 'In uso', antigelo: 'Antigelo', spenta: 'Spenta' };
@@ -136,8 +148,8 @@ function oreStanze(letture, stanze) {
         const g = f.isoGiorno(new Date(l.momento)), ore = giorni.get(g) ?? {};
         for (const st of stanze) {
             let stato;
-            if (st.k === 'piscina') stato = /^carica$|riscald/i.test(String(l.testi?.piscina_stato ?? '').trim()) ? 'uso' : 'spenta';
-            else { const x = statoStanza(l.testi, l.valori, st.k, st.piano); stato = x.scalda ? x.stato : 'spenta'; }
+            const x = st.k === 'piscina' ? statoPiscina(l.testi, l.valori) : statoStanza(l.testi, l.valori, st.k, st.piano);
+            stato = x.scalda ? x.stato : 'spenta';
             // Contano solo le ore in cui scalda: è lì che si consuma pellet.
             if (stato === 'spenta') continue;
             const o = ore[st.k] ??= { uso: 0, antigelo: 0 };
@@ -286,12 +298,11 @@ export const CaldaiaPagina = {
 
         <!-- Stanze per piano: temperatura, richiesta e se stanno riscaldando (dal pannello) -->
         <template v-if="s && piani.length">
-          <div class="titolo-sezione"><h2>Stanze</h2><span>{{ testoAccese }}</span></div>
+          <div class="titolo-sezione titolo-stanze"><h2>Stanze</h2><span>{{ testoAccese }}</span>
+            <button type="button" class="pulsante-soglie" @click="apriSoglie" aria-label="Soglie antigelo"><Icona nome="ingranaggio" :dimensione="17"/></button>
+          </div>
           <template v-for="p in piani" :key="p.id">
-            <h3 class="caldaia-piano caldaia-piano-soglia">{{ p.nome }}
-              <button v-if="puoModificare()" type="button" class="pulsante-testo" @click="apriSoglie">Antigelo fino a {{ sogliaPiano(p.id) }}°</button>
-              <small v-else>in uso da {{ sogliaPiano(p.id) }}°</small>
-            </h3>
+            <h3 class="caldaia-piano">{{ p.nome }}</h3>
             <div class="griglia-stanze">
               <button v-for="st in p.stanze" :key="st.k" type="button" class="stanza-eta" :class="'stato-' + st.stato" @click="stanzaScelta = st">
                 <small>{{ st.nome }}</small>
@@ -300,14 +311,13 @@ export const CaldaiaPagina = {
               </button>
             </div>
           </template>
-          <p class="nota-soglie">Dipende dalla temperatura richiesta, che scaldi o no. Antigelo (mantenimento): richiesta fino alla soglia del piano. In uso: richiesta sopra la soglia. Spenta: spenta dal pannello.</p>
           <template v-if="s.valori.piscina_temp !== undefined">
             <h3 class="caldaia-piano">Piscina</h3>
             <div class="griglia-stanze">
-              <div class="stanza-eta" :class="{ accesa: piscinaScalda }">
+              <div class="stanza-eta" :class="'stato-' + piscina.stato">
                 <small>Acqua</small>
                 <b>{{ mostra(s, 'piscina_temp', 1) }}</b>
-                <span>{{ s.testi.piscina_stato || '–' }} · richiesti {{ mostra(s, 'piscina_richiesta', 0) }}</span>
+                <span>{{ testoStanza(piscina) }}</span><span class="stanza-richiesta">richiesti {{ mostra(s, 'piscina_richiesta', 0) }}</span>
               </div>
             </div>
           </template>
@@ -396,14 +406,14 @@ export const CaldaiaPagina = {
         </template>
 
         <!-- Soglie per piano -->
-        <Foglio v-if="soglie" titolo="Soglie per piano" @annulla="soglie = null" @conferma="confermaSoglie">
-          <Gruppo nota="Temperatura richiesta fino a cui una stanza è in antigelo (mantenimento della casa); sopra è in uso. Conta solo la richiesta, che la stanza stia scaldando o sia già a temperatura. Valgono anche per lo storico e per il consumo per stanze.">
-            <Riga v-for="p in piani" :key="p.id" :titolo="p.nome">
+        <Foglio v-if="soglie" titolo="Soglie antigelo" :solo-chiudi="!puoModificare()" @annulla="soglie = null" @conferma="confermaSoglie">
+          <Gruppo nota="Temperatura richiesta fino a cui stanze e piscina sono in antigelo (mantenimento della casa); sopra sono in uso. Conta solo la richiesta, che stiano scaldando o siano già a temperatura. Spente: spente dal pannello. Valgono anche per lo storico e per il consumo per stanze.">
+            <Riga v-for="p in pianiSoglie" :key="p.id" :titolo="p.nome">
               <template #fine>
                 <span class="passo-soglia">
-                  <button type="button" :disabled="soglie[p.id] <= 5" @click="soglie[p.id]--" aria-label="Meno">−</button>
+                  <button v-if="puoModificare()" type="button" :disabled="soglie[p.id] <= 5" @click="soglie[p.id]--" aria-label="Meno">−</button>
                   <b>{{ soglie[p.id] }} °C</b>
-                  <button type="button" :disabled="soglie[p.id] >= 25" @click="soglie[p.id]++" aria-label="Più">+</button>
+                  <button v-if="puoModificare()" type="button" :disabled="soglie[p.id] >= 35" @click="soglie[p.id]++" aria-label="Più">+</button>
                 </span>
               </template>
             </Riga>
@@ -474,7 +484,9 @@ export const CaldaiaPagina = {
             ];
         },
         /// "Carica" = la caldaia sta scaldando la piscina; "Caricato" = temperatura raggiunta.
-        piscinaScalda() { return /^carica$|riscald/i.test((this.s?.testi?.piscina_stato ?? '').trim()); },
+        piscina() { return statoPiscina(this.s?.testi, this.s?.valori); },
+        /// Righe del foglio delle soglie: i piani e, se la caldaia la legge, la piscina.
+        pianiSoglie() { return this.s?.valori?.piscina_temp !== undefined ? [...this.piani, { id: 'piscina', nome: 'Piscina' }] : this.piani; },
         /// Temperatura esterna minima e massima delle ultime 24 ore.
         esterna24() {
             const da = Date.now() - 86400000;
@@ -549,7 +561,7 @@ export const CaldaiaPagina = {
         mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano,
         /// "In uso · scalda", "Antigelo · a temperatura", "Spenta"
         testoStanza(st) { return st.stato === 'spenta' ? TESTO_STATO.spenta : TESTO_STATO[st.stato] + ' · ' + (st.scalda ? 'scalda' : 'a temperatura'); },
-        apriSoglie() { this.soglie = Object.fromEntries(this.piani.map(p => [p.id, sogliaPiano(p.id)])); },
+        apriSoglie() { this.soglie = Object.fromEntries(this.pianiSoglie.map(p => [p.id, sogliaPiano(p.id)])); },
         async confermaSoglie() {
             const valide = Object.fromEntries(Object.entries(this.soglie).filter(([, v]) => v !== null && isFinite(Number(v))).map(([k, v]) => [k, Number(v)]));
             await salvaSoglie(valide);
