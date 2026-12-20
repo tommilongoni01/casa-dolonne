@@ -53,8 +53,8 @@ function mostra(s, chiave, decimali = 0) {
 /// Lo stato di un circuito o di una stanza è "acceso" quando il pannello dice On, ON o Riscaldare.
 const acceso = testo => /^(on\b|riscald)/i.test(String(testo ?? '').trim());
 
-/// Soglia per piano (temperatura richiesta, °C): sotto la soglia una stanza che scalda è in antigelo (mantenimento),
-/// dalla soglia in su la stanza è in uso. Si salvano nelle impostazioni condivise ("soglie_stanze").
+/// Soglia per piano (temperatura richiesta, °C): con la richiesta fino alla soglia la stanza è in antigelo (mantenimento
+/// della casa), sopra la soglia è in uso; vale sia che stia scaldando sia che sia già a temperatura. Si salvano nelle impostazioni condivise ("soglie_stanze").
 export const SOGLIA_PREDEFINITA = 16;
 const rigaSoglie = () => db.impostazioni?.find(r => r.chiave === 'soglie_stanze') ?? null;
 export const sogliaPiano = piano => Number(rigaSoglie()?.valore?.[piano]) || SOGLIA_PREDEFINITA;
@@ -64,13 +64,15 @@ export async function salvaSoglie(soglie) {
 }
 /// Piano di una stanza ("pt", "p1", "pi") dal gruppo della sua temperatura nell'elenco dei valori.
 const pianoStanza = k => (db.caldaia_variabili ?? []).find(v => v.chiave === 'stanza_' + k + '_temp')?.gruppo?.replace('stanze_', '') ?? null;
-/// Stato di una stanza in una lettura: 'uso' (richiesta dalla soglia in su), 'antigelo' (sotto la soglia e scalda), 'spenta'.
-/// scalda: se in quel momento sta riscaldando. Senza temperatura richiesta conta solo se scalda.
+/// Stato di una stanza in una lettura, dalla temperatura richiesta: 'uso' (sopra la soglia del piano), 'antigelo' (fino alla
+/// soglia), 'spenta' (il pannello la dà spenta). scalda: se in quel momento sta riscaldando.
+/// Senza temperatura richiesta conta solo se scalda.
 export function statoStanza(testi, valori, k, piano = pianoStanza(k)) {
     const scalda = acceso(testi?.['stanza_' + k + '_stato']);
     const richiesta = Number(valori?.['stanza_' + k + '_richiesta']);
     const conRichiesta = valori?.['stanza_' + k + '_richiesta'] != null && isFinite(richiesta);
-    const stato = conRichiesta ? (richiesta >= sogliaPiano(piano) ? 'uso' : scalda ? 'antigelo' : 'spenta') : (scalda ? 'uso' : 'spenta');
+    const spenta = /^(off|aus|spent)/i.test(String(testi?.['stanza_' + k + '_stato'] ?? '').trim());
+    const stato = spenta ? 'spenta' : conRichiesta ? (richiesta > sogliaPiano(piano) ? 'uso' : 'antigelo') : (scalda ? 'uso' : 'spenta');
     return { stato, scalda };
 }
 const TESTO_STATO = { uso: 'In uso', antigelo: 'Antigelo', spenta: 'Spenta' };
@@ -122,7 +124,7 @@ function consumoGiornaliero(letture) {
     return giorni;
 }
 
-/// Ore di ogni stanza (e della piscina) giorno per giorno, divise tra in uso e antigelo, dalle letture della caldaia
+/// Ore di riscaldamento di ogni stanza (e della piscina) giorno per giorno, divise tra in uso e antigelo, dalle letture della caldaia
 /// (una ogni 10 minuti): ogni lettura conta fino a quella dopo, al massimo 30 minuti (se mancano letture non si inventa).
 /// Restituisce Map(giorno → { chiave stanza: { uso, antigelo } }).
 function oreStanze(letture, stanze) {
@@ -135,7 +137,8 @@ function oreStanze(letture, stanze) {
         for (const st of stanze) {
             let stato;
             if (st.k === 'piscina') stato = /^carica$|riscald/i.test(String(l.testi?.piscina_stato ?? '').trim()) ? 'uso' : 'spenta';
-            else ({ stato } = statoStanza(l.testi, l.valori, st.k, st.piano));
+            else { const x = statoStanza(l.testi, l.valori, st.k, st.piano); stato = x.scalda ? x.stato : 'spenta'; }
+            // Contano solo le ore in cui scalda: è lì che si consuma pellet.
             if (stato === 'spenta') continue;
             const o = ore[st.k] ??= { uso: 0, antigelo: 0 };
             o[stato] += ms / 3600000;
@@ -173,8 +176,8 @@ const ConsumoStanze = {
           </template>
         </div>
         <div v-if="conDati" class="consumo-legenda">
-          <span><i class="consumo-cella" style="--p: 85%"></i>in uso</span>
-          <span><i class="consumo-cella antigelo" style="--p: 85%"></i>antigelo</span>
+          <span><i class="consumo-cella" style="--p: 85%"></i>scalda in uso</span>
+          <span><i class="consumo-cella antigelo" style="--p: 85%"></i>scalda in antigelo</span>
           <span class="secondario">più intenso = più ore</span>
           <span class="consumo-legenda-mano"><i class="consumo-cella mano"></i>a mano</span>
         </div>
@@ -286,7 +289,7 @@ export const CaldaiaPagina = {
           <div class="titolo-sezione"><h2>Stanze</h2><span>{{ testoAccese }}</span></div>
           <template v-for="p in piani" :key="p.id">
             <h3 class="caldaia-piano caldaia-piano-soglia">{{ p.nome }}
-              <button v-if="puoModificare()" type="button" class="pulsante-testo" @click="apriSoglie">In uso da {{ sogliaPiano(p.id) }}°</button>
+              <button v-if="puoModificare()" type="button" class="pulsante-testo" @click="apriSoglie">Antigelo fino a {{ sogliaPiano(p.id) }}°</button>
               <small v-else>in uso da {{ sogliaPiano(p.id) }}°</small>
             </h3>
             <div class="griglia-stanze">
@@ -297,7 +300,7 @@ export const CaldaiaPagina = {
               </button>
             </div>
           </template>
-          <p class="nota-soglie">In uso: temperatura richiesta pari o sopra la soglia del piano. Antigelo: richiesta sotto la soglia, ma la stanza scalda (mantenimento). Spenta: sotto la soglia e non scalda.</p>
+          <p class="nota-soglie">Dipende dalla temperatura richiesta, che scaldi o no. Antigelo (mantenimento): richiesta fino alla soglia del piano. In uso: richiesta sopra la soglia. Spenta: spenta dal pannello.</p>
           <template v-if="s.valori.piscina_temp !== undefined">
             <h3 class="caldaia-piano">Piscina</h3>
             <div class="griglia-stanze">
@@ -394,7 +397,7 @@ export const CaldaiaPagina = {
 
         <!-- Soglie per piano -->
         <Foglio v-if="soglie" titolo="Soglie per piano" @annulla="soglie = null" @conferma="confermaSoglie">
-          <Gruppo nota="Temperatura richiesta da cui una stanza conta come in uso. Sotto la soglia, se scalda, è in antigelo (mantenimento della casa). Valgono anche per lo storico e per il consumo per stanze.">
+          <Gruppo nota="Temperatura richiesta fino a cui una stanza è in antigelo (mantenimento della casa); sopra è in uso. Conta solo la richiesta, che la stanza stia scaldando o sia già a temperatura. Valgono anche per lo storico e per il consumo per stanze.">
             <Riga v-for="p in piani" :key="p.id" :titolo="p.nome">
               <template #fine>
                 <span class="passo-soglia">
@@ -544,8 +547,8 @@ export const CaldaiaPagina = {
     },
     methods: {
         mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano,
-        /// "In uso · scalda", "In uso · a temperatura", "Antigelo", "Spenta"
-        testoStanza(st) { return st.stato === 'uso' ? 'In uso · ' + (st.scalda ? 'scalda' : 'a temperatura') : TESTO_STATO[st.stato]; },
+        /// "In uso · scalda", "Antigelo · a temperatura", "Spenta"
+        testoStanza(st) { return st.stato === 'spenta' ? TESTO_STATO.spenta : TESTO_STATO[st.stato] + ' · ' + (st.scalda ? 'scalda' : 'a temperatura'); },
         apriSoglie() { this.soglie = Object.fromEntries(this.piani.map(p => [p.id, sogliaPiano(p.id)])); },
         async confermaSoglie() {
             const valide = Object.fromEntries(Object.entries(this.soglie).filter(([, v]) => v !== null && isFinite(Number(v))).map(([k, v]) => [k, Number(v)]));
