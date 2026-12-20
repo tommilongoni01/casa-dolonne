@@ -17,6 +17,7 @@ export const TIPI_OPERAZIONE = {
     bollette: { nome: 'Bollette luce', icona: 'lampadina' },
     filtri: { nome: 'Componenti', icona: 'filtro' },
     acqua: { nome: 'Acqua', icona: 'goccia' },
+    chiusure: { nome: 'Chiusure invernali', icona: 'neve' },
     generica: { nome: 'Operazione', icona: 'lista' }
 };
 
@@ -531,6 +532,14 @@ export function stimaDosatore(t) {
              caricaEntro: aggiungiGiorni(ultima, Math.floor(capienza * (1 - RISERVA_DOSATORE) / alGiorno)) };
 }
 
+/// Voce di una chiusura (tipologia): ultima volta fatta (intervento) e prossima (dopo mesi_avviso, di solito 12).
+/// Mai fatta: da fare da ieri, così si spunta la prima volta.
+export function statoChiusuraVoce(t) {
+    const ultima = ultimoInterventoDi(t)?.data ?? null;
+    const mesi = t.mesi_avviso || 12;
+    return { ultima, prossima: ultima ? aggiungiMesi(ultima, mesi) : new Date(Date.now() - 86400000) };
+}
+
 /// L'avviso periodico non vale per il pellet: il consumo lo segue la caldaia e c'è già l'avviso di scorta minima.
 export const conAvvisoPeriodico = o => !prodottiOperazione(o).some(p => p.categoria === 'pellet');
 
@@ -556,6 +565,14 @@ export function allarmi(operazione) {
             elenco.push({ id: 'filtro-' + t.id, data: c.prossima, preavviso: 14, titolo: `${c.dosatore ? 'Carica' : 'Pulizia'} ${t.nome}`,
                 dettaglio: c.ultima ? `${c.dosatore ? 'Ultima carica' : 'Ultima pulitura'} ${giorni} giorni fa`
                     : c.dosatore ? 'Mai caricato: segna l’ultima carica' : 'Mai pulito: segna l’ultima pulitura' });
+        }
+    }
+    // Chiusure (es. invernali): ogni voce si spunta una volta l'anno (mesi_avviso), con l'avviso un mese prima.
+    if (operazione.tipo === 'chiusure') {
+        for (const t of tipologieDi(operazione)) {
+            const c = statoChiusuraVoce(t);
+            if (c.prossima) elenco.push({ id: 'chiusura-' + t.id, data: c.prossima, preavviso: 30, titolo: t.nome,
+                dettaglio: c.ultima ? `Fatto l'ultima volta il ${giorno(c.ultima).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Mai segnato' });
         }
     }
     // Acqua: lettura di ogni contatore dopo i mesi del suo promemoria (dall'ultima lettura).

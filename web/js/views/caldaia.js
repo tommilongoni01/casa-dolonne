@@ -101,6 +101,15 @@ export function casaInAntigelo(richieste) {
     if (!voci.length) return null;
     return voci.every(([k, v]) => Number(v) <= (k === 'piscina' ? sogliaPiano('piscina') : sogliaStanza(k)));
 }
+/// Perché una lettura del deposito è (o non è) in antigelo: "tutta la casa in antigelo", "in uso: Sala 20°, Piscina 28°"
+/// oppure "richieste non salvate" (letture prima dell'aggiornamento 38 o a mano).
+export function motivoAntigelo(richieste) {
+    const voci = Object.entries(richieste ?? {}).filter(([, v]) => v !== null && isFinite(Number(v)));
+    if (!voci.length) return 'temperature richieste non salvate';
+    const nome = k => k === 'piscina' ? 'Piscina' : (db.caldaia_variabili ?? []).find(v => v.chiave === 'stanza_' + k + '_temp')?.nome ?? k;
+    const sopra = voci.filter(([k, v]) => Number(v) > (k === 'piscina' ? sogliaPiano('piscina') : sogliaStanza(k)));
+    return sopra.length ? 'in uso: ' + sopra.map(([k, v]) => `${nome(k)} ${f.numero(Number(v))}°`).join(', ') : 'tutta la casa in antigelo';
+}
 const BLU_ANTIGELO = '#0A84FF';
 const TESTO_STATO = { uso: 'In uso', antigelo: 'Antigelo', spenta: 'Spenta' };
 
@@ -352,7 +361,7 @@ export const CaldaiaPagina = {
         <!-- Silo: scorta, azioni, grafici (scorta e consumo con le stanze accese) e letture -->
         <template v-if="pellet">
           <div ref="silo" class="titolo-sezione silo-titolo"><h2>Silo</h2></div>
-          <DepositoPellet :prodotto="pellet" :kg="pelletNelSilo(pellet).kg ?? undefined" :colore-lettura="l => casaInAntigelo(l.richieste) ? BLU_ANTIGELO : null">
+          <DepositoPellet :prodotto="pellet" :kg="pelletNelSilo(pellet).kg ?? undefined" :colore-lettura="l => casaInAntigelo(l.richieste) ? BLU_ANTIGELO : null" :motivo-lettura="l => motivoAntigelo(l.richieste)">
             <template v-if="s" #consumo>
               <ConsumoStanze :giorni="giorniConsumo" :stanze="stanzeConsumo" :media="mediaConsumo" :caricamento="caricamento"/>
             </template>
@@ -579,7 +588,7 @@ export const CaldaiaPagina = {
         serie() { this.scelto = null; }, giorni() { this.scelto = null; }, stanzaScelta() { this.sceltoStanza = null; }
     },
     methods: {
-        mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano, casaInAntigelo,
+        mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano, casaInAntigelo, motivoAntigelo,
         /// "In uso · scalda", "Antigelo · a temperatura", "Spenta"
         testoStanza(st) { return st.stato === 'spenta' ? TESTO_STATO.spenta : TESTO_STATO[st.stato] + ' · ' + (st.scalda ? 'scalda' : 'a temperatura'); },
         apriSoglie() {

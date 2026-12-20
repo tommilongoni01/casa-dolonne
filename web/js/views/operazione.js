@@ -7,7 +7,7 @@ import { nav, apri, indietro } from '../nav.js';
 import * as f from '../format.js';
 import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
-    statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati,
+    statoScadenza, statoChiusuraVoce, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati,
     prodottoDi, prodottiOperazione, operazioneDiProdotto, sezioneDi, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
@@ -80,6 +80,7 @@ export const OperazionePagina = {
         <template v-else>
           <Bollette v-if="o.tipo === 'bollette'" :operazione="o"/>
           <Acqua v-else-if="o.tipo === 'acqua'" :operazione="o"/>
+          <Chiusure v-else-if="o.tipo === 'chiusure'" :operazione="o"/>
           <Storico v-else :operazione="o"/>
         </template>
 
@@ -97,8 +98,8 @@ export const OperazionePagina = {
         o() { return db.operazioni.find(o => o.id === this.id); },
         /// Cambio acqua e svuotamento cenere sono operazioni manuali, senza prodotti.
         /// Manutenzioni e categorie di lavori: solo registro (niente prodotti, scorte e avvisi).
-        registro() { return ['storico', 'lavori', 'bollette', 'acqua'].includes(this.o.tipo); },
-        usaProdotti() { return !['storico', 'lavori', 'bollette', 'acqua', 'cambioAcqua', 'cenere'].includes(this.o.tipo); },
+        registro() { return ['storico', 'lavori', 'bollette', 'acqua', 'chiusure'].includes(this.o.tipo); },
+        usaProdotti() { return !['storico', 'lavori', 'bollette', 'acqua', 'chiusure', 'cambioAcqua', 'cenere'].includes(this.o.tipo); },
         /// Per chi ha sola lettura la sezione Avvisi compare solo se c'è almeno un avviso impostato.
         avvisiImpostati() {
             return this.o.giorni_allarme > 0 || this.prodottiScorta.some(p => Number(p.scorta_minima) > 0)
@@ -593,7 +594,8 @@ const Pellet = {
 /// Deposito del pellet: giacenza, acquisti e letture del pannello (kg) con lo stato dei piani.
 export const DepositoPellet = {
     props: { prodotto: Object, kg: Number,   // kg: pellet nel silo adesso (dalla caldaia), se noto
-             coloreLettura: Function },      // colore di una lettura nel grafico (es. blu se la casa era in antigelo), o null
+             coloreLettura: Function,        // colore di una lettura nel grafico (es. blu se la casa era in antigelo), o null
+             motivoLettura: Function },      // testo sotto una lettura toccata (es. quali stanze erano in uso)
     template: `
       <!-- Due azioni distinte: segnare il livello del silo a mano, oppure aprire i carichi (consegne e spese) -->
       <div v-if="operazionePellet || puoModificare()" class="azioni-silo">
@@ -694,7 +696,7 @@ export const DepositoPellet = {
         punti() {
             const da = this.giorniSilo ? Date.now() - this.giorniSilo * 86400000 : 0;
             return [...this.letture].reverse().filter(l => new Date(l.momento) >= da)
-                .map(l => ({ x: new Date(l.momento), y: Number(l.kg), c: this.coloreLettura?.(l) ?? null }));
+                .map(l => ({ x: new Date(l.momento), y: Number(l.kg), c: this.coloreLettura?.(l) ?? null, l }));
         },
         conAntigelo() { return this.punti.some(p => p.c); },
         /// Pellet uscito dal silo dall'ultimo carico (la risalita nelle letture; se non si vede, il giorno del carico registrato).
@@ -725,7 +727,7 @@ export const DepositoPellet = {
         /// Sopra il grafico: l'ultima lettura o quella toccata.
         testaSilo() {
             const p = this.sceltoSilo !== null ? this.punti[this.sceltoSilo] : null;
-            if (p) return { etichetta: f.dataOra(p.x.toISOString()), valore: f.quantita(p.y, 'kg'), dettaglio: '' };
+            if (p) return { etichetta: f.dataOra(p.x.toISOString()), valore: f.quantita(p.y, 'kg'), dettaglio: this.motivoLettura?.(p.l) ?? '' };
             const giorni = this.autonomia;
             return { etichetta: 'Autonomia stimata', valore: giorni !== null ? (giorni === 1 ? 'circa 1 giorno' : `circa ${f.numero(giorni)} giorni`) : '–',
                      dettaglio: this.scortaMinimaKg ? 'scorta minima ' + f.quantita(this.scortaMinimaKg, 'kg') : '' };
@@ -821,6 +823,48 @@ const Cenere = {
         consumo(i) { return consumoTraSvuotamenti(this.svuotamenti[i + 1], this.svuotamenti[i]); },
         async salvaSvuotamento() { await salva('svuotamenti_cenere', { ...this.b, id: this.foglio.voce?.id }); this.foglio = null; },
         async eliminaSvuotamento() { if (confirm('Eliminare lo svuotamento?')) { await elimina('svuotamenti_cenere', this.foglio.voce.id); this.foglio = null; } }
+    },
+    setup() { return { f }; }
+};
+
+// ---------------------------------------------------------------------
+// Chiusure (es. invernali del giardino): una spunta per voce, da rifare ogni anno con l'avviso un mese prima
+// ---------------------------------------------------------------------
+const Chiusure = {
+    props: { operazione: Object },
+    template: `
+      <Gruppo :nota="voci.length ? 'Tocca una voce per spuntarla (fatta oggi). Ogni anno torna da fare e l’avviso arriva un mese prima.' : ''">
+        <Riga v-if="!voci.length" titolo="Nessuna voce" class="secondario"/>
+        <button v-for="v in voci" :key="v.t.id" type="button" class="riga toccabile riga-spunta" :class="{ fatta: v.fatta }"
+                :disabled="!puoModificare()" @click="tocca(v)">
+          <span class="spunta-cerchio" aria-hidden="true"><Icona v-if="v.fatta" nome="spunta" :dimensione="15"/></span>
+          <span class="riga-testi">
+            <span class="riga-titolo">{{ v.t.nome }}</span>
+            <span class="riga-sottotitolo" :class="'stato-' + v.stato">{{ v.testo }}</span>
+          </span>
+        </button>
+      </Gruppo>`,
+    computed: {
+        voci() {
+            return tipologieDi(this.operazione).map(t => {
+                const c = statoChiusuraVoce(t), stato = statoScadenza(c.prossima, 30), fatta = !!c.ultima && stato === 'ok';
+                const testo = fatta ? `Fatto il ${f.dataBreve(c.ultima)} · di nuovo entro il ${f.dataBreve(f.isoGiorno(c.prossima))}`
+                    : c.ultima ? `Da rifare entro il ${f.dataBreve(f.isoGiorno(c.prossima))} · l'ultima il ${f.dataBreve(c.ultima)}` : 'Da fare';
+                return { t, c, stato: fatta ? 'ok' : stato, fatta, testo };
+            });
+        }
+    },
+    methods: {
+        puoModificare,
+        async tocca(v) {
+            if (v.fatta) {
+                const i = ultimoInterventoDi(v.t);
+                if (i && confirm(`Togliere la spunta del ${f.data(i.data)}?`)) await elimina('interventi', i.id);
+                return;
+            }
+            await salva('interventi', { operazione_id: this.operazione.id, tipologia_id: v.t.id, data: f.oggiISO(), eseguito_da: 'proprio',
+                                        esecutore: stato.membro?.nome || '', note: '', allegati: [], costo: 0, titolo: '' });
+        }
     },
     setup() { return { f }; }
 };
@@ -1297,7 +1341,7 @@ const AllegatiFoglio = {
 };
 
 // Le sezioni vengono registrate come componenti locali della pagina operazione.
-OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, Componenti, Acqua };
+OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, Componenti, Acqua, Chiusure };
 CambioAcqua.components = { AvvioFoglio };
 MisurePH.components = { MisuraFoglio };
 Storico.components = { InterventoFoglio, AllegatiFoglio };

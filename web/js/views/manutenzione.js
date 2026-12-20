@@ -198,6 +198,11 @@ export function riepilogoOperazione(o) {
             parti.push(ultimo ? `Ultima il ${f.dataBreve(ultimo.data)}` : 'Nessuna manutenzione registrata');
             break;
         }
+        case 'chiusure': {
+            const voci = tipologieDi(o), daFare = allarmi(o).filter(a => a.stato !== 'ok').length;
+            parti.push(daFare ? (daFare === 1 ? '1 da fare' : `${daFare} da fare`) : voci.length ? 'Tutto fatto' : 'Nessuna voce');
+            break;
+        }
         case 'filtri': {
             const comp = tipologieDi(o), daFare = allarmi(o).filter(a => a.stato !== 'ok').length;
             parti.push(comp.length === 1 ? '1 componente' : `${comp.length} componenti`);
