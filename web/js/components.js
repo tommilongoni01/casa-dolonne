@@ -707,9 +707,9 @@ export const GraficoBorsa = {
         <svg :viewBox="'0 0 ' + L + ' ' + altezza" :style="{ height: altezza + 'px' }"
              @pointerdown="tocca" @pointermove="tocca" @pointerleave="lascia" @pointerup="e => e.pointerType !== 'mouse' && lascia()" @pointercancel="lascia">
           <defs>
-            <linearGradient :id="idSfumatura" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" :stop-color="colore" stop-opacity="0.32"/>
-              <stop offset="100%" :stop-color="colore" stop-opacity="0"/>
+            <linearGradient v-for="(c, n) in coloriUsati" :key="c" :id="idSfumatura + n" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" :stop-color="c" stop-opacity="0.32"/>
+              <stop offset="100%" :stop-color="c" stop-opacity="0"/>
             </linearGradient>
           </defs>
           <g v-for="t in tacche" :key="t">
@@ -717,14 +717,14 @@ export const GraficoBorsa = {
             <text :x="L - 2" :y="y(t) + 4" text-anchor="end" class="grafico-etichetta">{{ formato(t) }}</text>
           </g>
           <text v-if="unita" :x="L - 2" :y="y(tacche.at(-1)) - 10" text-anchor="end" class="grafico-etichetta grafico-unita">{{ unita }}</text>
-          <path v-for="(tratto, i) in tratti" :key="'a' + i" :d="area(tratto)" :fill="'url(#' + idSfumatura + ')'"/>
-          <path v-for="(tratto, i) in tratti" :key="'l' + i" :d="linea(tratto)" :stroke="colore" class="grafico-borsa-linea"/>
+          <path v-for="(t, i) in trattiColorati" :key="'a' + i" :d="area(t.indici)" :fill="'url(#' + idSfumatura + coloriUsati.indexOf(t.colore) + ')'"/>
+          <path v-for="(t, i) in trattiColorati" :key="'l' + i" :d="linea(t.indici)" :stroke="t.colore" class="grafico-borsa-linea"/>
           <path v-if="lineaSecondaria" :d="lineaSecondaria" class="grafico-borsa-secondaria"/>
           <line v-if="media != null && media > 0" :x1="0" :x2="larghezzaPiano" :y1="y(media)" :y2="y(media)" class="grafico-borsa-media"/>
           <text v-for="(e, i) in etichetteX" :key="'x' + i" :x="e.x" :y="altezza - 4" :text-anchor="e.ancora" class="grafico-etichetta">{{ e.testo }}</text>
           <g v-if="scelto !== null && punti[scelto]">
             <line :x1="x(scelto)" :x2="x(scelto)" :y1="6" :y2="altezza - 20" class="grafico-borsa-cursore"/>
-            <circle v-if="punti[scelto].y !== null" :cx="x(scelto)" :cy="y(punti[scelto].y)" r="5" :fill="colore" stroke="var(--cella)" stroke-width="2"/>
+            <circle v-if="punti[scelto].y !== null" :cx="x(scelto)" :cy="y(punti[scelto].y)" r="5" :fill="punti[scelto].c || colore" stroke="var(--cella)" stroke-width="2"/>
           </g>
         </svg>
       </div>`,
@@ -777,6 +777,25 @@ export const GraficoBorsa = {
             if (corrente.length) tratti.push(corrente);
             return tratti;
         },
+        /// Ogni punto può avere un colore suo (p.c, es. blu quando la casa è in antigelo): la linea cambia colore
+        /// da un punto all'altro; ogni pezzo riparte dal punto prima, così la linea resta continua.
+        trattiColorati() {
+            const pezzi = [];
+            for (const tratto of this.tratti) {
+                let corrente = null;
+                for (const i of tratto) {
+                    const c = this.punti[i].c || this.colore;
+                    if (!corrente || corrente.colore !== c) {
+                        const prima = corrente?.indici.at(-1);
+                        corrente = { colore: c, indici: prima !== undefined ? [prima] : [] };
+                        pezzi.push(corrente);
+                    }
+                    corrente.indici.push(i);
+                }
+            }
+            return pezzi;
+        },
+        coloriUsati() { return [...new Set([this.colore, ...this.trattiColorati.map(t => t.colore)])]; },
         etichetteX() {
             const n = this.punti.length;
             if (!n) return [];

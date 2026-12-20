@@ -6,7 +6,7 @@ import * as f from '../format.js';
 import {
     avvisi, operazioniDi, analisiScorta, sottoScorta,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
-    ultimoRiempimento, interventiDi, tipologieDi, ultimoInterventoDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, formatiDi, nomeConfezione, descriviConfezioni,
+    ultimoRiempimento, interventiDi, tipologieDi, ultimoInterventoDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
     calcoliAcquisto, fornitoriDi, nomeUnita, prezzoProdotto,
     conAvviso, costoContratto, costoAnnuoContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
@@ -177,7 +177,8 @@ export function riepilogoOperazione(o) {
         }
         case 'cenere': {
             const ultimo = svuotamentiOrdinati()[0];
-            if (ultimo) parti.push(`Ultimo svuotamento ${f.giorniTrascorsi(ultimo.data)} giorni fa`);
+            const kg = pelletDallUltimoSvuotamento()?.kg ?? null;
+            if (ultimo) parti.push(`Ultimo svuotamento ${f.giorniTrascorsi(ultimo.data)} giorni fa${kg !== null ? ' · ' + f.quantita(Math.round(kg), 'kg') + ' bruciati' : ''}`);
             break;
         }
         case 'bollette': {

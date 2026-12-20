@@ -588,7 +588,8 @@ export function avvisi({ sezione = null } = {}) {
             elenco.push({
                 id: `caldaia-${i}`, gravita: e.priorita === 'Errore' ? 'scaduto' : 'inScadenza', icona: 'avviso',
                 titolo: e.messaggio || 'Avviso della caldaia', dettaglio: `Pannello caldaia · ${e.blocco ?? ''}`.trim(),
-                data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id }
+                data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id },
+                descrizione: e.testo || '', quando: e.quando || ''
             });
         }
     }
@@ -913,23 +914,65 @@ export function consumoCenere(precedente, attuale) {
     return valore >= 0 ? valore : null;
 }
 
-/// Pellet bruciato dall'ultimo svuotamento della cenere a oggi (kg):
-/// scorta registrata allo svuotamento + carichi successivi − pellet ora nel deposito (ultima lettura + carichi dopo).
-/// datoVecchio: l'ultima lettura del deposito è precedente allo svuotamento, quindi serve una lettura nuova.
+/// kg nel silo adesso secondo la caldaia (se letta nelle ultime 2 ore), altrimenti null.
+export function kgSiloDallaCaldaia() {
+    const st = db.caldaia_stato?.[0];
+    const kg = Number(st?.valori?.deposito_scorta);
+    return st?.momento && Date.now() - new Date(st.momento) < 2 * 3600000 && st.valori?.deposito_scorta != null && isFinite(kg) ? kg : null;
+}
+
+/// Pellet uscito dal silo tra due momenti (Date; a = null fino a adesso), dalle letture del deposito:
+/// si sommano i cali tra una lettura e la successiva; le risalite sono carichi e non contano, quindi il conto
+/// prosegue anche dopo un carico (calo prima del carico + calo dopo). Fino a adesso conta anche il valore attuale della caldaia.
+/// null se nel periodo non ci sono letture.
+export function caloSilo(prodotto, da, a = null) {
+    if (!prodotto) return null;
+    const l = lettureDeposito(prodotto).slice().reverse()
+        .filter(x => new Date(x.momento) >= da && (!a || new Date(x.momento) < a)).map(x => Number(x.kg));
+    if (!l.length) return null;
+    let kg = 0;
+    for (let i = 1; i < l.length; i++) kg += Math.max(0, l[i - 1] - l[i]);
+    const ora = a ? null : kgSiloDallaCaldaia();
+    if (ora !== null) kg += Math.max(0, l.at(-1) - ora);
+    return kg;
+}
+
+/// Ultimo carico visto nel silo: l'ultima risalita di oltre 50 kg tra due letture del deposito
+/// ({ momento della lettura dopo il carico, kg dopo il carico, kg prima }), oppure null.
+export function ultimoCaricoSilo(prodotto) {
+    if (!prodotto) return null;
+    const l = lettureDeposito(prodotto);   // dalla più recente
+    for (let i = 0; i < l.length - 1; i++) {
+        if (Number(l[i].kg) - Number(l[i + 1].kg) > 50) return { momento: l[i].momento, kg: Number(l[i].kg), prima: Number(l[i + 1].kg) };
+    }
+    return null;
+}
+
+/// Inizio del giorno (ora locale) di una data "AAAA-MM-GG".
+const inizioGiorno = iso => new Date(iso + 'T00:00:00');
+
+/// Pellet bruciato dall'ultimo svuotamento della cenere a oggi (kg): somma dei cali del silo dal giorno dello svuotamento
+/// (anche attraverso i carichi, vedi caloSilo). Senza letture da allora: scorta allo svuotamento + carichi − deposito.
 export function pelletDallUltimoSvuotamento() {
-    const ultimo = svuotamentiOrdinati().find(s => s.scorta_kg != null);
+    const ultimo = svuotamentiOrdinati()[0];
     const prodotto = db.prodotti.find(p => p.categoria === 'pellet');
     if (!ultimo || !prodotto) return null;
-    const lettura = lettureDeposito(prodotto)[0] ?? null;
-    const deposito = analisiScorta(prodotto).giacenza * 100;
-    const caricati = carichiOrdinati().filter(c => c.data > ultimo.data).reduce((t, c) => t + (Number(c.quantita) || 0) * 100, 0);
     const giorni = giorniTrascorsi(ultimo.data);
-    const datoVecchio = !lettura || isoLocale(new Date(lettura.momento)) < ultimo.data;
-    const kg = Number(ultimo.scorta_kg) + caricati - deposito;
-    return {
-        kg: datoVecchio || kg < 0 ? null : kg, svuotamento: ultimo, deposito, caricati, lettura, giorni, datoVecchio,
-        alGiorno: !datoVecchio && kg >= 0 && giorni > 0 ? kg / giorni : null
-    };
+    let kg = caloSilo(prodotto, inizioGiorno(ultimo.data));
+    if (kg === null && ultimo.scorta_kg != null) {
+        const deposito = kgSiloDallaCaldaia() ?? analisiScorta(prodotto).giacenza * 100;
+        const caricati = carichiOrdinati().filter(c => c.data > ultimo.data).reduce((t, c) => t + (Number(c.quantita) || 0) * 100, 0);
+        kg = Number(ultimo.scorta_kg) + caricati - deposito;
+        if (kg < 0) kg = null;
+    }
+    return { kg, svuotamento: ultimo, giorni, alGiorno: kg !== null && giorni > 0 ? kg / giorni : null };
+}
+
+/// Pellet bruciato tra uno svuotamento e il successivo: dai cali del silo se ci sono letture, altrimenti dalle scorte segnate.
+export function consumoTraSvuotamenti(precedente, attuale) {
+    if (!precedente) return null;
+    const prodotto = db.prodotti.find(p => p.categoria === 'pellet');
+    return caloSilo(prodotto, inizioGiorno(precedente.data), inizioGiorno(attuale.data)) ?? consumoCenere(precedente, attuale);
 }
 
 // ---------------------------------------------------------------------

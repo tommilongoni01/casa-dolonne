@@ -1153,7 +1153,6 @@ button.stanza-eta:active { transform: scale(.97); }
 .cw.toccabile small .cw-freccia { margin-left: auto; color: var(--terziario); }
 .silo-titolo { scroll-margin-top: 64px; }
 .titolo-stanze { align-items: center; }
-.titolo-stanze span { flex: 1; text-align: right; }
 .pulsante-soglie { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--riempimento, rgba(120,120,128,.12)); color: var(--blu, #0A84FF); cursor: pointer; }
 .consumo-cella.antigelo { background: color-mix(in srgb, #5AC8FA var(--p, 0%), var(--riempimento)); }
 .consumo-legenda > span { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
@@ -1225,3 +1224,24 @@ button.stanza-eta:active { transform: scale(.97); }
 .scheda-contatore .sc-prossima { margin-top: 4px; font-weight: 600; }
 .scheda-contatore.stato-scaduta .sc-prossima, .contatore-prossima.stato-scaduta { color: var(--rosso); font-weight: 600; }
 .scheda-contatore.stato-inScadenza .sc-prossima, .contatore-prossima.stato-inScadenza { color: var(--arancione); font-weight: 600; }
+
+/* Avviso della caldaia aperto in grande */
+.avviso-grande { --colore-avviso: var(--arancione); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 24px 20px; margin: 8px 16px; border-radius: var(--raggio); background: var(--cella); }
+.avviso-grande.gravita-scaduto { --colore-avviso: var(--rosso); }
+.avviso-grande .banner-icona { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--colore-avviso); }
+.avviso-grande h2 { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+.avviso-grande p { margin: 0; font-size: 16px; line-height: 1.4; white-space: pre-line; }
+.avviso-grande small { font-size: 13px; color: var(--secondario); }
+
+/* Soglie antigelo: tasto con etichetta e stanze che seguono il piano */
+.titolo-stanze .pulsante-soglie { width: auto; height: auto; gap: 6px; display: inline-flex; align-items: center; padding: 6px 8px 6px 12px; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; }
+.pulsante-soglie-icona { display: inline-grid; place-items: center; }
+.nota-foglio { margin: 4px 20px 16px; font-size: 13px; line-height: 1.4; color: var(--secondario); }
+.riga-soglia-stanza.eredita .passo-soglia b, .riga-soglia-stanza.eredita .riga-titolo { color: var(--secondario); }
+.titolo-stanze .pulsante-soglie-icona { color: inherit; overflow: visible; font-size: inherit; }
+
+/* Silo: pellet bruciato dall'ultimo carico, sotto il grafico della scorta */
+.silo-evidenza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; background: var(--riempimento); }
+.silo-evidenza small { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--arancione); }
+.silo-evidenza b { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
+.silo-evidenza span { font-size: 13px; color: var(--secondario); }

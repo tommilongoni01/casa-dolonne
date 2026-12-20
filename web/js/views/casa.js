@@ -1132,7 +1132,7 @@ export const ImpiantoPagina = {
 
         <!-- Avvisi come banner colorati -->
         <div v-if="elencoAvvisi.length" class="banner-avvisi">
-          <button v-for="a in avvisiVisibili" :key="a.id" type="button" class="banner-avviso" :class="'gravita-' + a.gravita" @click="apri(a.pagina)">
+          <button v-for="a in avvisiVisibili" :key="a.id" type="button" class="banner-avviso" :class="'gravita-' + a.gravita" @click="toccaAvviso(a)">
             <span class="banner-icona"><Icona :nome="a.icona" :dimensione="18"/></span>
             <span class="banner-testi">
               <b>{{ maiuscola(a.titolo) }}</b>
@@ -1231,6 +1231,16 @@ export const ImpiantoPagina = {
         </template>
 
         <GuidaFoglio v-if="guidaInModifica" :guida="guidaInModifica" @chiudi="guidaInModifica = null"/>
+        <!-- Avvisi della caldaia (pannello, letture ferme, pellet): si leggono qui per intero, senza cambiare pagina -->
+        <Foglio v-if="avvisoAperto" titolo="Avviso" solo-chiudi @annulla="avvisoAperto = null">
+          <div class="avviso-grande" :class="'gravita-' + avvisoAperto.gravita">
+            <span class="banner-icona"><Icona :nome="avvisoAperto.icona" :dimensione="28"/></span>
+            <h2>{{ maiuscola(avvisoAperto.titolo) }}</h2>
+            <p v-if="avvisoAperto.descrizione">{{ avvisoAperto.descrizione }}</p>
+            <small v-if="avvisoAperto.dettaglio">{{ avvisoAperto.dettaglio }}</small>
+            <small v-if="avvisoAperto.quando">Dal pannello: {{ /^\d{4}-\d{2}-\d{2}/.test(avvisoAperto.quando) ? f.dataOra(avvisoAperto.quando.replace(' ', 'T')) : avvisoAperto.quando }}</small>
+          </div>
+        </Foglio>
         <Foglio v-if="nuova" :titolo="generale ? 'Nuova categoria' : 'Nuova operazione'" :conferma-disabilitata="!nuova.titolo.trim()"
                 @annulla="nuova = null" @conferma="creaOperazione">
           <Gruppo :nota="notaNuova">
@@ -1242,7 +1252,7 @@ export const ImpiantoPagina = {
         </Foglio>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear() }; },
+    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear(), avvisoAperto: null }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -1291,6 +1301,9 @@ export const ImpiantoPagina = {
     },
     methods: {
         apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto, statoOperazione, iniziali, maiuscola,
+        /// Gli avvisi che rimandano alla pagina Caldaia (pannello ETA, letture ferme, pellet) si aprono qui in grande;
+        /// gli altri aprono la loro pagina.
+        toccaAvviso(a) { if (a.pagina?.nome === 'caldaia') this.avvisoAperto = a; else apri(a.pagina); },
         telefono: c => (c.cellulare || c.telefono || '').replace(/[^\d+]/g, ''),
         whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },
         /// "da 3 giorni" per gli avvisi scaduti, "tra 5 giorni" per quelli in arrivo.

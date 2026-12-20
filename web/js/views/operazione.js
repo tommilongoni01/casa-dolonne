@@ -7,11 +7,11 @@ import { nav, apri, indietro } from '../nav.js';
 import * as f from '../format.js';
 import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
-    statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati, consumoCenere,
+    statoScadenza, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati,
     prodottoDi, prodottiOperazione, operazioneDiProdotto, sezioneDi, nomeEsecuzione,
     coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
-    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, contrattoDiImpianto,
+    dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, consumoTraSvuotamenti, kgSiloDallaCaldaia, caloSilo, ultimoCaricoSilo, contrattoDiImpianto,
     prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze, stanzePerPiano
 } from '../logic.js';
 
@@ -590,7 +590,8 @@ const Pellet = {
 
 /// Deposito del pellet: giacenza, acquisti e letture del pannello (kg) con lo stato dei piani.
 export const DepositoPellet = {
-    props: { prodotto: Object, kg: Number },   // kg: pellet nel silo adesso (dalla caldaia), se noto
+    props: { prodotto: Object, kg: Number,   // kg: pellet nel silo adesso (dalla caldaia), se noto
+             coloreLettura: Function },      // colore di una lettura nel grafico (es. blu se la casa era in antigelo), o null
     template: `
       <!-- Due azioni distinte: segnare il livello del silo a mano, oppure aprire i carichi (consegne e spese) -->
       <div v-if="operazionePellet || puoModificare()" class="azioni-silo">
@@ -624,8 +625,14 @@ export const DepositoPellet = {
               <GraficoBorsa v-if="punti.length > 1" :punti="punti" colore="#FF9500" tempo :media="scortaMinimaKg"
                             :formato="v => f.numero(Math.round(v))" unita="kg" :formato-x="d => giorniSilo && giorniSilo <= 90 ? f.giornoMese(d) : f.meseAnno(d)" :quante-x="4" @scorri="i => sceltoSilo = i"/>
               <p v-else class="borsa-nota">Nessuna lettura in questo periodo.</p>
+              <!-- In evidenza: pellet uscito dal silo dall'ultimo carico -->
+              <div v-if="dalCarico" class="silo-evidenza">
+                <small>Bruciati dall'ultimo carico</small>
+                <b>{{ f.quantita(Math.round(dalCarico.kg), 'kg') }}</b>
+                <span>{{ dalCarico.testo }}</span>
+              </div>
               <div class="segmenti segmenti-intervallo"><button v-for="[g, nome] in PERIODI_SILO" :key="g" :class="{ attivo: giorniSilo === g }" @click="giorniSilo = g">{{ nome }}</button></div>
-              <p class="borsa-nota">{{ scortaMinimaKg ? 'La linea tratteggiata è la scorta minima. ' : '' }}Tocca il grafico per leggere una lettura.</p>
+              <p class="borsa-nota">{{ conAntigelo ? 'In blu i periodi con tutta la casa in antigelo (richieste fino alle soglie). ' : '' }}{{ scortaMinimaKg ? 'La linea tratteggiata è la scorta minima. ' : '' }}Tocca il grafico per leggere una lettura.</p>
             </template>
             <p v-else class="borsa-nota">Il grafico compare dalla seconda lettura del deposito.</p>
           </div>
@@ -684,7 +691,21 @@ export const DepositoPellet = {
         operazionePellet() { return operazioneDiProdotto(this.prodotto); },
         punti() {
             const da = this.giorniSilo ? Date.now() - this.giorniSilo * 86400000 : 0;
-            return [...this.letture].reverse().filter(l => new Date(l.momento) >= da).map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
+            return [...this.letture].reverse().filter(l => new Date(l.momento) >= da)
+                .map(l => ({ x: new Date(l.momento), y: Number(l.kg), c: this.coloreLettura?.(l) ?? null }));
+        },
+        conAntigelo() { return this.punti.some(p => p.c); },
+        /// Pellet uscito dal silo dall'ultimo carico (la risalita nelle letture; se non si vede, il giorno del carico registrato).
+        dalCarico() {
+            const salto = ultimoCaricoSilo(this.prodotto);
+            const da = salto ? new Date(salto.momento) : this.carico ? new Date(this.carico.data + 'T00:00:00') : null;
+            if (!da) return null;
+            const kg = caloSilo(this.prodotto, da);
+            if (kg === null) return null;
+            const giorni = Math.floor((Date.now() - da) / 86400000);
+            return { kg, testo: [`carico del ${f.dataBreve(salto ? salto.momento.slice(0, 10) : this.carico.data)}`,
+                                 giorni === 1 ? '1 giorno' : `${giorni} giorni`,
+                                 giorni >= 1 ? `circa ${f.numero(Math.round(kg / giorni))} kg al giorno` : ''].filter(Boolean).join(' · ') };
         },
         /// Giorni di pellet rimasti: kg di adesso diviso il consumo medio degli ultimi 30 giorni dalle letture del deposito
         /// (si sommano solo i cali tra una lettura e la successiva: le risalite sono carichi).
@@ -739,39 +760,43 @@ export const DepositoPellet = {
 const Cenere = {
     template: `
       <Vuoto v-if="!svuotamenti.length" compatto icona="cestino" colore="var(--arancione)" titolo="Nessuno svuotamento"
-             testo="Quando svuoti la cenere registra la data e il pellet nel deposito: così si calcola quanto pellet è stato bruciato."
+             testo="Quando svuoti la cenere registralo: da quel giorno si conta il pellet uscito dal silo."
              azione="Registra il primo svuotamento" @azione="foglio = {}"/>
-      <Gruppo v-else titolo="Svuotamento cenere">
-        <template v-if="svuotamenti[0]">
-          <Riga titolo="Ultimo svuotamento" :valore="f.data(svuotamenti[0].data)"/>
-          <Riga titolo="Giorni trascorsi" :valore="f.giorniTrascorsi(svuotamenti[0].data)"/>
-        </template>
-        <!-- Pellet bruciato da allora: scorta allo svuotamento + carichi − deposito attuale -->
-        <template v-if="bruciato">
-          <Riga v-if="bruciato.kg !== null" titolo="Pellet bruciato da allora" :valore="f.quantita(Math.round(bruciato.kg), 'kg')" :sottotitolo="dettaglioBruciato"/>
-          <Riga v-else-if="bruciato.datoVecchio" titolo="Pellet bruciato da allora" valore="–"
-                sottotitolo="Registra una nuova lettura del deposito (operazione Pellet) per calcolarlo."/>
-          <Riga v-else titolo="Pellet bruciato da allora" valore="–" sottotitolo="I dati non tornano: controlla la scorta dello svuotamento e l'ultima lettura del deposito."/>
-        </template>
-        <Riga v-else titolo="Nessuno svuotamento registrato" class="secondario"/>
-        <Riga v-if="puoModificare()" azione icona="piuCerchio" titolo="Registra svuotamento" @click="foglio = {}"/>
-      </Gruppo>
-      <Gruppo v-if="svuotamenti.length" titolo="Storico" nota="Il consumo è calcolato dalla scorta dello svuotamento precedente, più i carichi di pellet registrati nel frattempo.">
-        <RigaScorrevole v-for="(s, i) in (tutti ? svuotamenti : svuotamenti.slice(0, 1))" :key="s.id" tabella="svuotamenti_cenere" :id="s.id" cosa="lo svuotamento" @modifica="foglio = { voce: s }">
-          <Riga :titolo="f.data(s.data)" :sottotitolo="s.note"
-              @click="puoModificare() && (foglio = { voce: s })">
-          <template #fine>
-            <span class="riga-valore">{{ s.scorta_kg !== null ? f.quantita(s.scorta_kg, 'kg') : '–' }}
-              <br v-if="consumo(i) !== null"><small v-if="consumo(i) !== null">consumati {{ f.quantita(consumo(i), 'kg') }}</small></span>
-          </template>
-        </Riga>
-        </RigaScorrevole>
-        <RigaEspandi :totale="svuotamenti.length" v-model:aperto="tutti"/>
-      </Gruppo>
+      <template v-else>
+        <!-- In evidenza: ultimo svuotamento, giorni trascorsi e pellet bruciato da allora (cali del silo, anche attraverso i carichi) -->
+        <div class="caldaia-widget luci-widget">
+          <div class="cw" style="--cw: var(--arancione)">
+            <small><Icona nome="calendario" :dimensione="14"/>Svuotata</small>
+            <b class="cw-testo">{{ f.giornoMese(svuotamenti[0].data) }}</b><span>{{ svuotamenti[0].data.slice(0, 4) }}</span>
+          </div>
+          <div class="cw" style="--cw: var(--accento)">
+            <small><Icona nome="orologio" :dimensione="14"/>Da allora</small>
+            <b>{{ f.numero(bruciato.giorni) }}</b><span>{{ bruciato.giorni === 1 ? 'giorno' : 'giorni' }}</span>
+          </div>
+          <div class="cw" style="--cw: var(--rosso)">
+            <small><Icona nome="fiamma" :dimensione="14"/>Bruciati</small>
+            <b>{{ bruciato.kg !== null ? f.numero(Math.round(bruciato.kg)) : '–' }}</b>
+            <span>{{ bruciato.kg === null ? 'senza letture' : bruciato.alGiorno !== null ? 'kg · ' + f.numero(Math.round(bruciato.alGiorno)) + '/giorno' : 'kg' }}</span>
+          </div>
+        </div>
+        <button v-if="puoModificare()" type="button" class="pulsante-grande" @click="foglio = {}">
+          <Icona nome="cestino" :dimensione="18"/>Registra svuotamento
+        </button>
+        <Gruppo titolo="Storico" nota="Il pellet bruciato tra uno svuotamento e il successivo è la somma dei cali del silo (i carichi non contano)." nota-sempre>
+          <RigaScorrevole v-for="(s, i) in (tutti ? svuotamenti : svuotamenti.slice(0, 5))" :key="s.id" tabella="svuotamenti_cenere" :id="s.id" cosa="lo svuotamento" @modifica="foglio = { voce: s }">
+            <Riga :titolo="f.data(s.data)" :sottotitolo="s.note" @click="puoModificare() && (foglio = { voce: s })">
+              <template #fine>
+                <span class="riga-valore">{{ i === 0 ? (bruciato.kg !== null ? f.quantita(Math.round(bruciato.kg), 'kg') + ' finora' : '–') : consumo(i - 1) !== null ? f.quantita(Math.round(consumo(i - 1)), 'kg') : '–' }}</span>
+              </template>
+            </Riga>
+          </RigaScorrevole>
+          <RigaEspandi v-if="svuotamenti.length > 5" :totale="svuotamenti.length" v-model:aperto="tutti"/>
+        </Gruppo>
+      </template>
       <Foglio v-if="foglio" :titolo="foglio.voce ? 'Modifica svuotamento' : 'Svuotamento cenere'" @annulla="foglio = null" @conferma="salvaSvuotamento">
-        <Gruppo nota="Il carico in kg indicato dal pannello della caldaia (Deposito) al momento dello svuotamento.">
+        <Gruppo nota="Il pellet nel silo in quel momento: lo prende dalla caldaia, se letta da poco. Serve solo come riferimento.">
           <CampoData v-model="b.data" etichetta="Data"/>
-          <CampoNumero v-model="b.scorta_kg" etichetta="Pellet a scorta" unita="kg"/>
+          <CampoNumero v-model="b.scorta_kg" etichetta="Pellet nel silo" unita="kg"/>
         </Gruppo>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="foglio.voce"><Riga distruttiva titolo="Elimina" @click="eliminaSvuotamento"/></Gruppo>
@@ -779,20 +804,19 @@ const Cenere = {
     data() { return { foglio: null, b: {}, tutti: false }; },
     computed: {
         svuotamenti() { return svuotamentiOrdinati(); },
-        bruciato() { return pelletDallUltimoSvuotamento(); },
-        dettaglioBruciato() {
-            const b = this.bruciato;
-            return [`Deposito ora ${f.quantita(Math.round(b.deposito), 'kg')} (lettura del ${f.dataBreve(b.lettura.momento)})`,
-                    b.caricati ? `carichi nel frattempo ${f.quantita(b.caricati, 'kg')}` : '',
-                    b.alGiorno !== null ? `circa ${f.quantita(Math.round(b.alGiorno), 'kg')} al giorno` : ''].filter(Boolean).join(' · ');
-        }
+        bruciato() { return pelletDallUltimoSvuotamento(); }
     },
     watch: {
-        foglio(v) { if (v) { const s = v.voce ?? {}; this.b = { data: s.data ?? f.oggiISO(), scorta_kg: s.scorta_kg ?? null, note: s.note ?? '' }; } }
+        foglio(v) {
+            if (!v) return;
+            const s = v.voce ?? {}, ora = kgSiloDallaCaldaia();
+            this.b = { data: s.data ?? f.oggiISO(), scorta_kg: s.scorta_kg ?? (ora !== null ? Math.round(ora) : null), note: s.note ?? '' };
+        }
     },
     methods: {
         puoModificare,
-        consumo(i) { return consumoCenere(this.svuotamenti[i + 1], this.svuotamenti[i]); },
+        /// Pellet bruciato dallo svuotamento i+1 (più vecchio) allo svuotamento i.
+        consumo(i) { return consumoTraSvuotamenti(this.svuotamenti[i + 1], this.svuotamenti[i]); },
         async salvaSvuotamento() { await salva('svuotamenti_cenere', { ...this.b, id: this.foglio.voce?.id }); this.foglio = null; },
         async eliminaSvuotamento() { if (confirm('Eliminare lo svuotamento?')) { await elimina('svuotamenti_cenere', this.foglio.voce.id); this.foglio = null; } }
     },

@@ -237,6 +237,8 @@ create table if not exists letture_deposito (
     kg numeric not null default 0,
     -- Stato delle stanze al momento della lettura: { "sala": "on", "studio": "antigelo", … }
     stanze jsonb not null default '{}',
+    -- Temperature richieste in quel momento (letture automatiche): { "sala": 20, "cucina": 13, "piscina": 28 }
+    richieste jsonb not null default '{}',
     note text not null default ''
 );
 
@@ -584,6 +586,32 @@ language sql immutable set search_path = public as $$
          where testi ? 'piscina_stato'
     ) s
 $$;
+
+-- Temperature richieste dai valori della caldaia (stanza_<k>_richiesta e piscina_richiesta).
+create or replace function caldaia_richieste(valori jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+    select coalesce(jsonb_object_agg(nome, valore), '{}') from (
+        select substring(key from '^stanza_(.*)_richiesta$') as nome, value as valore
+          from jsonb_each(coalesce(valori, '{}')) where key ~ '^stanza_.*_richiesta$' and jsonb_typeof(value) = 'number'
+        union all
+        select 'piscina', valori -> 'piscina_richiesta' where jsonb_typeof(valori -> 'piscina_richiesta') = 'number'
+    ) r
+$$;
+
+-- Le letture automatiche prendono le richieste dall'ultima lettura della caldaia (appena salvata, stessa chiamata).
+create or replace function letture_deposito_richieste() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+    if coalesce(new.richieste, '{}') = '{}' then
+        select caldaia_richieste(valori) into new.richieste
+          from caldaia_stato where id = 1 and momento between new.momento - interval '15 minutes' and new.momento + interval '15 minutes';
+        new.richieste := coalesce(new.richieste, '{}');
+    end if;
+    return new;
+end $$;
+drop trigger if exists letture_deposito_richieste on letture_deposito;
+create trigger letture_deposito_richieste before insert on letture_deposito
+    for each row execute function letture_deposito_richieste();
 
 -- Riceve le risposte del pannello così come arrivano (XML) e le salva.
 -- letture: [{ "k": "caldaia_temp", "x": "<?xml …><eta …><value … unit=\"°C\" scaleFactor=\"10\" …>700</value></eta>" }]
