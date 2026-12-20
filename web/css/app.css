@@ -1245,3 +1245,22 @@ button.stanza-eta:active { transform: scale(.97); }
 .silo-evidenza small { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--arancione); }
 .silo-evidenza b { font-size: 22px; font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
 .silo-evidenza span { font-size: 13px; color: var(--secondario); }
+
+/* Componenti dell'impianto idraulico: filtri e dosatore, con promemoria accanto */
+.elenco-componenti { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.scheda-componente { --c: var(--verde); display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); }
+.scheda-componente.stato-scaduta { --c: var(--rosso); }
+.scheda-componente.stato-inScadenza { --c: var(--arancione); }
+.comp-testa { display: flex; align-items: center; gap: 10px; }
+.comp-icona { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; background: var(--c); }
+.comp-nomi { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.comp-nomi b { font-size: 16px; font-weight: 600; line-height: 1.2; }
+.comp-nomi small, .comp-prodotto { font-size: 13px; color: var(--secondario); }
+.comp-prodotto { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--accento); font: inherit; font-size: 13px; text-align: left; }
+.comp-prodotto:disabled { color: var(--secondario); }
+.comp-azione { flex: none; padding: 7px 14px; border: 0; border-radius: 999px; background: var(--c); color: #fff; font: inherit; font-size: 14px; font-weight: 600; }
+.comp-azione:disabled { opacity: .4; }
+.comp-righe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 14px; }
+.comp-prossima { color: var(--c); font-weight: 600; }
+.comp-promemoria { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 0.5px solid var(--separatore); font-size: 13px; color: var(--secondario); }
+.comp-promemoria > span:first-of-type { flex: 1; }

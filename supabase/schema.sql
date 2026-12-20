@@ -176,7 +176,10 @@ create table if not exists tipologie (
     ordine int not null default 0,
     -- Filtri: manuale di pulizia del filtro (passaggi con foto: [{ "testo": "…", "foto": "percorso" | null }]).
     descrizione text not null default '',
-    passaggi jsonb not null default '[]'
+    passaggi jsonb not null default '[]',
+    -- Componenti dell'impianto idraulico: "filtro" (da pulire) o "dosatore" (da caricare con un prodotto del magazzino).
+    tipo text not null default 'filtro',
+    prodotto_id uuid references prodotti(id) on delete set null
 );
 alter table tipologie add column if not exists descrizione text not null default '';
 alter table tipologie add column if not exists passaggi jsonb not null default '[]';

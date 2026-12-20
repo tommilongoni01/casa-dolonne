@@ -1,7 +1,7 @@
 // Scheda di un'operazione (pH, ossigeno, cambio acqua, pellet, cenere, storico manutenzioni, generica).
 import { db, stato, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { riduciFoto } from './manuale.js';
-import { Filtri, Acqua } from './acqua.js';
+import { Componenti, Acqua } from './acqua.js';
 import { apriAllegato } from '../components.js';
 import { nav, apri, indietro } from '../nav.js';
 import * as f from '../format.js';
@@ -40,10 +40,10 @@ export const OperazionePagina = {
         </Gruppo>
 
         <template v-if="!registro">
-          <!-- Filtri dell'acqua: un riquadro per filtro (manuale di pulizia, puliture, promemoria) -->
-          <Filtri v-if="o.tipo === 'filtri'" :operazione="o"/>
+          <!-- Componenti dell'impianto idraulico: filtri da pulire e dosatore da caricare, con i loro promemoria -->
+          <Componenti v-if="o.tipo === 'filtri'" :operazione="o"/>
           <!-- Prodotti: quelli del magazzino usati in questa operazione (si collegano dal Magazzino) -->
-          <template v-if="usaProdotti && o.tipo !== 'pellet' && (prodottiScorta.length || (puoModificare() && o.tipo !== 'filtri'))">
+          <template v-if="usaProdotti && !['pellet', 'filtri'].includes(o.tipo) && (prodottiScorta.length || puoModificare())">
             <h2 class="sezione-operazione">Prodotti</h2>
             <Gruppo :nota="prodottiScorta.length ? '' : 'Per collegare un prodotto aprilo nel Magazzino e scegli questa operazione in “Impianto e operazione”.'">
               <Riga v-if="!prodottiScorta.length" titolo="Nessun prodotto collegato" class="secondario"/>
@@ -62,11 +62,11 @@ export const OperazionePagina = {
 
           <!-- Gestione scorte: giacenza, acquisti, consumi e grafici -->
           <template v-else-if="usaProdotti && prodottoScelto">
-            <h2 class="sezione-operazione">Gestione scorte</h2>
+            <h2 v-if="o.tipo !== 'filtri'" class="sezione-operazione">Gestione scorte</h2>
             <div v-if="prodottiScorta.length > 1" class="segmenti">
               <button v-for="p in prodottiScorta" :key="p.id" :class="{ attivo: p.id === prodottoScelto.id }" @click="scelto = p.id">{{ p.nome }}</button>
             </div>
-            <SezioniScorta :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici/>
+            <SezioniScorta :prodotto="prodottoScelto" :key="prodottoScelto.id" con-grafici :consumo-linea="o.tipo === 'filtri'"/>
           </template>
 
           <!-- Altre operazioni specifiche (misure pH, cambio acqua, cenere) -->
@@ -83,7 +83,8 @@ export const OperazionePagina = {
           <Storico v-else :operazione="o"/>
         </template>
 
-        <template v-if="!registro && (puoModificare() || avvisiImpostati)">
+        <!-- Componenti: i promemoria sono accanto a ogni componente -->
+        <template v-if="!registro && o.tipo !== 'filtri' && (puoModificare() || avvisiImpostati)">
           <h2 class="sezione-operazione">Avvisi</h2>
           <NotificheOperazione :operazione="o"/>
         </template>
@@ -1296,7 +1297,7 @@ const AllegatiFoglio = {
 };
 
 // Le sezioni vengono registrate come componenti locali della pagina operazione.
-OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, Filtri, Acqua };
+OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, Componenti, Acqua };
 CambioAcqua.components = { AvvioFoglio };
 MisurePH.components = { MisuraFoglio };
 Storico.components = { InterventoFoglio, AllegatiFoglio };

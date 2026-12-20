@@ -199,13 +199,9 @@ export function riepilogoOperazione(o) {
             break;
         }
         case 'filtri': {
-            const filtri = tipologieDi(o), daFare = allarmi(o).filter(a => a.stato !== 'ok').length;
-            parti.push(filtri.length === 1 ? '1 filtro' : `${filtri.length} filtri`);
-            if (daFare) parti.push(daFare === 1 ? '1 da pulire' : `${daFare} da pulire`);
-            else {
-                const ultima = filtri.map(ultimoInterventoDi).filter(Boolean).sort((a, b) => b.data.localeCompare(a.data))[0];
-                if (ultima) parti.push(`ultima pulitura ${f.dataBreve(ultima.data)}`);
-            }
+            const comp = tipologieDi(o), daFare = allarmi(o).filter(a => a.stato !== 'ok').length;
+            parti.push(comp.length === 1 ? '1 componente' : `${comp.length} componenti`);
+            if (daFare) parti.push(daFare === 1 ? '1 da fare' : `${daFare} da fare`);
             break;
         }
         case 'acqua': {
@@ -631,7 +627,8 @@ export function descriviFormati(p) {
 
 /// Giacenza, pulsanti movimento, grafico e storico di un prodotto.
 export const SezioniScorta = {
-    props: { prodotto: Object, conGrafici: Boolean },
+    props: { prodotto: Object, conGrafici: Boolean,
+             consumoLinea: Boolean },   // consumi come linea (una carica dopo l'altra) invece delle barre per mese
     template: `
       <Gruppo titolo="Scorta">
         <div class="valore-grande">
@@ -656,7 +653,11 @@ export const SezioniScorta = {
         <Grafico :serie="[{ nome: 'Prezzo', colore: 'var(--verde)', punti: prezzi }]" :formato-y="v => f.numero(v) + ' €'" valori/>
       </Gruppo>
       <!-- Consumi degli ultimi 12 mesi a barre, con accanto (più chiaro) lo stesso mese dell'anno prima -->
-      <Gruppo v-if="conGrafici && numeroConsumi > 1" :titolo="nomeMovimento('consumo', prodotto.categoria) + ' negli ultimi 12 mesi'"
+      <Gruppo v-if="conGrafici && consumoLinea && numeroConsumi > 1" :titolo="'Andamento ' + nomeMovimento('consumo', prodotto.categoria).toLowerCase()"
+              :nota="'Quantità di ogni ' + nomeMovimento('consumo', prodotto.categoria).toLowerCase() + ' (' + prodotto.unita + ').'" nota-sempre>
+        <Grafico :serie="[{ nome: nomeMovimento('consumo', prodotto.categoria), colore: 'var(--arancione)', punti: puntiConsumo }]" :formato-y="v => f.numero(v)" valori/>
+      </Gruppo>
+      <Gruppo v-if="conGrafici && !consumoLinea && numeroConsumi > 1" :titolo="nomeMovimento('consumo', prodotto.categoria) + ' negli ultimi 12 mesi'"
               :nota="notaConsumi" nota-sempre>
         <Barre :voci="consumiMensili" colore="var(--arancione)" :formato="v => f.numero(v)" nome="Ultimi 12 mesi" nome-confronto="Anno prima"/>
       </Gruppo>
@@ -687,6 +688,10 @@ export const SezioniScorta = {
                 .filter(p => p.y != null).reverse();
         },
         numeroConsumi() { return this.movimenti.filter(m => m.tipo === 'consumo').length; },
+        /// Ogni consumo come punto (dal più vecchio), per il grafico a linea.
+        puntiConsumo() {
+            return this.movimenti.filter(m => m.tipo === 'consumo' && m.data).map(m => ({ x: f.giorno(m.data), y: Number(m.quantita) || 0 })).reverse();
+        },
         /// Consumo di ciascuno degli ultimi 12 mesi (fino al mese in corso) e dello stesso mese dell'anno prima.
         consumiMensili() {
             const perMese = {};

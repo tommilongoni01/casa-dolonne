@@ -43,7 +43,6 @@ const PAGINE = {
     prodotti: manutenzione.Magazzino,
     prodotto: manutenzione.ProdottoPagina,
     operazione: operazione.OperazionePagina,
-    filtro: acqua.FiltroPagina,
     contatore: acqua.ContatorePagina,
     processo: operazione.ProcessoPagina,
     contatto: contatti.ContattoPagina,

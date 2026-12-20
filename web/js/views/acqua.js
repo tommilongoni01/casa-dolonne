@@ -1,4 +1,4 @@
-// Impianto idraulico: Filtri (ogni filtro con il suo manuale di pulizia, le puliture e il promemoria)
+// Impianto idraulico: Componenti (filtri da pulire e dosatore da caricare, con i promemoria)
 // e Acqua (contatori letti ogni 6 mesi con foto da inviare, consumi per semestre e bollette).
 import { db, stato, salva, elimina, caricaFile, puoModificare, urlFile } from '../store.js';
 import { apri, indietro } from '../nav.js';
@@ -6,7 +6,7 @@ import { riduciFoto } from './manuale.js';
 import { apriAllegato } from '../components.js';
 import * as f from '../format.js';
 import {
-    tipologieDi, ultimoInterventoDi, prossimaScadenza, statoScadenza, contatoriDi, lettureContatore, prossimaLettura, bolletteAcqua
+    tipologieDi, statoComponente, movimentiDi, statoScadenza, contatoriDi, lettureContatore, prossimaLettura, bolletteAcqua
 } from '../logic.js';
 
 /// "1.234,5 m³"
@@ -71,108 +71,117 @@ const FotoSalvata = {
 };
 
 // ---------------------------------------------------------------------
-// Filtri
+// Componenti: filtri da pulire e dosatore da caricare, ognuno con il suo promemoria
+// (i manuali di pulizia stanno nelle guide)
 // ---------------------------------------------------------------------
-/// Stato di un filtro: ultima pulitura e prossima.
-function statoFiltro(t) {
-    const ultima = ultimoInterventoDi(t);
-    // Mai pulito con promemoria attivo: da fare (come negli avvisi), finché non si segna la prima pulitura.
-    if (!ultima && t.mesi_avviso) return { ultima, stato: 'scaduta', testo: 'Da pulire' };
-    return { ultima, ...scadenza(prossimaScadenza(t)) };
+/// Stato da mostrare in un riquadro: stato della scadenza e testo ("Da fare dal…", "Prossima il…").
+function statoRiquadro(t) {
+    const c = statoComponente(t);
+    if (!c.ultima && t.mesi_avviso) return { ...c, stato: 'scaduta', testo: c.dosatore ? 'Da caricare' : 'Da pulire' };
+    return { ...c, ...scadenza(c.prossima) };
 }
 
-/// Riquadri dei filtri nella pagina dell'operazione Filtri.
-export const Filtri = {
+/// Riquadri dei componenti nella pagina dell'operazione: ultima volta, prossima, pulsante e promemoria.
+export const Componenti = {
     props: { operazione: Object },
     template: `
-      <h2 class="sezione-operazione">Filtri</h2>
-      <Vuoto v-if="!filtri.length" compatto icona="filtro" titolo="Nessun filtro" testo="Aggiungi i filtri dell'acqua: per ognuno il manuale di pulizia e le date delle puliture."/>
-      <div v-else class="griglia-filtri">
-        <button v-for="t in filtri" :key="t.id" type="button" class="tessera-filtro" :class="'stato-' + s(t).stato" @click="apri({ nome: 'filtro', id: t.id })">
-          <span class="tessera-filtro-icona"><Icona nome="filtro" :dimensione="20"/></span>
-          <i v-if="s(t).stato === 'scaduta' || s(t).stato === 'inScadenza'" class="tessera-pallino" aria-hidden="true"></i>
-          <b>{{ t.nome }}</b>
-          <small>{{ s(t).ultima ? 'Pulito il ' + f.dataBreve(s(t).ultima.data) : 'Mai pulito' }}</small>
-          <small class="tessera-filtro-prossima">{{ s(t).testo || ogniMesi(t.mesi_avviso) }}</small>
-        </button>
+      <h2 class="sezione-operazione">Componenti</h2>
+      <Vuoto v-if="!componenti.length" compatto icona="filtro" titolo="Nessun componente" testo="Aggiungi i filtri e il dosatore dell'impianto."/>
+      <div v-else class="elenco-componenti">
+        <div v-for="t in componenti" :key="t.id" class="scheda-componente" :class="'stato-' + s(t).stato">
+          <div class="comp-testa">
+            <span class="comp-icona"><Icona :nome="s(t).dosatore ? 'goccia' : 'filtro'" :dimensione="20"/></span>
+            <span class="comp-nomi">
+              <b>{{ t.nome }}</b>
+              <button v-if="s(t).dosatore" type="button" class="comp-prodotto" :disabled="!puoModificare()" @click="scegli = { t, prodotto_id: t.prodotto_id ?? '' }">
+                {{ s(t).prodotto ? s(t).prodotto.nome : 'Scegli il prodotto' }}<Icona v-if="puoModificare()" nome="avanti" :dimensione="12"/>
+              </button>
+              <small v-else>Filtro</small>
+            </span>
+            <button v-if="puoModificare()" type="button" class="comp-azione" :disabled="s(t).dosatore && !s(t).prodotto" @click="esegui(t)">
+              {{ s(t).dosatore ? 'Carica' : 'Pulito' }}
+            </button>
+          </div>
+          <div class="comp-righe">
+            <span>{{ s(t).ultima ? (s(t).dosatore ? 'Caricato il ' : 'Pulito il ') + f.dataBreve(s(t).ultima) : (s(t).dosatore ? 'Mai caricato' : 'Mai pulito') }}</span>
+            <span v-if="s(t).testo" class="comp-prossima">{{ s(t).testo }}</span>
+          </div>
+          <!-- Promemoria del componente, qui accanto invece che in fondo alla pagina -->
+          <div class="comp-promemoria">
+            <Icona nome="campana" :dimensione="14"/><span>{{ s(t).dosatore ? 'Carica' : 'Pulizia' }} · {{ ogniMesi(t.mesi_avviso).toLowerCase() }}</span>
+            <span v-if="puoModificare()" class="passo-soglia">
+              <button type="button" :disabled="!t.mesi_avviso" @click="salva('tipologie', { ...t, mesi_avviso: t.mesi_avviso - 1 })" :aria-label="'Meno mesi per ' + t.nome">−</button>
+              <button type="button" :disabled="t.mesi_avviso >= 36" @click="salva('tipologie', { ...t, mesi_avviso: (t.mesi_avviso || 0) + 1 })" :aria-label="'Più mesi per ' + t.nome">+</button>
+            </span>
+          </div>
+        </div>
       </div>
-      <Gruppo v-if="puoModificare()"><Riga azione icona="piuCerchio" titolo="Aggiungi filtro" @click="aggiungi"/></Gruppo>`,
-    computed: { filtri() { return tipologieDi(this.operazione); } },
-    methods: {
-        apri, puoModificare, ogniMesi, s: statoFiltro,
-        async aggiungi() {
-            const nome = prompt('Nome del filtro', '');
-            if (nome?.trim()) await salva('tipologie', { operazione_id: this.operazione.id, nome: nome.trim(), mesi_avviso: 6, ordine: this.filtri.length, descrizione: '', passaggi: [] });
+
+      <!-- Le ultime puliture e cariche, tutte insieme -->
+      <Gruppo v-if="storico.length" titolo="Ultime operazioni">
+        <Riga v-for="v in (tutte ? storico : storico.slice(0, 5))" :key="v.id" :titolo="v.nome" :sottotitolo="v.dettaglio"
+              :valore="f.dataBreve(v.data)" :icona="v.icona" :colore="v.colore" :freccia="puoModificare()" @click="puoModificare() && modifica(v)"/>
+        <RigaEspandi v-if="storico.length > 5" :totale="storico.length" v-model:aperto="tutte"/>
+      </Gruppo>
+      <Gruppo v-if="puoModificare()"><Riga azione icona="piuCerchio" titolo="Aggiungi componente" @click="aggiungi"/></Gruppo>
+
+      <PuliziaFoglio v-if="pulitura" :filtro="pulitura.t" :intervento="pulitura.voce" @chiudi="pulitura = null"/>
+      <MovimentoFoglio v-if="carica" :prodotto-iniziale="carica.prodotto" tipo="consumo" :movimento="carica.voce" @chiudi="carica = null"/>
+      <Foglio v-if="scegli" :titolo="scegli.t.nome" :conferma-disabilitata="!scegli.prodotto_id" @annulla="scegli = null" @conferma="salvaProdotto">
+        <Gruppo nota="Il prodotto del magazzino con cui si carica il dosatore: ogni carica è un consumo di quel prodotto, così la giacenza resta giusta.">
+          <CampoScelta v-model="scegli.prodotto_id" etichetta="Prodotto" :opzioni="prodotti"/>
+        </Gruppo>
+      </Foglio>`,
+    data() { return { pulitura: null, carica: null, scegli: null, tutte: false }; },
+    computed: {
+        componenti() { return tipologieDi(this.operazione); },
+        prodotti() {
+            return [{ valore: '', nome: 'Scegli' }, ...db.prodotti.filter(p => p.categoria !== 'pellet')
+                .sort((a, b) => a.nome.localeCompare(b.nome)).map(p => ({ valore: p.id, nome: p.nome }))];
+        },
+        /// Puliture dei filtri e cariche del dosatore, dalla più recente.
+        storico() {
+            const voci = [];
+            for (const t of this.componenti) {
+                const c = statoComponente(t);
+                if (c.dosatore && c.prodotto) {
+                    for (const m of movimentiDi(c.prodotto).filter(m => m.tipo === 'consumo'))
+                        voci.push({ id: m.id, data: m.data, nome: 'Carica ' + t.nome, dettaglio: f.quantita(m.quantita, c.prodotto.unita) + (m.note ? ' · ' + m.note : ''),
+                                    icona: 'goccia', colore: 'var(--blu)', t, movimento: m, prodotto: c.prodotto });
+                }
+                // Puliture dei filtri (e cariche del dosatore segnate prima del magazzino).
+                {
+                    for (const i of db.interventi.filter(i => i.tipologia_id === t.id))
+                        voci.push({ id: i.id, data: i.data, nome: (c.dosatore ? 'Carica ' : 'Pulizia ') + t.nome, dettaglio: [i.esecutore, i.note].filter(Boolean).join(' · '),
+                                    icona: c.dosatore ? 'goccia' : 'filtro', colore: c.dosatore ? 'var(--blu)' : 'var(--verde)', t, intervento: i });
+                }
+            }
+            return voci.sort((a, b) => (b.data || '').localeCompare(a.data || ''));
         }
     },
-    setup() { return { f }; }
-};
-
-/// Pagina di un filtro: come si pulisce, puliture registrate e promemoria.
-export const FiltroPagina = {
-    components: { FotoSalvata },
-    props: { id: String },
-    template: `
-      <Pagina v-if="t" :titolo="t.nome">
-        <template #azioni>
-          <button v-if="puoModificare()" class="pulsante-barra" @click="modifica = true">Modifica</button>
-        </template>
-
-        <div class="filtro-testa" :class="'stato-' + st.stato">
-          <span class="filtro-testa-icona"><Icona nome="filtro" :dimensione="28"/></span>
-          <div>
-            <h2>{{ st.ultima ? 'Pulito ' + quanto(st.ultima.data) : 'Mai pulito' }}</h2>
-            <p>{{ st.testo || ogniMesi(t.mesi_avviso) }}</p>
-          </div>
-        </div>
-        <button v-if="puoModificare()" type="button" class="pulsante-grande" @click="pulitura = {}">
-          <Icona nome="spuntaCerchio" :dimensione="20"/>Registra pulitura
-        </button>
-
-        <h2 class="sezione-operazione">Come si pulisce</h2>
-        <Vuoto v-if="!t.descrizione && !(t.passaggi ?? []).length" compatto icona="libro" titolo="Manuale da scrivere"
-               :testo="puoModificare() ? 'Tocca Modifica in alto e scrivi i passaggi della pulizia, con una foto per ogni passaggio.' : 'Il manuale di pulizia non è ancora stato scritto.'"/>
-        <div v-else class="manuale-filtro">
-          <p v-if="t.descrizione" class="testo-descrizione">{{ t.descrizione }}</p>
-          <div v-for="(p, i) in t.passaggi" :key="i" class="passo-manuale">
-            <span class="passaggio-numero">{{ i + 1 }}</span>
-            <div class="passo-manuale-testi">
-              <span class="testo-descrizione">{{ p.testo }}</span>
-              <FotoSalvata v-if="p.foto" :allegato="{ percorso: p.foto, nome: 'Passaggio ' + (i + 1) }"/>
-            </div>
-          </div>
-        </div>
-
-        <h2 class="sezione-operazione">Puliture</h2>
-        <Gruppo>
-          <Riga v-if="!puliture.length" titolo="Nessuna pulitura registrata" class="secondario"/>
-          <Riga v-for="i in (tutte ? puliture : puliture.slice(0, 5))" :key="i.id" :titolo="f.data(i.data)"
-                :sottotitolo="[i.esecutore, i.note].filter(Boolean).join(' · ')"
-                :valore="(i.allegati ?? []).length ? (i.allegati.length === 1 ? '1 foto' : i.allegati.length + ' foto') : ''"
-                :freccia="puoModificare()" @click="puoModificare() && (pulitura = { voce: i })"/>
-          <RigaEspandi v-if="puliture.length > 5" :totale="puliture.length" v-model:aperto="tutte"/>
-        </Gruppo>
-
-        <h2 class="sezione-operazione">Promemoria</h2>
-        <Gruppo nota="Dall'ultima pulitura: quando manca poco compare tra le cose da fare.">
-          <Passo :model-value="t.mesi_avviso" :min="0" :max="36" :disabilitato="!puoModificare()" @update:model-value="v => salva('tipologie', { ...t, mesi_avviso: v })">
-            Pulizia<br><small class="secondario">{{ ogniMesi(t.mesi_avviso) }}</small>
-          </Passo>
-        </Gruppo>
-
-        <PuliziaFoglio v-if="pulitura" :filtro="t" :intervento="pulitura.voce" @chiudi="pulitura = null"/>
-        <ManualeFiltroFoglio v-if="modifica" :filtro="t" @chiudi="modifica = false"/>
-      </Pagina>
-      <PaginaMancante v-else/>`,
-    data() { return { pulitura: null, modifica: false, tutte: false }; },
-    computed: {
-        t() { return db.tipologie.find(t => t.id === this.id); },
-        st() { return statoFiltro(this.t); },
-        puliture() { return db.interventi.filter(i => i.tipologia_id === this.t.id).sort((a, b) => (b.data || '').localeCompare(a.data || '')); }
-    },
     methods: {
-        puoModificare, salva, ogniMesi,
-        quanto(d) { const g = f.giorniTrascorsi(d); return g === 0 ? 'oggi' : g === 1 ? 'ieri' : `${g} giorni fa`; }
+        puoModificare, salva, ogniMesi, s: statoRiquadro,
+        esegui(t) {
+            const c = statoComponente(t);
+            if (c.dosatore) this.carica = { prodotto: c.prodotto };
+            else this.pulitura = { t };
+        },
+        modifica(v) {
+            if (v.movimento) this.carica = { prodotto: v.prodotto, voce: v.movimento };
+            else this.pulitura = { t: v.t, voce: v.intervento };
+        },
+        async salvaProdotto() {
+            const { t, prodotto_id } = this.scegli;
+            await salva('tipologie', { ...t, prodotto_id });
+            // Il prodotto si collega a questa operazione: la gestione scorte compare qui sotto.
+            const p = db.prodotti.find(p => p.id === prodotto_id);
+            if (p && p.operazione_id !== this.operazione.id) await salva('prodotti', { ...p, operazione_id: this.operazione.id });
+            this.scegli = null;
+        },
+        async aggiungi() {
+            const nome = prompt('Nome del componente (filtro)', '');
+            if (nome?.trim()) await salva('tipologie', { operazione_id: this.operazione.id, nome: nome.trim(), mesi_avviso: 6, ordine: this.componenti.length, tipo: 'filtro' });
+        }
     },
     setup() { return { f }; }
 };
@@ -221,66 +230,6 @@ const PuliziaFoglio = {
             this.$emit('chiudi');
         },
         async eliminaPulitura() { if (confirm('Eliminare questa pulitura?')) { await elimina('interventi', this.intervento.id); this.$emit('chiudi'); } }
-    }
-};
-
-/// Modifica del filtro: nome, introduzione e passaggi della pulizia (ognuno con una foto).
-const ManualeFiltroFoglio = {
-    components: { FotoSalvata },
-    props: { filtro: Object },
-    emits: ['chiudi'],
-    template: `
-      <Foglio titolo="Modifica filtro" :conferma-disabilitata="!b.nome.trim() || caricamento !== null" @annulla="$emit('chiudi')" @conferma="salvaFiltro">
-        <Gruppo><CampoTesto v-model="b.nome" etichetta="Nome" segnaposto="es. Filtro ingresso acqua 1"/></Gruppo>
-        <Gruppo titolo="Introduzione" nota="Facoltativa: dove si trova il filtro, cosa serve (attrezzi, ricambi), avvertenze.">
-          <CampoTesto v-model="b.descrizione" multilinea segnaposto="es. Il filtro è nel locale tecnico, sotto il contatore. Serve la chiave in dotazione."/>
-        </Gruppo>
-        <Gruppo v-for="(p, i) in b.passaggi" :key="p.chiave" :titolo="'Passaggio ' + (i + 1)">
-          <CampoTesto v-model="p.testo" multilinea segnaposto="es. Chiudi la valvola a monte del filtro"/>
-          <div v-if="p.foto" class="foto-elenco">
-            <span class="foto-con-togli"><FotoSalvata :allegato="{ percorso: p.foto, nome: 'Passaggio ' + (i + 1) }" piccola/>
-              <button type="button" class="scollega" @click="p.foto = null" aria-label="Togli foto">−</button></span>
-          </div>
-          <label v-else class="riga toccabile azione"><span class="riga-icona"><Icona nome="foto"/></span>
-            <span class="riga-testi">{{ caricamento === i ? 'Caricamento…' : 'Aggiungi foto' }}</span>
-            <input type="file" accept="image/*" hidden @change="e => allega(e, p, i)">
-          </label>
-          <div class="strumenti-passo">
-            <button type="button" :disabled="i === 0" @click="sposta(i, -1)" aria-label="Sposta su">↑</button>
-            <button type="button" :disabled="i === b.passaggi.length - 1" @click="sposta(i, 1)" aria-label="Sposta giù">↓</button>
-            <button type="button" class="distruttivo" @click="b.passaggi.splice(i, 1)">Togli</button>
-          </div>
-        </Gruppo>
-        <Gruppo><Riga azione icona="piuCerchio" titolo="Aggiungi passaggio" @click="aggiungi"/></Gruppo>
-        <Gruppo><Riga distruttiva titolo="Elimina filtro" @click="eliminaFiltro"/></Gruppo>
-      </Foglio>`,
-    data() {
-        const t = this.filtro;
-        let n = 0;
-        return { caricamento: null, b: { nome: t.nome ?? '', descrizione: t.descrizione ?? '',
-            passaggi: (t.passaggi ?? []).map(p => ({ chiave: n++, testo: typeof p === 'string' ? p : p.testo ?? '', foto: typeof p === 'string' ? null : p.foto ?? null })) } };
-    },
-    methods: {
-        aggiungi() { this.b.passaggi.push({ chiave: Date.now(), testo: '', foto: null }); },
-        sposta(i, d) { const p = this.b.passaggi; [p[i], p[i + d]] = [p[i + d], p[i]]; },
-        async allega(e, p, i) {
-            this.caricamento = i;
-            try { p.foto = (await caricaFoto([e.target.files[0]], 'filtri'))[0].percorso; }
-            catch (err) { alert('Caricamento non riuscito: ' + (err?.message ?? err)); }
-            finally { this.caricamento = null; e.target.value = ''; }
-        },
-        async salvaFiltro() {
-            const passaggi = this.b.passaggi.filter(p => p.testo.trim() || p.foto).map(p => ({ testo: p.testo.trim(), foto: p.foto }));
-            await salva('tipologie', { ...this.filtro, nome: this.b.nome.trim(), descrizione: this.b.descrizione.trim(), passaggi });
-            this.$emit('chiudi');
-        },
-        async eliminaFiltro() {
-            const n = db.interventi.filter(i => i.tipologia_id === this.filtro.id).length;
-            if (!confirm(n ? `Eliminare il filtro? Le ${n} puliture registrate restano nell'operazione ma senza filtro.` : 'Eliminare il filtro?')) return;
-            await elimina('tipologie', this.filtro.id);
-            this.$emit('chiudi');
-            indietro();
-        }
     }
 };
 
@@ -389,6 +338,29 @@ export const ContatorePagina = {
 
         <Gruppo v-if="c.memo" titolo="Memo"><div class="riga testo-descrizione">{{ c.memo }}</div></Gruppo>
 
+        <!-- Consumi nei vari periodi (tra una lettura e la successiva); con le bollette arriveranno anche i costi stimati -->
+        <template v-if="periodi.length">
+          <h2 class="sezione-operazione">Consumi</h2>
+          <div class="caldaia-widget luci-widget">
+            <div class="cw" style="--cw: var(--blu)">
+              <small><Icona nome="goccia" :dimensione="14"/>Ultimo</small>
+              <b>{{ f.numero(Math.round(periodi.at(-1).valore * 10) / 10) }}</b><span>m³ in {{ periodi.at(-1).giorni }} giorni</span>
+            </div>
+            <div class="cw" style="--cw: var(--accento)">
+              <small><Icona nome="orologio" :dimensione="14"/>Al giorno</small>
+              <b>{{ f.numero(Math.round(mediaGiorno * 1000)) }}</b><span>litri, media</span>
+            </div>
+            <div class="cw" style="--cw: var(--verde)">
+              <small><Icona nome="calendario" :dimensione="14"/>12 mesi</small>
+              <b>{{ f.numero(Math.round(anno * 10) / 10) }}</b><span>m³ letti</span>
+            </div>
+          </div>
+          <div class="scheda-borsa">
+            <Barre :voci="periodi.slice(-8)" colore="var(--blu)" :formato="v => f.numero(Math.round(v * 10) / 10)" nome="m³ nel periodo"/>
+            <p class="borsa-nota">m³ consumati tra una lettura e la successiva (sotto la data della lettura). Al giorno: media dalla prima lettura.</p>
+          </div>
+        </template>
+
         <h2 class="sezione-operazione">Letture</h2>
         <Gruppo :nota="letture.length ? 'Consumo: differenza con la lettura precedente.' : ''">
           <Riga v-if="!letture.length" titolo="Nessuna lettura" class="secondario"/>
@@ -420,7 +392,22 @@ export const ContatorePagina = {
         c() { return (db.contatori ?? []).find(c => c.id === this.id); },
         letture() { return lettureContatore(this.c); },
         ultima() { return this.letture[0] ?? null; },
-        sc() { return scadenza(prossimaLettura(this.c)); }
+        sc() { return scadenza(prossimaLettura(this.c)); },
+        /// Un periodo per lettura (dalla seconda), dal più vecchio: m³ consumati e giorni.
+        periodi() {
+            return this.letture.filter(l => l.consumo !== null).reverse()
+                .map(l => ({ chiave: l.id, etichetta: f.dataBreve(l.data).replace(/ \d{4}$/, ''), valore: Math.max(0, l.consumo), giorni: l.giorni }));
+        },
+        /// m³ al giorno su tutti i periodi.
+        mediaGiorno() {
+            const g = this.periodi.reduce((t, p) => t + (p.giorni || 0), 0);
+            return g ? this.periodi.reduce((t, p) => t + p.valore, 0) / g : 0;
+        },
+        /// m³ delle letture degli ultimi 12 mesi.
+        anno() {
+            const da = f.isoGiorno(new Date(Date.now() - 365 * 86400000));
+            return this.letture.filter(l => l.consumo !== null && l.data > da).reduce((t, l) => t + Math.max(0, l.consumo), 0);
+        }
     },
     watch: { impostazioni(v) { if (v) this.b = { nome: this.c.nome, memo: this.c.memo ?? '' }; } },
     methods: {
@@ -553,6 +540,6 @@ const BollettaAcquaFoglio = {
 };
 
 // I fogli sono definiti dopo le pagine che li usano: si registrano qui.
-FiltroPagina.components = { FotoSalvata, PuliziaFoglio, ManualeFiltroFoglio };
+Componenti.components = { PuliziaFoglio };
 Acqua.components = { FotoSalvata, LetturaContatoreFoglio, BollettaAcquaFoglio };
 ContatorePagina.components = { FotoSalvata, LetturaContatoreFoglio };

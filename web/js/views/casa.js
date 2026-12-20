@@ -1096,7 +1096,6 @@ const CopertinaGuida = {
 };
 
 /// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.
-const PESO_STATO = { scaduta: 0, inScadenza: 1 };
 
 export const ImpiantoPagina = {
     components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina },
@@ -1152,7 +1151,7 @@ export const ImpiantoPagina = {
         <!-- Piscina: valori principali e grafici -->
         <PanoramicaPiscina v-if="sezione.icona === 'piscina'" :sezione="sezione"/>
 
-        <!-- Operazioni come riquadri, stile app Casa: prima quelle da fare -->
+        <!-- Operazioni come riquadri, stile app Casa, nell'ordine scelto -->
         <template v-if="operazioni.length">
           <div class="titolo-sezione"><h2>{{ generale ? 'Categorie' : 'Operazioni' }}</h2></div>
           <div class="griglia-operazioni">
@@ -1284,8 +1283,8 @@ export const ImpiantoPagina = {
         },
         operazioni() {
             if (!this.sezione) return [];
-            return operazioniDi(this.sezione).map((o, i) => ({ o, i, peso: PESO_STATO[statoOperazione(o)] ?? 2 }))
-                .sort((a, b) => a.peso - b.peso || a.i - b.i).map(x => x.o);
+            // Nell'ordine scelto (le cose da fare si vedono dal pallino e dal colore).
+            return operazioniDi(this.sezione);
         },
         elencoAvvisi() { return this.sezione ? avvisi({ sezione: this.sezione }) : []; },
         avvisiVisibili() { return this.tuttiAvvisi || this.elencoAvvisi.length <= 3 ? this.elencoAvvisi : this.elencoAvvisi.slice(0, 2); },

@@ -15,7 +15,7 @@ export const TIPI_OPERAZIONE = {
     storico: { nome: 'Manutenzioni', icona: 'chiave' },
     lavori: { nome: 'Lavori', icona: 'pennello' },
     bollette: { nome: 'Bollette luce', icona: 'lampadina' },
-    filtri: { nome: 'Filtri', icona: 'filtro' },
+    filtri: { nome: 'Componenti', icona: 'filtro' },
     acqua: { nome: 'Acqua', icona: 'goccia' },
     generica: { nome: 'Operazione', icona: 'lista' }
 };
@@ -486,6 +486,21 @@ export function prossimaLettura(c) {
 }
 export const bolletteAcqua = () => (db.bollette_acqua ?? []).slice().sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
 
+/// Componente dell'operazione Componenti (una tipologia): un filtro da pulire (puliture = interventi) oppure
+/// un dosatore (tipo "dosatore") da caricare con un prodotto del magazzino (cariche = consumi di quel prodotto).
+/// { dosatore, prodotto, ultima: data dell'ultima pulitura/carica, prossima: Date o null }.
+/// Mai fatto con promemoria attivo: da fare da ieri, così compare e si segna la prima volta.
+export function statoComponente(t) {
+    const dosatore = t.tipo === 'dosatore';
+    const prodotto = dosatore ? db.prodotti.find(p => p.id === t.prodotto_id) ?? null : null;
+    // Dosatore: l'ultima carica dal magazzino; le date segnate prima come interventi valgono ancora.
+    const carica = dosatore && prodotto ? movimentiDi(prodotto).find(m => m.tipo === 'consumo')?.data ?? null : null;
+    const intervento = ultimoInterventoDi(t)?.data ?? null;
+    const ultima = [carica, intervento].filter(Boolean).sort().at(-1) ?? null;
+    const prossima = !t.mesi_avviso ? null : ultima ? aggiungiMesi(ultima, t.mesi_avviso) : new Date(Date.now() - 86400000);
+    return { dosatore, prodotto, ultima, prossima };
+}
+
 /// L'avviso periodico non vale per il pellet: il consumo lo segue la caldaia e c'è già l'avviso di scorta minima.
 export const conAvvisoPeriodico = o => !prodottiOperazione(o).some(p => p.categoria === 'pellet');
 
@@ -502,14 +517,15 @@ export function allarmi(operazione) {
             dettaglio: `Ultimo ${nome} ${giorniTrascorsi(ultimo)} giorni fa`
         });
     }
-    // Filtri: pulitura di ogni filtro dopo i suoi mesi (dall'ultima pulitura registrata).
+    // Componenti dell'impianto idraulico: filtri da pulire e dosatore da caricare, ognuno dopo i suoi mesi.
     if (operazione.tipo === 'filtri') {
         for (const t of tipologieDi(operazione)) {
-            const ultimo = ultimoInterventoDi(t);
-            // Mai pulito (con promemoria attivo): da fare subito, così si segna la prima pulitura.
-            const data = ultimo ? prossimaScadenza(t) : t.mesi_avviso ? new Date(Date.now() - 86400000) : null;
-            if (data) elenco.push({ id: 'filtro-' + t.id, data, preavviso: 14, titolo: `Pulizia ${t.nome}`,
-                dettaglio: ultimo ? `Ultima pulitura ${giorniTrascorsi(ultimo.data)} giorni fa` : 'Mai pulito: segna l’ultima pulitura' });
+            const c = statoComponente(t);
+            if (!c.prossima) continue;
+            const giorni = c.ultima ? giorniTrascorsi(c.ultima) : null;
+            elenco.push({ id: 'filtro-' + t.id, data: c.prossima, preavviso: 14, titolo: `${c.dosatore ? 'Carica' : 'Pulizia'} ${t.nome}`,
+                dettaglio: c.ultima ? `${c.dosatore ? 'Ultima carica' : 'Ultima pulitura'} ${giorni} giorni fa`
+                    : c.dosatore ? 'Mai caricato: segna l’ultima carica' : 'Mai pulito: segna l’ultima pulitura' });
         }
     }
     // Acqua: lettura di ogni contatore dopo i mesi del suo promemoria (dall'ultima lettura).
