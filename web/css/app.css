@@ -1107,7 +1107,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .luci-nota { margin: 12px 16px 24px; font-size: 13px; color: var(--secondario); }
 
 /* Silo: due azioni distinte e grafici di scorta e consumo */
-.azioni-silo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 16px 0 22px; }
+.azioni-silo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; margin: 0 0 14px; }
 .azione-silo { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 18px; text-align: left;
     color: var(--testo); background: var(--cella); box-shadow: var(--ombra); transition: transform .15s; }
 .azione-silo:active { transform: scale(0.97); }
@@ -1145,3 +1145,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .consumo-dettaglio span { display: inline-flex; gap: 5px; padding: 4px 10px; border-radius: 99px; font-size: 13px; color: var(--secondario);
     background: color-mix(in srgb, #FF9500 12%, var(--riempimento)); }
 .consumo-dettaglio b { color: var(--testo); font-weight: 600; }
+.cw.toccabile { text-align: left; color: var(--testo); transition: transform .15s; }
+.cw.toccabile:active { transform: scale(0.97); }
+.cw.toccabile small .cw-freccia { margin-left: auto; color: var(--terziario); }
+.silo-titolo { scroll-margin-top: 64px; }

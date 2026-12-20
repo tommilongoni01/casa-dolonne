@@ -6,7 +6,7 @@ import { apri } from '../nav.js';
 import { DepositoPellet } from './operazione.js';
 import { backend } from '../backend.js';
 import * as f from '../format.js';
-import { lettureDeposito } from '../logic.js';
+import { lettureDeposito, analisiScorta } from '../logic.js';
 
 const maiuscola = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 
@@ -17,6 +17,16 @@ const SILO_KG = 3600;
 
 /// Stato dell'ultima lettura: { momento, valori, testi, unita, errori } oppure null se la caldaia non è mai stata letta.
 export const statoCaldaia = () => (db.caldaia_stato?.[0]?.momento ? db.caldaia_stato[0] : null);
+
+/// Pellet nel silo (kg): dalla caldaia (sempre aggiornato) se l'ultima lettura ha meno di 2 ore,
+/// altrimenti dalle letture salvate del deposito (automatiche o a mano) e dai carichi successivi.
+export function pelletNelSilo(prodotto) {
+    const s = statoCaldaia(), v = Number(s?.valori?.deposito_scorta);
+    const minimo = (Number(prodotto?.scorta_minima) || 0) * 100;
+    const daCaldaia = !!s && s.valori?.deposito_scorta != null && isFinite(v) && Date.now() - new Date(s.momento) < 2 * 3600000;
+    const kg = daCaldaia ? v : prodotto ? analisiScorta(prodotto).giacenza * 100 : null;
+    return { kg, daCaldaia, sotto: minimo > 0 && kg !== null && kg <= minimo };
+}
 
 /// "adesso", "12 min fa", "3 ore fa", "ieri alle 18:20", "lun 8 dic alle 9:10"
 export function quandoLettura(momento) {
@@ -211,11 +221,11 @@ export const CaldaiaPagina = {
 
         <!-- Quattro riquadri, come i widget di Salute -->
         <div v-if="s" class="caldaia-widget">
-          <div class="cw" style="--cw: #A2845E">
-            <small><Icona nome="sacco" :dimensione="14"/>Silo</small>
-            <b>{{ mostra(s, 'deposito_scorta') }}</b>
+          <button type="button" class="cw toccabile" style="--cw: #A2845E" @click="vaiAlSilo">
+            <small><Icona nome="sacco" :dimensione="14"/>Silo<Icona nome="avanti" :dimensione="12" class="cw-freccia"/></small>
+            <b>{{ s.valori.deposito_scorta != null ? f.numero(Math.round(s.valori.deposito_scorta)) + ' kg' : '–' }}</b>
             <i class="cw-barra"><i :style="{ width: silo + '%' }"></i></i>
-          </div>
+          </button>
           <div class="cw" style="--cw: #FF3B30">
             <small><Icona nome="termometro" :dimensione="14"/>Puffer</small>
             <b>{{ mostra(s, 'puffer_carica') }}</b>
@@ -271,8 +281,8 @@ export const CaldaiaPagina = {
 
         <!-- Silo: scorta, azioni, grafici (scorta e consumo con le stanze accese) e letture -->
         <template v-if="pellet">
-          <div class="titolo-sezione"><h2>Silo</h2></div>
-          <DepositoPellet :prodotto="pellet">
+          <div ref="silo" class="titolo-sezione silo-titolo"><h2>Silo</h2></div>
+          <DepositoPellet :prodotto="pellet" :kg="pelletNelSilo(pellet).kg ?? undefined">
             <template v-if="s" #consumo>
               <ConsumoStanze :giorni="giorniConsumo" :stanze="stanzeConsumo" :media="mediaConsumo" :caricamento="caricamento"/>
             </template>
@@ -280,7 +290,12 @@ export const CaldaiaPagina = {
         </template>
 
         <template v-if="s">
-          <div class="titolo-sezione"><h2>Andamento</h2></div>
+          <!-- Dettagli tecnici: chiusi di default -->
+          <button type="button" class="caldaia-dettagli-apri" @click="dettagli = !dettagli">
+            <span>Dettagli tecnici</span><Icona :nome="dettagli ? 'frecciaSu' : 'frecciaGiu'" :dimensione="16"/>
+          </button>
+          <template v-if="dettagli">
+          <h3 class="caldaia-piano">Andamento</h3>
           <div class="scheda-borsa">
             <div class="segmenti"><button v-for="x in SERIE" :key="x.id" :class="{ attivo: serie === x.id }" @click="serie = x.id">{{ x.nome }}</button></div>
             <div class="borsa-testa">
@@ -295,11 +310,6 @@ export const CaldaiaPagina = {
             <p class="borsa-nota">{{ periodo.giorni === 1 ? 'Media ogni 20 minuti' : periodo.giorni === 7 ? 'Media ogni 2 ore' : 'Media ogni 6 ore' }}; la linea si interrompe quando non arrivano letture. Tocca il grafico per leggere un momento.</p>
           </div>
 
-          <!-- Dettagli tecnici: chiusi di default -->
-          <button type="button" class="caldaia-dettagli-apri" @click="dettagli = !dettagli">
-            <span>Dettagli tecnici</span><Icona :nome="dettagli ? 'frecciaSu' : 'frecciaGiu'" :dimensione="16"/>
-          </button>
-          <template v-if="dettagli">
             <h3 class="caldaia-piano">Caldaia</h3>
             <div class="numeri-chiave compatti">
               <div v-for="n in numeriCaldaia" :key="n.nome"><small>{{ n.nome }}</small><b>{{ n.valore }}</b></div>
@@ -474,7 +484,8 @@ export const CaldaiaPagina = {
         serie() { this.scelto = null; }, giorni() { this.scelto = null; }, stanzaScelta() { this.sceltoStanza = null; }
     },
     methods: {
-        mostra, acceso, quandoLettura, apri,
+        mostra, acceso, quandoLettura, apri, pelletNelSilo,
+        vaiAlSilo() { this.$refs.silo?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
         kw: w => w === undefined || w === null ? '–' : f.numero(Math.round(w / 100) / 10) + ' kW',
         /// Colore di una sonda del puffer: dal blu (freddo) al rosso (caldo).
         coloreTemp(t) {

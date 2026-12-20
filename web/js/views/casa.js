@@ -8,12 +8,12 @@ import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, iniziali, calendarioScadenze,
-    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, sottoScorta, pelletDallUltimoSvuotamento, lettureDeposito, contrattoDiImpianto,
+    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, lettureDeposito, contrattoDiImpianto,
     bolletteOrdinate, nomeBimestre, TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
 import { ProduzioneFotovoltaico } from './fotovoltaico.js';
-import { statoCaldaia, quandoLettura } from './caldaia.js';
+import { statoCaldaia, quandoLettura, pelletNelSilo } from './caldaia.js';
 import { PanoramicaPiscina } from './piscina.js';
 import { statoChiusura } from './chiusura.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
@@ -79,17 +79,6 @@ const PilloleStato = {
             const operazione = tipo => db.operazioni.find(o => o.tipo === tipo);
             const tutti = avvisi();
             // Prima le capsule che compaiono solo quando serve (spariscono da sole).
-            // Gelo nei prossimi tre giorni: la minima più bassa e quando.
-            const gelo = giorniGelo();
-            if (gelo.length) {
-                // La minima più bassa e da quando comincia il gelo: "−7° lunedì" oppure "−7° · da domani".
-                const g = gelo.reduce((a, x) => (x.min < a.min ? x : a));
-                const giorno = d => f.isoGiorno(new Date()) === d ? 'oggi' : f.isoGiorno(new Date(Date.now() + 86400000)) === d ? 'domani'
-                    : new Intl.DateTimeFormat('it-IT', { weekday: 'long' }).format(f.giorno(d));
-                const gradi = gradiGelo(g.min).replace(' °C', '°');
-                elenco.push({ id: 'gelo', nome: 'Gelo', icona: 'termometro', colore: 'var(--blu)', piena: true,
-                    valore: g.data === gelo[0].data ? `${gradi} ${giorno(g.data)}` : `${gradi} · da ${giorno(gelo[0].data)}`, stato: '', pagine: [{ nome: 'meteo' }] });
-            }
             // Qualcosa in corso (svuotamento o riempimento della piscina).
             const inCorso = tutti.filter(a => a.gravita === 'inCorso');
             if (inCorso.length) {
@@ -121,16 +110,10 @@ const PilloleStato = {
             // Pellet nel deposito (kg): arancione sotto la scorta minima.
             const op = operazione('pellet'), pel = op && prodottiOperazione(op).find(p => p.categoria === 'pellet');
             if (pel) {
-                const sotto = sottoScorta(pel);
+                const silo = pelletNelSilo(pel), sotto = silo.sotto;
                 elenco.push({ id: 'pellet', nome: 'Pellet', icona: iconaOperazione(op), colore: sotto ? 'var(--arancione)' : coloreImpianto(op.sezione_id),
-                    piena: true, valore: f.quantita(analisiScorta(pel).giacenza * 100, 'kg'), stato: sotto ? 'attenzione' : '',
+                    piena: true, valore: f.quantita(Math.round(silo.kg), 'kg'), stato: sotto ? 'attenzione' : '',
                     pagine: [{ nome: 'impianto', id: op.sezione_id }, { nome: 'caldaia', id: op.sezione_id }] });
-            }
-            // Pellet bruciato dall'ultimo svuotamento della cenere.
-            const oc = operazione('cenere'), br = pelletDallUltimoSvuotamento();
-            if (oc && br) {
-                elenco.push({ id: 'cenere', nome: 'Combusto', icona: 'fiamma', colore: coloreImpianto(oc.sezione_id), piena: true,
-                    valore: br.kg !== null ? f.quantita(Math.round(br.kg), 'kg') : '–', stato: '', pagine: pagineOperazione(oc) });
             }
             // Luci esterne CAME: gialle se ce n'è almeno una accesa, arancioni se la lettura è ferma.
             const sl = statoLuci();
@@ -946,14 +929,14 @@ export function datoPrincipale(sezione) {
 
     const opPellet = op('pellet'), pellet = opPellet && prodottiOperazione(opPellet).find(p => p.categoria === 'pellet');
     if (pellet) {
-        const a = analisiScorta(pellet), kg = a.giacenza * 100, pieno = limita(kg / SILO_KG * 100);
+        const a = analisiScorta(pellet), silo = pelletNelSilo(pellet), kg = silo.kg, pieno = limita(kg / SILO_KG * 100);
         const letture = lettureDeposito(pellet);
         // Pannello della caldaia (se un dispositivo allo chalet l'ha letto): stato, puffer ed esterno.
         const eta = sezione.icona === 'fiamma' ? statoCaldaia() : null;
         const gradi = (k, d = 0) => eta?.valori?.[k] != null ? new Intl.NumberFormat('it-IT', { maximumFractionDigits: d }).format(eta.valori[k]) + (eta.unita?.[k] === '%' ? '%' : ' °C') : null;
         return {
             etichetta: 'Caldaia', icona: 'fiamma', colore, copre: ['pellet'],
-            valore: f.numero(Math.round(kg)), unita: 'kg di pellet', stato: sottoScorta(pellet) ? 'attenzione' : '',
+            valore: f.numero(Math.round(kg)), unita: 'kg di pellet', stato: silo.sotto ? 'attenzione' : '',
             quando: eta ? `${eta.testi?.caldaia_stato ?? ''} · ${quandoLettura(eta.momento)}` : (letture[0] ? 'silo letto ' + quantoFa(letture[0].momento) : ''),
             barra: { tipo: 'riempimento', valore: pieno },
             dettagli: [

@@ -580,22 +580,8 @@ const Pellet = {
 
 /// Deposito del pellet: giacenza, acquisti e letture del pannello (kg) con lo stato dei piani.
 export const DepositoPellet = {
-    props: { prodotto: Object },
+    props: { prodotto: Object, kg: Number },   // kg: pellet nel silo adesso (dalla caldaia), se noto
     template: `
-      <Gruppo>
-        <div class="valore-grande">
-          <div class="etichetta">Pellet nel deposito</div>
-          <div class="numero" :class="{ rosso: basso }" v-conta="quantitaScorta(prodotto, giacenza)">{{ quantitaScorta(prodotto, giacenza) }}</div>
-          <div v-if="basso" class="arancione-t" style="font-size:14px">Sotto la scorta minima ({{ quantitaScorta(prodotto, prodotto.scorta_minima) }})</div>
-        </div>
-        <Riga v-if="letture[0]" titolo="Ultima lettura" :valore="f.dataOra(letture[0].momento) + ' · ' + f.quantita(letture[0].kg, 'kg')"/>
-        <Riga v-else titolo="Nessuna lettura del deposito" class="secondario"/>
-        <template v-if="carico">
-          <Riga titolo="Ultimo carico" :valore="f.data(carico.data) + ' · ' + f.quantita(carico.quantita, prodotto.unita)"/>
-          <Riga titolo="Costo al quintale" :valore="f.euro(calcoliCarico(carico).prezzo)"/>
-          <Riga titolo="Spesa (IVA incl.)" :valore="f.euro(carico.costo)"/>
-        </template>
-      </Gruppo>
       <!-- Due azioni distinte: segnare il livello del silo a mano, oppure aprire i carichi (consegne e spese) -->
       <div v-if="operazionePellet || puoModificare()" class="azioni-silo">
         <button v-if="puoModificare()" type="button" class="azione-silo" style="--c: var(--blu)" @click="lettura = {}">
@@ -639,18 +625,6 @@ export const DepositoPellet = {
           </div>
         </div>
       </div>
-      <Gruppo v-if="letture.length" titolo="Letture del deposito">
-        <RigaScorrevole v-for="(l, i) in (tutti ? letture : letture.slice(0, 1))" :key="l.id" tabella="letture_deposito" :id="l.id" cosa="la lettura" @modifica="lettura = { voce: l }">
-          <Riga :titolo="f.dataOra(l.momento)" :sottotitolo="descriviLettura(l)"
-              @click="puoModificare() && (lettura = { voce: l })">
-          <template #fine>
-            <span class="riga-valore">{{ f.quantita(l.kg, 'kg') }}<br v-if="delta(i) !== null">
-              <small v-if="delta(i) !== null" class="secondario">{{ delta(i) >= 0 ? '−' : '+' }}{{ f.quantita(Math.abs(delta(i)), 'kg') }}</small></span>
-          </template>
-        </Riga>
-        </RigaScorrevole>
-        <RigaEspandi :totale="letture.length" v-model:aperto="tutti"/>
-      </Gruppo>
       <Foglio v-if="lettura" :titolo="lettura.voce ? 'Modifica lettura' : 'Nuova lettura'" :conferma-disabilitata="b.kg === null"
               @annulla="lettura = null" @conferma="salvaLettura">
         <Gruppo nota="I kg indicati dal pannello della caldaia (Deposito).">
@@ -669,6 +643,11 @@ export const DepositoPellet = {
         </template>
         <Gruppo titolo="Note"><CampoTesto v-model="b.note" multilinea segnaposto="Note"/></Gruppo>
         <Gruppo v-if="lettura.voce"><Riga distruttiva titolo="Elimina lettura" @click="eliminaLettura"/></Gruppo>
+        <!-- Come riferimento: le ultime letture (tocca per correggerne una) -->
+        <Gruppo v-else-if="letture.length" titolo="Ultime letture" nota="Le letture arrivano da sole dalla caldaia ogni 3 ore: a mano serve solo se la scheda allo chalet è ferma." nota-sempre>
+          <Riga v-for="l in letture.slice(0, 3)" :key="l.id" :titolo="f.dataOra(l.momento)" :sottotitolo="descriviLettura(l)"
+                :valore="f.quantita(l.kg, 'kg')" @click="lettura = { voce: l }"/>
+        </Gruppo>
       </Foglio>`,
     data() { return { lettura: null, tutti: false, b: {}, stanzeVuote: null, giorniSilo: 90, sceltoSilo: null, vistaSilo: 'scorta',
                       PERIODI_SILO: [[30, '30 giorni'], [90, '3 mesi'], [365, '1 anno'], [0, 'Tutto']] }; },
@@ -684,6 +663,8 @@ export const DepositoPellet = {
             // Lettura vecchia senza stanze: si salvano solo se le cambi, per non segnarla "Tutto spento".
             this.stanzeVuote = v.voce && !Object.keys(l.stanze ?? {}).length ? JSON.stringify(stanze) : null;
             this.b = { momento: l.momento ?? new Date().toISOString(), kg: l.kg != null ? Number(l.kg) : null, note: l.note ?? '', stanze };
+            // Passando a una lettura dall'elenco "Ultime letture" il foglio torna in cima (data e kg).
+            this.$nextTick(() => { for (const el of document.querySelectorAll('.foglio-contenuto')) el.scrollTop = 0; });
         }
     },
     computed: {
@@ -691,19 +672,29 @@ export const DepositoPellet = {
         piani() { return stanzePerPiano(); },
         carico() { return movimentiDi(this.prodotto).find(m => m.tipo === 'acquisto') ?? null; },
         operazionePellet() { return operazioneDiProdotto(this.prodotto); },
-        giacenza() { return analisiScorta(this.prodotto).giacenza; },
-        basso() { return sottoScorta(this.prodotto); },
         punti() {
             const da = this.giorniSilo ? Date.now() - this.giorniSilo * 86400000 : 0;
             return [...this.letture].reverse().filter(l => new Date(l.momento) >= da).map(l => ({ x: new Date(l.momento), y: Number(l.kg) }));
+        },
+        /// Giorni di pellet rimasti: kg di adesso diviso il consumo medio degli ultimi 30 giorni dalle letture del deposito
+        /// (si sommano solo i cali tra una lettura e la successiva: le risalite sono carichi).
+        autonomia() {
+            const da = Date.now() - 30 * 86400000;
+            const l = [...this.letture].reverse().filter(x => new Date(x.momento) >= da);
+            if (l.length < 2) return analisiScorta(this.prodotto).autonomia;
+            let calo = 0;
+            for (let i = 1; i < l.length; i++) calo += Math.max(0, Number(l[i - 1].kg) - Number(l[i].kg));
+            const giorni = (new Date(l.at(-1).momento) - new Date(l[0].momento)) / 86400000;
+            const kg = this.kg ?? Number(this.letture[0].kg);
+            return calo > 0 && giorni >= 1 ? Math.floor(kg / (calo / giorni)) : null;
         },
         scortaMinimaKg() { return Number(this.prodotto.scorta_minima) > 0 ? this.prodotto.scorta_minima * 100 : null; },
         /// Sopra il grafico: l'ultima lettura o quella toccata.
         testaSilo() {
             const p = this.sceltoSilo !== null ? this.punti[this.sceltoSilo] : null;
             if (p) return { etichetta: f.dataOra(p.x.toISOString()), valore: f.quantita(p.y, 'kg'), dettaglio: '' };
-            const ultima = this.letture[0];
-            return { etichetta: 'Ultima lettura · ' + f.dataOra(ultima.momento), valore: f.quantita(ultima.kg, 'kg'),
+            const giorni = this.autonomia;
+            return { etichetta: 'Autonomia stimata', valore: giorni !== null ? (giorni === 1 ? 'circa 1 giorno' : `circa ${f.numero(giorni)} giorni`) : '–',
                      dettaglio: this.scortaMinimaKg ? 'scorta minima ' + f.quantita(this.scortaMinimaKg, 'kg') : '' };
         }
     },
