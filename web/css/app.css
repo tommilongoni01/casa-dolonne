@@ -1163,3 +1163,66 @@ button.stanza-eta:active { transform: scale(.97); }
 .passo-soglia b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .passo-soglia button { width: 34px; height: 30px; border-radius: 8px; background: var(--riempimento); font-size: 19px; font-weight: 600; color: var(--accento); }
 .passo-soglia button:disabled { opacity: .35; }
+
+/* Impianto idraulico: filtri e contatori dell'acqua */
+.sezione-operazione + .griglia-filtri, .sezione-operazione + .griglia-contatori { margin-top: 26px; }
+.griglia-filtri { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.tessera-filtro { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 120px; padding: 12px;
+    border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); text-align: left; color: var(--testo); transition: transform .12s; }
+.tessera-filtro:active { transform: scale(.97); }
+.tessera-filtro-icona { width: 36px; height: 36px; margin-bottom: 6px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #0A84FF; }
+.tessera-filtro b { font-size: 15px; font-weight: 600; line-height: 1.2; }
+.tessera-filtro b + small { margin-top: auto; padding-top: 6px; }
+.tessera-filtro small { font-size: 13px; color: var(--secondario); line-height: 1.25; }
+.tessera-filtro.stato-scaduta .tessera-pallino { background: var(--rosso); box-shadow: 0 0 0 3px color-mix(in srgb, var(--rosso) 25%, transparent); }
+.tessera-filtro.stato-scaduta .tessera-filtro-prossima { color: var(--rosso); font-weight: 600; }
+.tessera-filtro.stato-inScadenza .tessera-filtro-prossima { color: var(--arancione); font-weight: 600; }
+
+.filtro-testa, .contatore-testa { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding: 16px; border-radius: 22px; box-shadow: var(--ombra);
+    background: linear-gradient(180deg, color-mix(in srgb, #0A84FF 16%, var(--cella)), var(--cella)); }
+.filtro-testa h2, .contatore-testa h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.4px; }
+.filtro-testa p, .contatore-testa p { margin: 2px 0 0; font-size: 14px; color: var(--secondario); }
+.filtro-testa.stato-scaduta { background: linear-gradient(180deg, color-mix(in srgb, var(--rosso) 14%, var(--cella)), var(--cella)); }
+.filtro-testa.stato-scaduta p { color: var(--rosso); font-weight: 600; }
+.filtro-testa.stato-inScadenza p { color: var(--arancione); font-weight: 600; }
+.filtro-testa-icona { width: 56px; height: 56px; flex: none; border-radius: 16px; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, #5AC8FA, #0A84FF); }
+.pulsante-grande { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; padding: 13px; border-radius: 14px;
+    font-size: 16px; font-weight: 600; color: #fff; background: var(--accento); transition: transform .12s, filter .12s; }
+.pulsante-grande:active { transform: scale(.98); filter: brightness(.95); }
+
+.manuale-filtro { margin-top: 26px; padding: 14px 16px; border-radius: var(--raggio); background: var(--cella); box-shadow: var(--ombra); display: flex; flex-direction: column; gap: 14px; }
+.manuale-filtro > p { margin: 0; }
+.passo-manuale { display: flex; gap: 12px; align-items: flex-start; }
+.passo-manuale .passaggio-numero { margin-top: 1px; }
+.passo-manuale-testi { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sezione-operazione + .manuale-filtro { margin-top: 26px; }
+
+.foto-salvata { display: block; width: 100%; max-width: 420px; aspect-ratio: 4 / 3; padding: 0; overflow: hidden; border-radius: 12px; background: var(--riempimento);
+    color: var(--secondario); display: grid; place-items: center; }
+.foto-salvata img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foto-salvata.piccola { width: 72px; height: 72px; aspect-ratio: auto; border-radius: 10px; }
+.foto-elenco { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px; background: var(--cella); }
+.foto-con-togli { position: relative; display: inline-block; }
+.foto-con-togli .scollega { position: absolute; top: -8px; right: -8px; background: var(--cella); box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.foto-con-togli .foto-salvata:not(.piccola) { width: 220px; }
+.strumenti-passo { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 16px; background: var(--cella); }
+.strumenti-passo button { min-width: 36px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--riempimento); font-weight: 600; color: var(--accento); }
+.strumenti-passo button:disabled { opacity: .35; }
+.strumenti-passo button.distruttivo { color: var(--rosso); }
+
+.griglia-contatori { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.scheda-contatore { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 18px; text-align: left;
+    color: var(--testo); background: var(--cella); box-shadow: var(--ombra); transition: transform .12s; }
+.scheda-contatore:active { transform: scale(.97); }
+.sc-testa { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 14px; color: var(--c); }
+.sc-testa b { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-icona { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--c, #0A84FF); }
+.sc-icona.grande { width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(180deg, #5AC8FA, #0A84FF); }
+.sc-freccia { color: var(--terziario); }
+.sc-valore { display: flex; align-items: baseline; gap: 4px; margin-top: 6px; }
+.sc-valore b { font-size: 26px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.sc-valore small { font-size: 14px; color: var(--secondario); font-weight: 600; }
+.scheda-contatore small { font-size: 12.5px; color: var(--secondario); line-height: 1.3; }
+.scheda-contatore .sc-prossima { margin-top: 4px; font-weight: 600; }
+.scheda-contatore.stato-scaduta .sc-prossima, .contatore-prossima.stato-scaduta { color: var(--rosso); font-weight: 600; }
+.scheda-contatore.stato-inScadenza .sc-prossima, .contatore-prossima.stato-inScadenza { color: var(--arancione); font-weight: 600; }

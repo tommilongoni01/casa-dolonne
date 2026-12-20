@@ -15,6 +15,8 @@ export const TIPI_OPERAZIONE = {
     storico: { nome: 'Manutenzioni', icona: 'chiave' },
     lavori: { nome: 'Lavori', icona: 'pennello' },
     bollette: { nome: 'Bollette luce', icona: 'lampadina' },
+    filtri: { nome: 'Filtri', icona: 'filtro' },
+    acqua: { nome: 'Acqua', icona: 'goccia' },
     generica: { nome: 'Operazione', icona: 'lista' }
 };
 
@@ -425,6 +427,14 @@ export function vociCosto(anno) {
             dettaglio: [b.fornitore, !eAltroCosto(b) && b.kwh ? quantita(b.kwh, 'kWh') : ''].filter(Boolean).join(' · '),
             data, importo: Number(b.importo), pagina: o ? { nome: 'operazione', id: o.id } : null });
     }
+    for (const b of db.bollette_acqua ?? []) {
+        if (!b.data || Number(b.data.slice(0, 4)) !== anno || !(Number(b.importo) > 0)) continue;
+        const o = db.operazioni.find(o => o.id === b.operazione_id);
+        const c = (db.contatori ?? []).find(c => c.id === b.contatore_id);
+        voci.push({ id: 'a' + b.id, tipo: 'acqua', sezione_id: o?.sezione_id ?? null, titolo: 'Bolletta acqua' + (c ? ' · ' + c.nome.replace(/^contatore\s*/i, '') : ''),
+            dettaglio: [b.fornitore, b.m3 ? quantita(b.m3, 'm³') : ''].filter(Boolean).join(' · '),
+            data: b.data, importo: Number(b.importo), pagina: o ? { nome: 'operazione', id: o.id } : null });
+    }
     return voci.sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
 }
 
@@ -459,6 +469,23 @@ export function nomeEsecuzione(operazione) {
     return nomeMovimento('consumo', prodottiOperazione(operazione)[0]?.categoria).toLowerCase();
 }
 
+// ---------------------------------------------------------------------
+// Acqua (contatori e bollette) e filtri
+// ---------------------------------------------------------------------
+export const contatoriDi = o => (db.contatori ?? []).filter(c => c.operazione_id === o.id).sort((a, b) => a.ordine - b.ordine);
+export const operazioneAcqua = () => db.operazioni.find(o => o.tipo === 'acqua') ?? null;
+/// Letture di un contatore dalla più recente, ognuna con il consumo dalla lettura precedente (m³) e i giorni trascorsi.
+export function lettureContatore(c) {
+    const l = (db.letture_contatori ?? []).filter(x => x.contatore_id === c.id).sort((a, b) => a.data.localeCompare(b.data));
+    return l.map((x, i) => ({ ...x, consumo: i ? Number(x.valore) - Number(l[i - 1].valore) : null, giorni: i ? giorniTra(l[i - 1].data, x.data) : null })).reverse();
+}
+/// Data della prossima lettura (ultima lettura + mesi del promemoria), o null.
+export function prossimaLettura(c) {
+    const ultima = lettureContatore(c)[0];
+    return c.mesi_promemoria > 0 && ultima ? aggiungiMesi(ultima.data, c.mesi_promemoria) : null;
+}
+export const bolletteAcqua = () => (db.bollette_acqua ?? []).slice().sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
+
 /// Allarmi di un'operazione: riempimento dopo N giorni e scadenze delle tipologie di manutenzione.
 export function allarmi(operazione) {
     const elenco = [];
@@ -471,6 +498,24 @@ export function allarmi(operazione) {
             titolo: operazione.tipo === 'ossigeno' ? `Riempimento ${operazione.titolo.toLowerCase()}` : operazione.titolo,
             dettaglio: `Ultimo ${nome} ${giorniTrascorsi(ultimo)} giorni fa`
         });
+    }
+    // Filtri: pulitura di ogni filtro dopo i suoi mesi (dall'ultima pulitura registrata).
+    if (operazione.tipo === 'filtri') {
+        for (const t of tipologieDi(operazione)) {
+            const ultimo = ultimoInterventoDi(t);
+            // Mai pulito (con promemoria attivo): da fare subito, così si segna la prima pulitura.
+            const data = ultimo ? prossimaScadenza(t) : t.mesi_avviso ? new Date(Date.now() - 86400000) : null;
+            if (data) elenco.push({ id: 'filtro-' + t.id, data, preavviso: 14, titolo: `Pulizia ${t.nome}`,
+                dettaglio: ultimo ? `Ultima pulitura ${giorniTrascorsi(ultimo.data)} giorni fa` : 'Mai pulito: segna l’ultima pulitura' });
+        }
+    }
+    // Acqua: lettura di ogni contatore dopo i mesi del suo promemoria (dall'ultima lettura).
+    if (operazione.tipo === 'acqua') {
+        for (const c of contatoriDi(operazione)) {
+            const data = prossimaLettura(c);
+            if (data) elenco.push({ id: 'contatore-' + c.id, data, preavviso: 14, titolo: `Lettura ${c.nome}`,
+                dettaglio: c.memo?.trim() || 'Segna il valore e fai la foto del contatore' });
+        }
     }
     // Le manutenzioni non hanno scadenze proprie: gli avvisi arrivano dai contratti.
     for (const a of elenco) a.stato = statoScadenza(a.data, a.preavviso);
@@ -608,13 +653,14 @@ export const TIPI_COSTO = [
     { id: 'contratti', nome: 'Contratti', gruppo: 'fissi', colore: '#0A84FF', icona: 'documento' },
     { id: 'interventi', nome: 'Interventi', gruppo: 'variabili', colore: '#FF9F0A', icona: 'chiave' },
     { id: 'prodotti', nome: 'Prodotti', gruppo: 'variabili', colore: '#30D158', icona: 'carrello' },
-    { id: 'energia', nome: 'Energia', gruppo: 'energia', colore: '#FFCC00', icona: 'fulmine' }
+    { id: 'energia', nome: 'Energia', gruppo: 'energia', colore: '#FFCC00', icona: 'fulmine' },
+    { id: 'acqua', nome: 'Acqua', gruppo: 'energia', colore: '#5AC8FA', icona: 'goccia' }
 ];
 /// Fissi: contratti. Variabili: interventi e prodotti. Energia: pellet e bollette della luce.
 export const GRUPPI_COSTO = [
     { id: 'fissi', nome: 'Fissi', colore: '#0A84FF', nota: 'contratti' },
     { id: 'variabili', nome: 'Variabili', colore: '#FF9F0A', nota: 'interventi e prodotti' },
-    { id: 'energia', nome: 'Energia', colore: '#FFCC00', nota: 'pellet e luce' }
+    { id: 'energia', nome: 'Energia', colore: '#FFCC00', nota: 'pellet, luce e acqua' }
 ];
 export const gruppoCosto = v => TIPI_COSTO.find(t => t.id === v.tipo)?.gruppo ?? 'variabili';
 

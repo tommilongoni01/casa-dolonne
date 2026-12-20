@@ -8,7 +8,7 @@ import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
 import {
     avvisi, prossime, operazioniDi, statoOperazione, TIPI_OPERAZIONE, sezioneDi, nomeContatto, sottotitoloContatto, iniziali, calendarioScadenze,
-    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, lettureDeposito, contrattoDiImpianto,
+    iconaOperazione, coloreImpianto, vociCosto, anniCosti, totale, eGenerale, prodottiOperazione, analisiScorta, lettureDeposito, contrattoDiImpianto, contatoriDi, lettureContatore, prossimaLettura, bolletteAcqua, statoScadenza,
     bolletteOrdinate, nomeBimestre, TIPI_COSTO, GRUPPI_COSTO, gruppoCosto, confrontoCosti, previsioneAnno, andamentoContratti, extraOltreContratti, rinnoviInArrivo
 } from '../logic.js';
 import { riassuntoImpianto, riepilogoOperazione, traQuanto, TesseraImpianto } from './manutenzione.js';
@@ -16,6 +16,7 @@ import { ProduzioneFotovoltaico } from './fotovoltaico.js';
 import { statoCaldaia, quandoLettura, pelletNelSilo } from './caldaia.js';
 import { PanoramicaPiscina } from './piscina.js';
 import { statoChiusura } from './chiusura.js';
+import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -907,6 +908,29 @@ export function datoPrincipale(sezione) {
             dettagli: sl.accese.length ? sl.accese.slice(0, 3).map(l => ({ etichetta: l.nome, valore: l.dal ? 'da ' + da(l) : 'accesa' }))
                 : [{ etichetta: 'Luci', valore: String(sl.luci.length) }],
             pagina: { nome: 'luci', id: sezione.id }
+        };
+    }
+
+    // Impianto idraulico: acqua dai contatori (consumo dell'ultimo periodo, prossima lettura, ultima bolletta).
+    const opAcqua = op('acqua');
+    if (opAcqua) {
+        const cont = contatoriDi(opAcqua).map(c => ({ c, l: lettureContatore(c)[0] ?? null }));
+        const conConsumo = cont.filter(x => x.l?.consumo != null);
+        const totale = conConsumo.reduce((t, x) => t + Math.max(0, x.l.consumo), 0);
+        const prossima = cont.map(x => prossimaLettura(x.c)).filter(Boolean).sort((a, b) => a - b)[0] ?? null;
+        const bolletta = bolletteAcqua().find(b => b.operazione_id === opAcqua.id);
+        const statoProssima = prossima ? statoScadenza(prossima, 14) : 'ok';
+        return {
+            etichetta: 'Acqua', icona: 'goccia', colore, copre: [], soloTesto: !conConsumo.length,
+            valore: conConsumo.length ? f.numero(Math.round(totale * 10) / 10) : cont.some(x => x.l) ? 'Prima lettura fatta' : 'Nessuna lettura',
+            unita: conConsumo.length ? "m³ dall'ultima lettura" : '',
+            quando: prossima ? (statoProssima === 'scaduta' ? 'lettura da fare' : 'prossima lettura ' + f.dataBreve(f.isoGiorno(prossima))) : '',
+            stato: statoProssima !== 'ok' ? 'attenzione' : '',
+            dettagli: [
+                ...cont.filter(x => x.l).map(x => ({ etichetta: nomeBreveContatore(x.c), valore: x.l.consumo != null ? '+' + f.numero(Math.round(x.l.consumo * 10) / 10) + ' m³' : f.numero(x.l.valore) + ' m³' })),
+                bolletta?.importo != null ? { etichetta: 'Ultima bolletta', valore: f.euro(bolletta.importo) } : null
+            ].filter(Boolean),
+            pagina: { nome: 'operazione', id: opAcqua.id }
         };
     }
 

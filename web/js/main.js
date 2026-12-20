@@ -7,6 +7,7 @@ import { avvisi } from './logic.js';
 import { Accesso, NonAutorizzato } from './views/accesso.js';
 import * as manutenzione from './views/manutenzione.js';
 import * as operazione from './views/operazione.js';
+import * as acqua from './views/acqua.js';
 import * as manuale from './views/manuale.js';
 import * as casa from './views/casa.js';
 import * as contatti from './views/contatti.js';
@@ -42,6 +43,8 @@ const PAGINE = {
     prodotti: manutenzione.Magazzino,
     prodotto: manutenzione.ProdottoPagina,
     operazione: operazione.OperazionePagina,
+    filtro: acqua.FiltroPagina,
+    contatore: acqua.ContatorePagina,
     processo: operazione.ProcessoPagina,
     contatto: contatti.ContattoPagina,
     famiglia: impostazioni.Famiglia,

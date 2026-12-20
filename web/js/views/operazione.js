@@ -1,6 +1,7 @@
 // Scheda di un'operazione (pH, ossigeno, cambio acqua, pellet, cenere, storico manutenzioni, generica).
 import { db, stato, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { riduciFoto } from './manuale.js';
+import { Filtri, Acqua } from './acqua.js';
 import { apriAllegato } from '../components.js';
 import { nav, apri, indietro } from '../nav.js';
 import * as f from '../format.js';
@@ -39,8 +40,10 @@ export const OperazionePagina = {
         </Gruppo>
 
         <template v-if="!registro">
+          <!-- Filtri dell'acqua: un riquadro per filtro (manuale di pulizia, puliture, promemoria) -->
+          <Filtri v-if="o.tipo === 'filtri'" :operazione="o"/>
           <!-- Prodotti: quelli del magazzino usati in questa operazione (si collegano dal Magazzino) -->
-          <template v-if="usaProdotti && o.tipo !== 'pellet' && (prodottiScorta.length || puoModificare())">
+          <template v-if="usaProdotti && o.tipo !== 'pellet' && (prodottiScorta.length || (puoModificare() && o.tipo !== 'filtri'))">
             <h2 class="sezione-operazione">Prodotti</h2>
             <Gruppo :nota="prodottiScorta.length ? '' : 'Per collegare un prodotto aprilo nel Magazzino e scegli questa operazione in “Impianto e operazione”.'">
               <Riga v-if="!prodottiScorta.length" titolo="Nessun prodotto collegato" class="secondario"/>
@@ -76,6 +79,7 @@ export const OperazionePagina = {
         </template>
         <template v-else>
           <Bollette v-if="o.tipo === 'bollette'" :operazione="o"/>
+          <Acqua v-else-if="o.tipo === 'acqua'" :operazione="o"/>
           <Storico v-else :operazione="o"/>
         </template>
 
@@ -92,8 +96,8 @@ export const OperazionePagina = {
         o() { return db.operazioni.find(o => o.id === this.id); },
         /// Cambio acqua e svuotamento cenere sono operazioni manuali, senza prodotti.
         /// Manutenzioni e categorie di lavori: solo registro (niente prodotti, scorte e avvisi).
-        registro() { return ['storico', 'lavori', 'bollette'].includes(this.o.tipo); },
-        usaProdotti() { return !['storico', 'lavori', 'bollette', 'cambioAcqua', 'cenere'].includes(this.o.tipo); },
+        registro() { return ['storico', 'lavori', 'bollette', 'acqua'].includes(this.o.tipo); },
+        usaProdotti() { return !['storico', 'lavori', 'bollette', 'acqua', 'cambioAcqua', 'cenere'].includes(this.o.tipo); },
         /// Per chi ha sola lettura la sezione Avvisi compare solo se c'è almeno un avviso impostato.
         avvisiImpostati() {
             return this.o.giorni_allarme > 0 || this.prodottiScorta.some(p => Number(p.scorta_minima) > 0)
@@ -190,7 +194,13 @@ export const NotificheOperazione = {
           </Passo>
           <Riga v-if="modifica" azione icona="piu" titolo="Aggiungi tipologia" @click="aggiungiTipologia"/>
         </template>
-        <Riga v-if="!periodico && o.tipo !== 'storico'" class="secondario" titolo="Collega un prodotto per impostare gli avvisi di scorta"/>
+        <template v-if="o.tipo === 'filtri'">
+          <Passo v-for="t in tipologie" :key="t.id" :model-value="t.mesi_avviso" :min="0" :max="36" :disabilitato="!modifica"
+                 @update:model-value="v => salva('tipologie', { ...t, mesi_avviso: v })">
+            Pulizia {{ t.nome }}<br><small class="secondario">{{ t.mesi_avviso ? 'Ogni ' + t.mesi_avviso + ' mesi' : 'Nessun avviso' }}</small>
+          </Passo>
+        </template>
+        <Riga v-if="!periodico && !['storico', 'filtri'].includes(o.tipo)" class="secondario" titolo="Collega un prodotto per impostare gli avvisi di scorta"/>
       </Gruppo>`,
     computed: {
         o() { return this.operazione; },
@@ -1261,7 +1271,7 @@ const AllegatiFoglio = {
 };
 
 // Le sezioni vengono registrate come componenti locali della pagina operazione.
-OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio };
+OperazionePagina.components = { MisurePH, CambioAcqua, Pellet, Cenere, Storico, Bollette, NotificheOperazione, DescrizioneFoglio, Filtri, Acqua };
 CambioAcqua.components = { AvvioFoglio };
 MisurePH.components = { MisuraFoglio };
 Storico.components = { InterventoFoglio, AllegatiFoglio };

@@ -6,7 +6,7 @@ import * as f from '../format.js';
 import {
     avvisi, operazioniDi, analisiScorta, sottoScorta,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
-    ultimoRiempimento, interventiDi, carichiOrdinati, svuotamentiOrdinati, formatiDi, nomeConfezione, descriviConfezioni,
+    ultimoRiempimento, interventiDi, tipologieDi, ultimoInterventoDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
     calcoliAcquisto, fornitoriDi, nomeUnita, prezzoProdotto,
     conAvviso, costoContratto, costoAnnuoContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
@@ -195,6 +195,23 @@ export function riepilogoOperazione(o) {
         case 'storico': {
             const ultimo = interventiDi(o)[0];
             parti.push(ultimo ? `Ultima il ${f.dataBreve(ultimo.data)}` : 'Nessuna manutenzione registrata');
+            break;
+        }
+        case 'filtri': {
+            const filtri = tipologieDi(o), daFare = allarmi(o).filter(a => a.stato !== 'ok').length;
+            parti.push(filtri.length === 1 ? '1 filtro' : `${filtri.length} filtri`);
+            if (daFare) parti.push(daFare === 1 ? '1 da pulire' : `${daFare} da pulire`);
+            else {
+                const ultima = filtri.map(ultimoInterventoDi).filter(Boolean).sort((a, b) => b.data.localeCompare(a.data))[0];
+                if (ultima) parti.push(`ultima pulitura ${f.dataBreve(ultima.data)}`);
+            }
+            break;
+        }
+        case 'acqua': {
+            const ultime = contatoriDi(o).map(c => lettureContatore(c)[0]).filter(Boolean).sort((a, b) => b.data.localeCompare(a.data));
+            parti.push(ultime.length ? `Letto il ${f.dataBreve(ultime[0].data)}` : 'Nessuna lettura');
+            const b = bolletteAcqua().find(b => b.operazione_id === o.id);
+            if (b?.importo != null) parti.push(`bolletta ${f.euro(b.importo)}`);
             break;
         }
         default:

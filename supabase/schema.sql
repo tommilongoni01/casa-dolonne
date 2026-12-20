@@ -173,8 +173,13 @@ create table if not exists tipologie (
     operazione_id uuid references operazioni(id) on delete cascade,
     nome text not null default '',
     mesi_avviso int not null default 0,
-    ordine int not null default 0
+    ordine int not null default 0,
+    -- Filtri: manuale di pulizia del filtro (passaggi con foto: [{ "testo": "…", "foto": "percorso" | null }]).
+    descrizione text not null default '',
+    passaggi jsonb not null default '[]'
 );
+alter table tipologie add column if not exists descrizione text not null default '';
+alter table tipologie add column if not exists passaggi jsonb not null default '[]';
 
 create table if not exists interventi (
     id uuid primary key default gen_random_uuid(),
@@ -748,6 +753,65 @@ alter table backup_automatici enable row level security;
 drop policy if exists "lettura familiari" on backup_automatici;
 create policy "lettura familiari" on backup_automatici for select using (is_membro());
 
+-- ---------------------------------------------------------------------
+-- Acqua (impianto idraulico): contatori, letture semestrali con foto e bollette dell'acqua.
+-- ---------------------------------------------------------------------
+create table if not exists contatori (
+    id uuid primary key default gen_random_uuid(),
+    operazione_id uuid references operazioni(id) on delete cascade,
+    nome text not null default '',
+    unita text not null default 'm³',
+    -- Promemoria: ogni quanti mesi leggere il contatore (0 = nessun avviso) e un memo libero (es. a chi mandare la foto).
+    mesi_promemoria int not null default 6,
+    memo text not null default '',
+    ordine int not null default 0
+);
+
+create table if not exists letture_contatori (
+    id uuid primary key default gen_random_uuid(),
+    contatore_id uuid references contatori(id) on delete cascade,
+    data date not null default current_date,
+    valore numeric not null,
+    -- Foto del contatore: [{ "percorso": "…", "nome": "…" }]
+    allegati jsonb not null default '[]',
+    note text not null default ''
+);
+create index if not exists letture_contatori_contatore on letture_contatori (contatore_id, data);
+
+-- Bollette dell'acqua: per ora i campi essenziali; si arricchiscono quando arriva la prima fattura.
+create table if not exists bollette_acqua (
+    id uuid primary key default gen_random_uuid(),
+    operazione_id uuid references operazioni(id) on delete cascade,
+    data date not null default current_date,
+    dal date,
+    al date,
+    importo numeric,
+    m3 numeric,
+    -- Contatore della bolletta (null = entrambi o non indicato).
+    contatore_id uuid references contatori(id) on delete set null,
+    fornitore text not null default '',
+    allegati jsonb not null default '[]',
+    note text not null default ''
+);
+
+-- Regole di accesso: i familiari leggono, gli editor modificano; aggiornamenti in tempo reale.
+do $$
+declare tabella text;
+begin
+    foreach tabella in array array['contatori', 'letture_contatori', 'bollette_acqua'] loop
+        execute format('alter table %I enable row level security', tabella);
+        execute format('drop policy if exists "lettura familiari" on %I', tabella);
+        execute format('drop policy if exists "modifica editor" on %I', tabella);
+        execute format('create policy "lettura familiari" on %I for select using (is_membro())', tabella);
+        execute format('create policy "modifica editor" on %I for all using (is_editor()) with check (is_editor())', tabella);
+        begin
+            execute format('alter publication supabase_realtime add table %I', tabella);
+        exception when duplicate_object then null;
+        end;
+    end loop;
+end $$;
+
+
 create or replace function backup_automatico() returns text
 language plpgsql security definer set search_path = public as $$
 declare
@@ -755,7 +819,8 @@ declare
         'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
         'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua', 'svuotamenti_cenere',
         'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'luci_eventi'];
+        'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'luci_eventi',
+        'contatori', 'letture_contatori', 'bollette_acqua'];
     t text;
     parte jsonb;
     tutto jsonb := '{}';
