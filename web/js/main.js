@@ -1,7 +1,7 @@
 // Avvio della web app Casa Dolonne.
-import { createApp, computed } from 'vue';
+import { createApp, computed, ref } from 'vue';
 import { componenti, vConta, VisoreAllegato } from './components.js';
-import { db, stato, avvia, puoModificare } from './store.js';
+import { db, stato, avvia, puoModificare, caricaTutto } from './store.js';
 import { nav, pila, cambiaScheda, SCHEDE, diviso } from './nav.js';
 import { avvisi } from './logic.js';
 import { Accesso, NonAutorizzato } from './views/accesso.js';
@@ -15,6 +15,8 @@ import * as impostazioni from './views/impostazioni.js';
 import * as caldaia from './views/caldaia.js';
 import * as chiusura from './views/chiusura.js';
 import * as luci from './views/luci.js';
+import * as energia from './views/energia.js';
+import * as pdc from './views/pdc.js';
 
 // Errori visibili sullo schermo: utili quando l'app è installata sulla Home e non c'è la console.
 const riquadroErrori = document.getElementById('errori');
@@ -53,7 +55,10 @@ const PAGINE = {
     backup: impostazioni.BackupPagina,
     caldaia: caldaia.CaldaiaPagina,
     chiusura: chiusura.ChiusuraPagina,
-    luci: luci.LuciPagina
+    luci: luci.LuciPagina,
+    energia: energia.EnergiaPagina,
+    pdc: pdc.PdcPagina,
+    sauna: pdc.SaunaPagina
 };
 
 const ETICHETTE = {
@@ -74,10 +79,11 @@ const PaginaDellaPila = {
 const App = {
     components: { Accesso, NonAutorizzato, PaginaDellaPila, VisoreAllegato },
     template: `
-      <div v-if="!stato.pronto" class="caricamento">Caricamento…</div>
+      <div v-if="!stato.pronto" class="caricamento" role="status" aria-label="Caricamento"><img src="icone/icona-180.png" alt=""><span>Casa Dolonne</span></div>
       <Accesso v-else-if="!stato.utente"/>
       <NonAutorizzato v-else-if="!stato.membro"/>
       <div v-else class="app" :class="{ largo: nav.largo, diviso: diviso(), pieno: nav.largo && !diviso() }">
+        <div v-if="!inLinea" class="striscia-prova striscia-offline" role="status">Sei offline · vedi i dati dell’ultimo caricamento</div>
         <div v-if="stato.modo === 'prova'" class="striscia-prova">Modalità prova · i dati restano solo su questo dispositivo</div>
         <div v-else-if="stato.modo === 'backup'" class="striscia-prova striscia-backup">
           Backup del {{ dataBackup }} · sola lettura <button type="button" onclick="location.reload()">Chiudi</button>
@@ -124,12 +130,16 @@ const App = {
       </div>`,
     setup() {
         const cima = computed(() => pila().at(-1));
+        // Connessione: senza rete si vede una striscia, come "Nessuna connessione" nelle app Apple.
+        const inLinea = ref(navigator.onLine);
+        addEventListener('online', () => { inLinea.value = true; if (stato.modo === 'supabase') caricaTutto().catch(() => {}); });
+        addEventListener('offline', () => { inLinea.value = false; });
         const segnaposti = {
             casa: 'Scegli un impianto o un avviso', magazzino: 'Scegli un prodotto', contratti: 'Scegli un contratto', guide: 'Tocca una guida per aprirla',
             contatti: 'Nessun contatto selezionato', impostazioni: ''
         };
         return {
-            stato, nav, cima, cambiaScheda, diviso, schede: SCHEDE.filter(s => s !== 'impostazioni'), etichette: ETICHETTE, puoModificare,
+            stato, nav, cima, inLinea, cambiaScheda, diviso, schede: SCHEDE.filter(s => s !== 'impostazioni'), etichette: ETICHETTE, puoModificare,
             radice: computed(() => RADICI[nav.scheda]),
             chiaveCima: computed(() => `${nav.scheda}-${pila().length}-${cima.value?.nome}-${cima.value?.id ?? ''}`),
             segnaposto: computed(() => segnaposti[nav.scheda]),

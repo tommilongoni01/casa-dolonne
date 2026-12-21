@@ -18,6 +18,9 @@ import { PanoramicaPiscina } from './piscina.js';
 import { statoChiusura } from './chiusura.js';
 import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
+import { GuastiImpianto, GuastoFoglio } from './guasti.js';
+import { ApparecchiImpianto } from './apparecchi.js';
+import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
@@ -141,7 +144,8 @@ const pagineOperazione = o => [{ nome: 'impianto', id: o.sezione_id }, { nome: '
 // Meteo di Dolonne (come l'app Meteo): scheda in home e previsione dei 7 giorni con i controlli antigelo
 // ---------------------------------------------------------------------
 const nomeGiornoBreve = (iso, i) => i === 0 ? 'Oggi' : maiuscola(new Intl.DateTimeFormat('it-IT', { weekday: 'short' }).format(f.giorno(iso))).replace('.', '');
-const gradi = v => v < 0 && v > -1 ? `−${Math.abs(v).toFixed(1).replace('.', ',')}°` : `${v < 0 ? '−' : ''}${Math.abs(Math.round(v))}°`;
+// Gradi interi come l'app Meteo; sotto zero resta il segno anche quando arrotonda a 0 ("−0°" = gelo leggero).
+const gradi = v => `${v < 0 ? '−' : ''}${Math.round(Math.abs(v))}°`;
 
 const SchedaMeteo = {
     emits: ['apri'],
@@ -392,6 +396,11 @@ export const CostiPagina = {
           <div v-if="previsione" class="riepilogo-previsione">Previsione a fine {{ anno }}: <strong>{{ f.euro(previsione.totale) }}</strong>
             <template v-if="previsione.resto >= 1">({{ f.euro(previsione.resto) }} ancora da spendere, in base agli anni scorsi)</template></div>
         </div>
+
+        <!-- Energia: luce, pellet e sole insieme, con il costo del calore e i gradi-giorno -->
+        <Gruppo v-if="!sezione">
+          <Riga icona="fulmine" colore="#FFCC00" titolo="Energia" sottotitolo="Luce, pellet e sole · quanto costa il calore" freccia @click="apri({ nome: 'energia' })"/>
+        </Gruppo>
 
         <!-- Negli anni: barre impilate per tipo di spesa -->
         <Gruppo v-if="colonne.length > 1" titolo="Negli anni" nota="Tocca un anno per vederne il dettaglio." nota-sempre>
@@ -882,6 +891,11 @@ export const CasaHome = {
 // Pagina di un impianto
 // ---------------------------------------------------------------------
 const limita = v => Math.max(0, Math.min(100, v));
+/// Lettura automatica più vecchia di tanti minuti (dispositivo allo chalet fermo o senza rete).
+const vecchio = (momento, minuti) => !momento || Date.now() - new Date(momento) > minuti * 60000;
+/// Fotovoltaico fermo: di giorno (7–20) dopo 30 minuti senza letture, di notte solo dopo 12 ore.
+const fvFermo = st => { const h = new Date().getHours(); return vecchio(st.aggiornato, h >= 7 && h < 20 ? 30 : 720); };
+
 /// L'impianto Giardino, che contiene le luci esterne.
 const eGiardino = s => s.icona === 'germoglio' || /giardino/i.test(s.nome ?? '');
 const giardino = () => db.sezioni.find(eGiardino) ?? null;
@@ -899,6 +913,30 @@ function quantoFa(data) {
 export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
     const colore = COLORE_SEZIONE[sezione.icona] ?? 'var(--accento)';
+
+    // Pompa di calore: stato e COP (dati da collegare: finché mancano il riquadro lo dice e apre la pagina pronta).
+    if (sezione.icona === 'pdc') {
+        const d = datiPdc();
+        return {
+            etichetta: 'Pompa di calore', icona: 'pdc', colore, copre: [], soloTesto: !d || d.cop === null,
+            valore: d ? (d.cop !== null ? f.numero(Math.round(d.cop * 10) / 10) : d.stato) : 'Non collegata', unita: d?.cop != null ? 'COP oggi' : '',
+            quando: d ? quandoLettura(d.momento) : '', stato: d && vecchio(d.momento, 120) ? 'vecchio' : '',
+            dettagli: d ? [{ etichetta: 'Stato', valore: d.stato }, d.mandata !== null ? { etichetta: 'Mandata', valore: f.numero(Math.round(d.mandata)) + ' °C' } : null,
+                           d.acs !== null ? { etichetta: 'Acqua calda', valore: f.numero(Math.round(d.acs)) + ' °C' } : null].filter(Boolean) : [],
+            pagina: { nome: 'pdc', id: sezione.id }
+        };
+    }
+    // Sauna (impianto con "sauna" nel nome): accesa o spenta, temperatura e da quanto.
+    if (/sauna/i.test(sezione.nome)) {
+        const d = datiSauna();
+        return {
+            etichetta: 'Sauna', icona: 'termometro', colore, copre: [], soloTesto: !d || d.temp === null,
+            valore: d ? (d.temp !== null ? f.numero(Math.round(d.temp)) : d.accesa ? 'Accesa' : 'Spenta') : 'Non collegata', unita: d?.temp != null ? '°C' : '',
+            quando: d ? (d.accesa ? 'accesa · ' : 'spenta · ') + quandoLettura(d.momento) : '',
+            stato: d?.ore >= ORE_AVVISO_SAUNA ? 'attenzione' : d && vecchio(d.momento, 120) ? 'vecchio' : '',
+            dettagli: [], pagina: { nome: 'sauna', id: sezione.id }
+        };
+    }
 
     // Giardino: luci esterne CAME lette dalla ESP32 (quante accese, quali e da quanto).
     if (eGiardino(sezione) && db.luci?.length) {
@@ -948,7 +986,9 @@ export function datoPrincipale(sezione) {
         return {
             etichetta: 'Produzione', icona: 'sole', colore, copre: [], soloTesto: !stato,
             valore: stato ? f.numero(Math.round((Number(stato.potenza_kw) || 0) * 100) / 100) : 'Non collegato', unita: stato ? 'kW' : '',
-            quando: stato ? 'adesso' : '',
+            // Dato vecchio (Kiosk fermo da più di 30 minuti di giorno): si vede subito, in grigio, come "Nessuna risposta" in Casa.
+            quando: stato ? (fvFermo(stato) ? 'fermo · ' : '') + quandoLettura(stato.aggiornato) : '',
+            stato: stato && fvFermo(stato) ? 'vecchio' : '',
             dettagli: stato ? [{ etichetta: 'Oggi', valore: kwh(stato.oggi_kwh) }, { etichetta: "Quest'anno", valore: f.numero(Math.round(Number(stato.anno_kwh) || 0)) + ' kWh' }] : [],
             punti: curva.slice(0, fine + 1).map(p => ({ ...p, y: p.y ?? 0 })),
             pagina: { nome: 'produzione', id: sezione.id }
@@ -964,7 +1004,7 @@ export function datoPrincipale(sezione) {
         const gradi = (k, d = 0) => eta?.valori?.[k] != null ? new Intl.NumberFormat('it-IT', { maximumFractionDigits: d }).format(eta.valori[k]) + (eta.unita?.[k] === '%' ? '%' : ' °C') : null;
         return {
             etichetta: 'Caldaia', icona: 'fiamma', colore, copre: ['pellet'],
-            valore: f.numero(Math.round(kg)), unita: 'kg di pellet', stato: silo.sotto ? 'attenzione' : '',
+            valore: f.numero(Math.round(kg)), unita: 'kg di pellet', stato: silo.sotto ? 'attenzione' : eta && vecchio(eta.momento, 120) ? 'vecchio' : '',
             quando: eta ? `${eta.testi?.caldaia_stato ?? ''} · ${quandoLettura(eta.momento)}` : (letture[0] ? 'silo letto ' + quantoFa(letture[0].momento) : ''),
             barra: { tipo: 'riempimento', valore: pieno },
             dettagli: [
@@ -1102,7 +1142,7 @@ const CopertinaGuida = {
 /// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.
 
 export const ImpiantoPagina = {
-    components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina },
+    components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina, GuastiImpianto, GuastoFoglio, ApparecchiImpianto },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -1196,6 +1236,13 @@ export const ImpiantoPagina = {
           </div>
         </div>
 
+        <!-- Guasti segnalati dalla famiglia (aperti in evidenza) -->
+        <GuastiImpianto v-if="!generale" :sezione="sezione"/>
+
+        <Gruppo v-if="['fulmine', 'sole', 'fiamma', 'pdc'].includes(sezione.icona)" class="gruppo-sezione">
+          <Riga icona="andamento" colore="#FFCC00" titolo="Energia della casa" sottotitolo="Luce, pellet e sole insieme" freccia @click="apri({ nome: 'energia' })"/>
+        </Gruppo>
+
         <!-- Contratti -->
         <template v-if="contratti.length">
           <div class="titolo-sezione"><h2>Contratti</h2><span v-if="contratti.length > 1">{{ contratti.length }}</span></div>
@@ -1203,6 +1250,9 @@ export const ImpiantoPagina = {
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
           </Gruppo>
         </template>
+
+        <!-- Carta d'identità: apparecchi con marca, modello, matricola, targhetta e garanzia -->
+        <ApparecchiImpianto v-if="!generale" :sezione="sezione"/>
 
         <!-- Guide: scaffale con le copertine, come Libri e File -->
         <template v-if="guide.length">
@@ -1233,6 +1283,7 @@ export const ImpiantoPagina = {
           </div>
         </template>
 
+        <GuastoFoglio v-if="guastoAperto" :guasto="guastoAperto" :sezione-id="sezione.id" @chiudi="guastoAperto = null"/>
         <GuidaFoglio v-if="guidaInModifica" :guida="guidaInModifica" @chiudi="guidaInModifica = null"/>
         <!-- Avvisi della caldaia (pannello, letture ferme, pellet): si leggono qui per intero, senza cambiare pagina -->
         <Foglio v-if="avvisoAperto" titolo="Avviso" solo-chiudi @annulla="avvisoAperto = null">
@@ -1255,7 +1306,7 @@ export const ImpiantoPagina = {
         </Foglio>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear(), avvisoAperto: null }; },
+    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear(), avvisoAperto: null, guastoAperto: null }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -1309,7 +1360,10 @@ export const ImpiantoPagina = {
         apri, puoModificare, riepilogoOperazione, nomeContatto, sottotitoloContatto, iconaOperazione, coloreImpianto, statoOperazione, iniziali, maiuscola,
         /// Gli avvisi che rimandano alla pagina Caldaia (pannello ETA, letture ferme, pellet) si aprono qui in grande;
         /// gli altri aprono la loro pagina.
-        toccaAvviso(a) { if (a.pagina?.nome === 'caldaia') this.avvisoAperto = a; else apri(a.pagina); },
+        toccaAvviso(a) {
+            if (a.guasto) this.guastoAperto = db.guasti.find(g => g.id === a.guasto) ?? null;
+            else if (a.pagina?.nome === 'caldaia') this.avvisoAperto = a; else apri(a.pagina);
+        },
         telefono: c => (c.cellulare || c.telefono || '').replace(/[^\d+]/g, ''),
         whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },
         /// "da 3 giorni" per gli avvisi scaduti, "tra 5 giorni" per quelli in arrivo.

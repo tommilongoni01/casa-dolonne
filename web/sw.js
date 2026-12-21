@@ -1,6 +1,6 @@
 // Servizio offline: i file dell'app vengono tenuti in cache, così si apre anche senza rete
 // (i dati condivisi richiedono comunque la connessione). Cambia VERSIONE a ogni aggiornamento.
-const VERSIONE = 'casa-dolonne-129';
+const VERSIONE = 'casa-dolonne-131';
 
 self.addEventListener('install', evento => {
     self.skipWaiting();
@@ -31,5 +31,24 @@ self.addEventListener('fetch', evento => {
         } catch {
             return (await caches.match(richiesta)) ?? (await caches.match('./index.html'));
         }
+    })());
+});
+
+// Notifiche push (avvisi della casa inviati dalla funzione Supabase "notifiche").
+self.addEventListener('push', evento => {
+    let n = {};
+    try { n = evento.data?.json() ?? {}; } catch { n = { corpo: evento.data?.text() }; }
+    evento.waitUntil(self.registration.showNotification(n.titolo || 'Casa Dolonne', {
+        body: n.corpo || '', icon: './icone/icona-180.png', badge: './icone/icona-180.png', data: { url: n.url || './' }, tag: n.titolo
+    }));
+});
+
+// Tocco sulla notifica: apre l'app (o la porta in primo piano se è già aperta).
+self.addEventListener('notificationclick', evento => {
+    evento.notification.close();
+    evento.waitUntil((async () => {
+        const finestre = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        if (finestre.length) return finestre[0].focus();
+        return self.clients.openWindow(evento.notification.data?.url || './');
     })());
 });

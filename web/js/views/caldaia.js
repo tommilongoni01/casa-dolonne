@@ -280,6 +280,8 @@ export const CaldaiaPagina = {
         <div class="caldaia-testa">
           <span class="caldaia-fiamma" :class="{ accesa: accesa }"><Icona nome="fiamma" :dimensione="30"/></span>
           <div v-if="s">
+            <!-- Lo stato del pannello, non un secondo titolo: il titolo della pagina è "Caldaia" -->
+            <small class="caldaia-etichetta">Adesso</small>
             <h2>{{ s.testi.caldaia_stato || '–' }}</h2>
             <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori potrebbero non essere aggiornati</template></p>
           </div>

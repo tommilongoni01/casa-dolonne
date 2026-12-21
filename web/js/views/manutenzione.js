@@ -4,7 +4,7 @@ import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { nav, pila, apriDaElenco, indietro, stessaPagina } from '../nav.js';
 import * as f from '../format.js';
 import {
-    avvisi, operazioniDi, analisiScorta, sottoScorta,
+    avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
     ultimoRiempimento, interventiDi, tipologieDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
@@ -172,7 +172,11 @@ export function riepilogoOperazione(o) {
         }
         case 'pellet': {
             const ultimo = carichiOrdinati()[0];
-            if (ultimo) parti.push(`Ultimo carico ${f.art('il', f.dataBreve(ultimo.data))} · ${f.quantita(ultimo.quantita, 'q')}`);
+            // Stesso valore della home e della pagina Caldaia: prima il pannello, poi la giacenza del magazzino.
+            const pel = prodottiOperazione(o).find(p => p.categoria === 'pellet');
+            const kg = kgSiloDallaCaldaia() ?? (pel ? analisiScorta(pel).giacenza * 100 : null);
+            if (kg !== null) parti.push(`${f.quantita(Math.round(kg), 'kg')} nel silo`);
+            if (ultimo) parti.push(`ultimo carico ${f.art('il', f.dataBreve(ultimo.data))}`);
             break;
         }
         case 'cenere': {
@@ -220,7 +224,7 @@ export function riepilogoOperazione(o) {
             if (o.passaggi?.length) parti.push(`${o.passaggi.length} passaggi`);
     }
     const prodotti = prodottiOperazione(o);
-    if (prodotti.length === 1 && o.tipo !== 'ph') parti.push(`scorta ${quantitaScorta(prodotti[0], analisiScorta(prodotti[0]).giacenza)}`);
+    if (prodotti.length === 1 && !['ph', 'pellet'].includes(o.tipo)) parti.push(`scorta ${quantitaScorta(prodotti[0], analisiScorta(prodotti[0]).giacenza)}`);
     return parti.join(' · ');
 }
 

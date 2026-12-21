@@ -7,7 +7,7 @@ export const TABELLE = [
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
     'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci',
-    'contatori', 'letture_contatori', 'bollette_acqua'
+    'contatori', 'letture_contatori', 'bollette_acqua', 'guasti', 'apparecchi'
 ];
 
 /// Tabelle con lo storico lungo: non si caricano all'avvio ma per periodo (leggiDal) e vanno nel backup.
@@ -85,6 +85,14 @@ function creaSupabase() {
         },
         /// Chiusura della casa: spuntare e ricominciare lo può fare ogni familiare (funzioni del server),
         /// modificare le voci solo chi può modificare. Il nome di chi spunta lo mette il server.
+        /// Notifiche push: iscrizione di questo dispositivo (una riga per endpoint) e funzione che invia.
+        async salvaIscrizione(r) { controlla(await client.from('notifiche_iscrizioni').upsert(r, { onConflict: 'endpoint' })); },
+        async togliIscrizione(endpoint) { controlla(await client.from('notifiche_iscrizioni').delete().eq('endpoint', endpoint)); },
+        async invoca(nome, corpo) {
+            const { data, error } = await client.functions.invoke(nome, { body: corpo });
+            if (error) throw new Error(error.message);
+            return data;
+        },
         async segnaChiusura(id, fatta) { controlla(await client.rpc('chiusura_segna', { voce: id, fatta })); },
         async azzeraChiusura() { controlla(await client.rpc('chiusura_azzera')); },
         async carica(file, percorso) {
@@ -183,7 +191,7 @@ function creaProva() {
             dati[tabella] = righe(tabella).filter(r => r[k] !== id);
             // Cancellazioni a cascata principali, come nel database vero.
             const figli = {
-                sezioni: [['operazioni', 'sezione_id']],
+                sezioni: [['operazioni', 'sezione_id'], ['guasti', 'sezione_id'], ['apparecchi', 'sezione_id']],
                 prodotti: [['movimenti', 'prodotto_id'], ['letture_deposito', 'prodotto_id']],
                 operazioni: [['tipologie', 'operazione_id'], ['interventi', 'operazione_id'], ['bollette', 'operazione_id'], ['contatori', 'operazione_id'], ['bollette_acqua', 'operazione_id']],
                 contatori: [['letture_contatori', 'contatore_id']]
@@ -191,6 +199,9 @@ function creaProva() {
             for (const [figlia, campo] of figli) dati[figlia] = righe(figlia).filter(r => r[campo] !== id);
             scrivi();
         },
+        async salvaIscrizione() { throw new Error('In modalità prova le notifiche non sono disponibili.'); },
+        async togliIscrizione() {},
+        async invoca() { throw new Error('In modalità prova le notifiche non sono disponibili.'); },
         async segnaChiusura(id, fatta) {
             const voce = righe('chiusura_voci').find(r => r.id === id);
             if (voce) Object.assign(voce, { fatta_il: fatta ? new Date().toISOString() : null, fatta_da: fatta ? 'Prova' : '' });
@@ -247,7 +258,7 @@ function creaBackup(tabelle, file) {
             return structuredClone((tabelle[tabella] ?? []).filter(r => r[colonna] >= da).sort((a, b) => String(a[colonna]).localeCompare(String(b[colonna]))));
         },
         salva: solaLettura, salvaMolti: solaLettura, elimina: solaLettura, carica: solaLettura, rimuoviFile: solaLettura,
-        segnaChiusura: solaLettura, azzeraChiusura: solaLettura,
+        segnaChiusura: solaLettura, azzeraChiusura: solaLettura, salvaIscrizione: solaLettura, togliIscrizione: solaLettura, invoca: solaLettura,
         inviaCodice: solaLettura, verificaCodice: solaLettura,
         async esci() {},
         async url(percorso) {

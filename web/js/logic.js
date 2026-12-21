@@ -664,6 +664,24 @@ export function avvisi({ sezione = null } = {}) {
             sezione_id: operazioneDiProdotto(p)?.sezione_id ?? null
         });
     }
+    // Garanzie degli apparecchi che scadono entro 60 giorni (carta d'identità dell'impianto).
+    for (const a of (db.apparecchi ?? []).filter(a => a.garanzia_fino && (!sezione || a.sezione_id === sezione.id))) {
+        const giorni = giorniTra(new Date(), a.garanzia_fino);
+        if (giorni < 0 || giorni > 60) continue;
+        elenco.push({
+            id: 'garanzia-' + a.id, gravita: 'inScadenza', icona: 'sigillo', titolo: 'Garanzia ' + (a.nome || [a.marca, a.modello].filter(Boolean).join(' ')),
+            dettaglio: 'Scade ' + art('il', dataLunga(a.garanzia_fino)), data: giorno(a.garanzia_fino),
+            sezione_id: a.sezione_id, pagina: { nome: 'impianto', id: a.sezione_id }
+        });
+    }
+    // Guasti segnalati e ancora aperti: in rosso, si aprono nel foglio del guasto.
+    for (const g of (db.guasti ?? []).filter(g => g.stato === 'aperto' && (!sezione || g.sezione_id === sezione.id))) {
+        elenco.push({
+            id: 'guasto-' + g.id, gravita: 'scaduto', icona: 'avviso', titolo: g.titolo || 'Guasto',
+            dettaglio: 'Guasto segnalato' + (g.aperto_da ? ' da ' + g.aperto_da : ''), data: null,
+            sezione_id: g.sezione_id, pagina: { nome: 'impianto', id: g.sezione_id }, guasto: g.id
+        });
+    }
     // Errori e avvisi attivi sul pannello della caldaia ETA (dall'ultima lettura).
     const caldaia = db.sezioni.find(s => s.icona === 'fiamma');
     if (caldaia && (!sezione || sezione.id === caldaia.id)) {
@@ -675,6 +693,15 @@ export function avvisi({ sezione = null } = {}) {
                 descrizione: e.testo || '', quando: e.quando || ''
             });
         }
+    }
+    // Sauna accesa da più di 3 ore (dati della sauna, quando collegati: sauna_stato / sauna_accesa_dal).
+    const saunaSez = db.sezioni.find(s => /sauna/i.test(s.nome));
+    const sa = db.caldaia_stato?.[0];
+    if (saunaSez && (!sezione || sezione.id === saunaSez.id) && /^(on|accesa|riscald)/i.test(sa?.testi?.sauna_stato ?? '') && sa?.testi?.sauna_accesa_dal) {
+        const ore = (Date.now() - new Date(sa.testi.sauna_accesa_dal)) / 3600000;
+        if (ore >= 3) elenco.push({ id: 'sauna-accesa-' + sa.testi.sauna_accesa_dal, gravita: 'scaduto', icona: 'fiamma',
+            titolo: `Sauna accesa da ${Math.floor(ore)} ore`, dettaglio: 'Controlla che non sia rimasta accesa per sbaglio',
+            data: null, sezione_id: saunaSez.id, pagina: { nome: 'sauna', id: saunaSez.id } });
     }
     // Raccoglitore fisso allo chalet (ESP32): se non invia letture da più di 2 ore qualcosa non va
     // (corrente, Wi-Fi, caldaia). Le letture dal Mac si fermano quando si parte: lì nessun avviso.

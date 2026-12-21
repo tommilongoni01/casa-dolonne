@@ -73,6 +73,23 @@ La scheda tecnica della caldaia e i carichi pellet iniziali stanno nella cartell
 Apri `https://TUO-NOME.github.io/casa-dolonne/` in Safari → pulsante **Condividi** → **Aggiungi alla schermata Home**.
 Al primo avvio ognuno inserisce la propria email e il codice ricevuto; poi resta collegato.
 
+## 5. Notifiche push sull'iPhone (una volta sola)
+
+Gli avvisi della casa (gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse, scadenze, guasti) arrivano come notifiche, ognuno una volta sola. Si leggono solo i dati già salvati: nessun comando agli impianti.
+
+1. **SQL Editor** di Supabase: esegui `supabase/aggiornamento-45-notifiche.sql`.
+2. Nell'app (da editor): **Impostazioni → Notifiche → Prepara le notifiche**. Compaiono tre valori: copiali subito, la chiave privata non si rivede.
+3. Supabase → **Edge Functions → Deploy a new function → Via Editor**, nome `notifiche`. Crea i file `index.ts`, `store.js`, `logic.js`, `format.js` e `icone.js` copiandoli da `supabase/functions/notifiche/`. Nelle impostazioni della funzione **disattiva "Enforce JWT verification"**: il controllo lo fa la funzione.
+4. **Edge Functions → Secrets**: aggiungi `VAPID_PUBBLICA`, `VAPID_PRIVATA` e `NOTIFICHE_SEGRETO` con i valori del punto 2.
+5. **Database → Extensions**: attiva `pg_cron` e `pg_net`. Poi nel SQL Editor esegui la parte finale di `aggiornamento-45-notifiche.sql` (togli i `--`, metti l'indirizzo del progetto e il segreto).
+6. Su ogni iPhone: Safari → Condividi → **Aggiungi alla schermata Home**, apri l'app da lì → Impostazioni → **Attiva le notifiche** → **Invia una notifica di prova**.
+
+Quando cambiano gli avvisi dell'app, lancia `supabase/functions/notifiche/prepara.command` e ricopia `logic.js` nella funzione.
+
+### Widget sulla schermata Home (facoltativo)
+
+Con l'app gratuita **Scriptable**: aggiungi il secret `WIDGET_GETTONE` alla funzione `notifiche` (una parola lunga a caso), poi segui le istruzioni in cima a `widget/casa-dolonne-scriptable.js`. Il widget mostra pellet, sole, esterno e gli avvisi principali; toccandolo si apre l'app.
+
 ## Modifiche all'app
 
 1. Le modifiche si fanno nei file della cartella `web/` (anche chiedendole a Claude in Xcode).

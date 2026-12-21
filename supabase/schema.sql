@@ -893,3 +893,107 @@ language sql stable security definer set search_path = public as $$
     select 'ok ' || (select count(*) from sezioni)::text
 $$;
 grant execute on function risveglio() to anon;
+
+-- ---------------------------------------------------------------------
+-- Guasti (aggiornamento 43)
+-- ---------------------------------------------------------------------
+
+create table if not exists guasti (
+    id uuid primary key default gen_random_uuid(),
+    sezione_id uuid references sezioni(id) on delete cascade,
+    titolo text not null default '',
+    descrizione text not null default '',
+    -- 'aperto' | 'risolto'
+    stato text not null default 'aperto',
+    -- Foto: [{ "percorso": "…", "nome": "…" }]
+    allegati jsonb not null default '[]',
+    aperto_il timestamptz not null default now(),
+    aperto_da text not null default '',
+    aperto_email text not null default '',
+    risolto_il timestamptz,
+    risolto_da text not null default '',
+    soluzione text not null default ''
+);
+create index if not exists guasti_sezione on guasti (sezione_id, stato);
+
+alter table guasti enable row level security;
+drop policy if exists "lettura familiari" on guasti;
+drop policy if exists "segnalazione familiari" on guasti;
+drop policy if exists "aggiornamento familiari" on guasti;
+drop policy if exists "modifica editor" on guasti;
+create policy "lettura familiari" on guasti for select using (is_membro());
+-- Segnalare e aggiornare (es. segnare risolto): tutti i familiari.
+create policy "segnalazione familiari" on guasti for insert with check (is_membro());
+create policy "aggiornamento familiari" on guasti for update using (is_membro()) with check (is_membro());
+-- Eliminare: solo gli editor.
+create policy "modifica editor" on guasti for delete using (is_editor());
+
+do $$ begin
+    alter publication supabase_realtime add table guasti;
+exception when duplicate_object then null;
+end $$;
+
+-- Foto dei guasti: anche chi è in sola lettura può caricarle, ma solo nella cartella guasti/.
+drop policy if exists "foto guasti familiari" on storage.objects;
+create policy "foto guasti familiari" on storage.objects
+    for insert with check (bucket_id = 'file' and is_membro() and name like 'guasti/%');
+
+-- ---------------------------------------------------------------------
+-- Apparecchi: carta d'identità e garanzie (aggiornamento 44)
+-- ---------------------------------------------------------------------
+
+create table if not exists apparecchi (
+    id uuid primary key default gen_random_uuid(),
+    sezione_id uuid references sezioni(id) on delete cascade,
+    nome text not null default '',
+    marca text not null default '',
+    modello text not null default '',
+    matricola text not null default '',
+    anno int,
+    installatore text not null default '',
+    installato_il date,
+    garanzia_fino date,
+    -- Foto della targhetta, certificato di garanzia, dichiarazione di conformità: [{ "percorso": "…", "nome": "…" }]
+    allegati jsonb not null default '[]',
+    note text not null default '',
+    ordine int not null default 0
+);
+create index if not exists apparecchi_sezione on apparecchi (sezione_id, ordine);
+
+alter table apparecchi enable row level security;
+drop policy if exists "lettura familiari" on apparecchi;
+drop policy if exists "modifica editor" on apparecchi;
+create policy "lettura familiari" on apparecchi for select using (is_membro());
+create policy "modifica editor" on apparecchi for all using (is_editor()) with check (is_editor());
+
+do $$ begin
+    alter publication supabase_realtime add table apparecchi;
+exception when duplicate_object then null;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Notifiche push (aggiornamento 45)
+-- ---------------------------------------------------------------------
+create table if not exists notifiche_iscrizioni (
+    id uuid primary key default gen_random_uuid(),
+    email text not null default '',
+    endpoint text not null unique,
+    p256dh text not null,
+    auth text not null,
+    dispositivo text not null default '',
+    creata timestamptz not null default now()
+);
+
+alter table notifiche_iscrizioni enable row level security;
+drop policy if exists "le mie iscrizioni" on notifiche_iscrizioni;
+create policy "le mie iscrizioni" on notifiche_iscrizioni for all
+    using (is_membro() and lower(email) = email_corrente())
+    with check (is_membro() and lower(email) = email_corrente());
+
+create table if not exists notifiche_inviate (
+    chiave text primary key,
+    titolo text not null default '',
+    inviata timestamptz not null default now()
+);
+-- Nessuna regola di accesso: la usa solo la funzione (con la chiave di servizio).
+alter table notifiche_inviate enable row level security;

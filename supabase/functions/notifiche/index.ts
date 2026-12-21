@@ -1,0 +1,139 @@
+// Funzione "notifiche": controlla gli avvisi della casa e manda le notifiche push agli iPhone iscritti.
+// Ogni avviso arriva una volta sola (tabella notifiche_inviate). La chiama pg_cron ogni 15 minuti
+// (con l'intestazione x-segreto) e l'app dopo una segnalazione di guasto o per la notifica di prova.
+// Legge soltanto i dati già salvati: nessun comando agli impianti.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+import { db } from './store.js';
+import { avvisi, kgSiloDallaCaldaia } from './logic.js';
+
+const TABELLE = [
+    'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
+    'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
+    'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci',
+    'contatori', 'letture_contatori', 'bollette_acqua', 'guasti', 'apparecchi'
+];
+const LATITUDINE = 45.795, LONGITUDINE = 6.957, SOGLIA_GELO = 0;
+const MAX_PER_GIRO = 4;   // oltre, un'unica notifica riassuntiva
+
+const env = (k: string) => Deno.env.get(k) ?? '';
+const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'));
+webpush.setVapidDetails(env('SUPABASE_URL'), env('VAPID_PUBBLICA'), env('VAPID_PRIVATA'));
+
+type Notifica = { chiave: string; titolo: string; corpo: string };
+
+/// Chi chiama: pg_cron con il segreto, oppure un familiare con la sua sessione dell'app.
+async function autorizzato(req: Request): Promise<{ ok: boolean; email?: string }> {
+    if (env('NOTIFICHE_SEGRETO') && req.headers.get('x-segreto') === env('NOTIFICHE_SEGRETO')) return { ok: true };
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    if (!token) return { ok: false };
+    const { data } = await admin.auth.getUser(token);
+    const email = data.user?.email?.toLowerCase();
+    if (!email) return { ok: false };
+    const { data: m } = await admin.from('membri').select('email').ilike('email', email).maybeSingle();
+    return { ok: !!m, email };
+}
+
+async function invia(destinatari: any[], n: { titolo: string; corpo: string }) {
+    for (const s of destinatari) {
+        try {
+            await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+                JSON.stringify({ titolo: n.titolo, corpo: n.corpo, url: './' }), { TTL: 6 * 3600 });
+        } catch (e: any) {
+            // Iscrizione scaduta o tolta dal dispositivo: si cancella.
+            if (e?.statusCode === 404 || e?.statusCode === 410) await admin.from('notifiche_iscrizioni').delete().eq('id', s.id);
+            else console.warn('Invio non riuscito', e?.statusCode, e?.body);
+        }
+    }
+}
+
+/// Gelo previsto nei prossimi 3 giorni (Open-Meteo, come la scheda Meteo dell'app).
+async function gelo(): Promise<Notifica | null> {
+    try {
+        const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LATITUDINE}&longitude=${LONGITUDINE}&daily=temperature_2m_min&timezone=Europe%2FRome&forecast_days=3&elevation=1210`);
+        const j = await r.json();
+        const i = j.daily.temperature_2m_min.findIndex((t: number) => t < SOGLIA_GELO);
+        if (i < 0) return null;
+        const giorno = j.daily.time[i], min = Math.min(...j.daily.temperature_2m_min.filter((t: number) => t !== null));
+        const quando = new Date(giorno + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+        return { chiave: 'gelo-' + giorno, titolo: `Gelo previsto: ${String(Math.round(min * 10) / 10).replace('.', ',').replace('-', '−')} °C`,
+                 corpo: `Da ${quando} · controlla l’antigelo della casa` };
+    } catch { return null; }
+}
+
+async function caricaTutto() {
+    for (const t of TABELLE) {
+        const { data } = await admin.from(t).select('*').limit(10000);
+        db[t] = data ?? [];
+    }
+}
+
+/// Riepilogo per il widget della schermata Home (app Scriptable): pochi numeri e gli avvisi principali.
+async function riepilogo() {
+    await caricaTutto();
+    const st = db.caldaia_stato[0], fv = db.fotovoltaico_stato[0];
+    const lista = avvisi().filter((a: any) => a.gravita === 'scaduto' || a.gravita === 'inScadenza');
+    const num = (v: any) => v === null || v === undefined || !isFinite(Number(v)) ? null : Number(v);
+    return {
+        aggiornato: new Date().toISOString(),
+        caldaia: st ? { stato: st.testi?.caldaia_stato ?? '', momento: st.momento, esterna: num(st.valori?.esterna) } : null,
+        pellet_kg: kgSiloDallaCaldaia() ?? num(st?.valori?.deposito_scorta),
+        sole_kw: num(fv?.potenza_kw), sole_oggi_kwh: num(fv?.oggi_kwh),
+        luci_accese: db.luci.filter((l: any) => l.acceso).length,
+        guasti_aperti: db.guasti.filter((g: any) => g.stato === 'aperto').length,
+        da_fare: lista.filter((a: any) => a.gravita === 'scaduto').length,
+        avvisi: lista.slice(0, 3).map((a: any) => ({ titolo: a.titolo, urgente: a.gravita === 'scaduto' }))
+    };
+}
+
+Deno.serve(async (req) => {
+    // Widget: GET con il gettone personale (secret WIDGET_GETTONE), sola lettura.
+    if (req.method === 'GET') {
+        if (!env('WIDGET_GETTONE') || req.headers.get('x-gettone') !== env('WIDGET_GETTONE')) return new Response('Non autorizzato', { status: 401 });
+        return Response.json(await riepilogo());
+    }
+    const chi = await autorizzato(req);
+    if (!chi.ok) return new Response('Non autorizzato', { status: 401 });
+    const corpo = await req.json().catch(() => ({}));
+    const { data: iscritti } = await admin.from('notifiche_iscrizioni').select('*');
+
+    // Prova: solo ai dispositivi di chi l'ha chiesta.
+    if (corpo?.prova) {
+        const miei = (iscritti ?? []).filter(s => s.email.toLowerCase() === chi.email);
+        await invia(miei, { titolo: 'Notifiche attive', corpo: 'Da ora gli avvisi di Casa Dolonne arrivano anche qui.' });
+        return Response.json({ inviate: miei.length });
+    }
+
+    // Stessi dati e stessa logica degli avvisi dell'app.
+    await caricaTutto();
+    const nomeSezione = (id: string) => db.sezioni.find((s: any) => s.id === id)?.nome ?? '';
+    const attuali: Notifica[] = avvisi()
+        .filter((a: any) => a.gravita === 'scaduto' || a.gravita === 'inScadenza')
+        // Chiave stabile: l'id dell'avviso (per gli errori del pannello anche il messaggio, che cambia a parità di posizione).
+        .map((a: any) => ({ chiave: /^caldaia-\d+$/.test(a.id) ? `${a.id}|${a.titolo}` : a.id, titolo: a.titolo,
+                            corpo: [nomeSezione(a.sezione_id), a.dettaglio].filter(Boolean).join(' · ') }));
+    const g = await gelo();
+    if (g) attuali.push(g);
+    // Guasti risolti nelle ultime 24 ore.
+    for (const x of db.guasti.filter((x: any) => x.stato === 'risolto' && x.risolto_il && Date.now() - new Date(x.risolto_il).getTime() < 86400000)) {
+        attuali.push({ chiave: 'guasto-risolto-' + x.id, titolo: 'Guasto risolto: ' + x.titolo, corpo: [nomeSezione(x.sezione_id), x.risolto_da && 'da ' + x.risolto_da].filter(Boolean).join(' · ') });
+    }
+
+    const { data: giaInviate } = await admin.from('notifiche_inviate').select('chiave, inviata');
+    const inviate = new Set((giaInviate ?? []).map(r => r.chiave));
+    const nuove = attuali.filter(n => !inviate.has(n.chiave));
+    // Primo giro in assoluto: gli avvisi già aperti si segnano come noti senza notificarli (niente raffica iniziale).
+    const primoGiro = !(giaInviate ?? []).length;
+    if (nuove.length && iscritti?.length && !primoGiro) {
+        const singole = nuove.slice(0, MAX_PER_GIRO);
+        for (const n of singole) await invia(iscritti, n);
+        if (nuove.length > MAX_PER_GIRO) await invia(iscritti, { titolo: `Altri ${nuove.length - MAX_PER_GIRO} avvisi`, corpo: nuove.slice(MAX_PER_GIRO).map(n => n.titolo).join(' · ') });
+    }
+    if (nuove.length) await admin.from('notifiche_inviate').upsert(nuove.map(n => ({ chiave: n.chiave, titolo: n.titolo, inviata: new Date().toISOString() })));
+    // Avvisi spariti da più di 6 ore: si dimenticano, così se tornano arrivano di nuovo (le 6 ore evitano notifiche a raffica).
+    const correnti = new Set(attuali.map(n => n.chiave));
+    const vecchie = (giaInviate ?? []).filter(r => !correnti.has(r.chiave) && Date.now() - new Date(r.inviata).getTime() > 6 * 3600000).map(r => r.chiave);
+    if (vecchie.length) await admin.from('notifiche_inviate').delete().in('chiave', vecchie);
+    return Response.json({ avvisi: attuali.length, nuove: nuove.length, dispositivi: iscritti?.length ?? 0 });
+});

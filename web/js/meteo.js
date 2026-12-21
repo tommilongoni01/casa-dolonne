@@ -92,3 +92,39 @@ export function periodiGelo(giorni = 7) {
     });
     return periodi;
 }
+
+// ---------------------------------------------------------------------
+// Temperature medie giornaliere passate (per i gradi-giorno del riscaldamento)
+// ---------------------------------------------------------------------
+const CHIAVE_MEDIE = 'meteoDolonne.medie';
+/// Gradi-giorno: per ogni giorno quanto la media esterna resta sotto i 20 °C (come la norma italiana).
+export const BASE_GRADI_GIORNO = 20;
+export const gradiGiorno = media => Math.max(0, BASE_GRADI_GIORNO - media);
+
+/// Temperature medie di Dolonne dal giorno "da" a ieri ({ 'AAAA-MM-GG': °C }), dall'archivio di Open-Meteo
+/// (gli ultimi giorni dalle previsioni con past_days). Restano in memoria sul dispositivo: si scaricano solo i giorni mancanti.
+export async function temperatureMedie(da) {
+    let medie = {};
+    try { medie = JSON.parse(localStorage.getItem(CHIAVE_MEDIE)) ?? {}; } catch { medie = {}; }
+    const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ieri = new Date(); ieri.setDate(ieri.getDate() - 1);
+    const inizio = new Date(da);
+    const mancanti = [];
+    for (let d = new Date(inizio); d <= ieri; d.setDate(d.getDate() + 1)) if (medie[iso(d)] === undefined) mancanti.push(iso(d));
+    if (!mancanti.length) return medie;
+    const metti = j => (j?.daily?.time ?? []).forEach((t, i) => { const v = j.daily.temperature_2m_mean[i]; if (v !== null && t <= iso(ieri)) medie[t] = v; });
+    const base = `latitude=${LATITUDINE}&longitude=${LONGITUDINE}&daily=temperature_2m_mean&timezone=Europe%2FRome&elevation=1210`;
+    try {
+        // Archivio (arriva fino a circa 5 giorni fa) per i giorni più vecchi…
+        const limiteArchivio = new Date(); limiteArchivio.setDate(limiteArchivio.getDate() - 6);
+        if (mancanti[0] <= iso(limiteArchivio)) {
+            const r = await fetch(`https://archive-api.open-meteo.com/v1/archive?${base}&start_date=${mancanti[0]}&end_date=${iso(limiteArchivio)}`);
+            if (r.ok) metti(await r.json());
+        }
+        // …e gli ultimi giorni dalle previsioni (past_days).
+        const r2 = await fetch(`https://api.open-meteo.com/v1/forecast?${base}&past_days=14&forecast_days=1`);
+        if (r2.ok) metti(await r2.json());
+        localStorage.setItem(CHIAVE_MEDIE, JSON.stringify(medie));
+    } catch { /* senza rete si usano i giorni già in memoria */ }
+    return medie;
+}

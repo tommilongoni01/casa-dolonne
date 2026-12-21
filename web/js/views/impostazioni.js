@@ -5,6 +5,7 @@ import { backend } from '../backend.js';
 import { inizializzaDati } from '../seed.js';
 import { creaBackup, apriBackup, salvaFile, segnaBackup, ultimoBackup, scaricaBackupAutomatico, GIORNI_PROMEMORIA } from '../backup.js';
 import * as f from '../format.js';
+import { statoNotifiche, attivaNotifiche, disattivaNotifiche, provaNotifica, generaChiavi, chiavePubblica } from '../notifiche.js';
 
 export const Impostazioni = {
     template: `
@@ -23,6 +24,22 @@ export const Impostazioni = {
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'famiglia' })" @click="apriDaElenco({ nome: 'famiglia' })"/>
           <Riga v-if="stato.modo === 'supabase'" icona="esci" titolo="Esci" @click="esciConferma"/>
         </Gruppo>
+
+        <!-- Notifiche push: avvisi della casa sull'iPhone anche ad app chiusa -->
+        <Gruppo v-if="stato.modo === 'supabase'" titolo="Notifiche" :nota="notaNotifiche" nota-sempre>
+          <Riga v-if="statoN === 'attive'" icona="campana" colore="var(--verde)" titolo="Notifiche attive su questo dispositivo"/>
+          <Riga v-if="statoN === 'spente' && chiavePubblica()" azione icona="campana" :titolo="lavoro || 'Attiva le notifiche'" @click="esegui(attivaNotifiche)"/>
+          <Riga v-if="statoN === 'attive'" azione icona="messaggio" :titolo="lavoro || 'Invia una notifica di prova'" @click="esegui(provaNotifica, 'Notifica inviata: arriva tra qualche secondo.')"/>
+          <Riga v-if="statoN === 'attive'" distruttiva titolo="Disattiva su questo dispositivo" @click="esegui(disattivaNotifiche)"/>
+          <Riga v-if="puoModificare()" azione icona="lucchetto" :titolo="chiavePubblica() ? 'Rigenera le chiavi delle notifiche' : 'Prepara le notifiche (una volta)'" @click="prepara"/>
+        </Gruppo>
+        <Foglio v-if="chiavi" titolo="Chiavi delle notifiche" solo-chiudi @annulla="chiavi = null">
+          <Gruppo nota="Copia questi due valori in Supabase → Edge Functions → Secrets (VAPID_PRIVATA e NOTIFICHE_SEGRETO), insieme a VAPID_PUBBLICA. La chiave privata non viene salvata da nessuna parte: chiudendo questo foglio non si rivede più (in caso, si rigenera)." nota-sempre>
+            <div class="riga chiave-notifiche"><small>VAPID_PUBBLICA</small><code>{{ chiavi.pubblica }}</code></div>
+            <div class="riga chiave-notifiche"><small>VAPID_PRIVATA</small><code>{{ chiavi.privata }}</code></div>
+            <div class="riga chiave-notifiche"><small>NOTIFICHE_SEGRETO</small><code>{{ chiavi.segreto }}</code></div>
+          </Gruppo>
+        </Foglio>
 
         <Gruppo v-if="puoModificare() || stato.modo === 'backup'" titolo="Backup">
           <Riga icona="importa" titolo="Backup dei dati" :valore="testoUltimo" freccia
@@ -51,11 +68,22 @@ export const Impostazioni = {
       </Pagina>`,
     data() {
         return {
-            tema: localStorage.getItem('casaDolonne.tema') ?? 'automatico', avanzamento: '',
+            tema: localStorage.getItem('casaDolonne.tema') ?? 'automatico', avanzamento: '', statoN: '', lavoro: '', chiavi: null,
             temi: [{ valore: 'automatico', nome: 'Automatico' }, { valore: 'chiaro', nome: 'Chiaro' }, { valore: 'scuro', nome: 'Scuro' }]
         };
     },
+    async mounted() { this.statoN = await statoNotifiche().catch(() => 'nonSupportate'); },
     computed: {
+        notaNotifiche() {
+            if (!chiavePubblica()) return 'Le notifiche non sono ancora configurate' + (puoModificare() ? ': tocca “Prepara le notifiche” e segui il LEGGIMI.' : ': chiedi a chi gestisce l’app.');
+            return {
+                attive: 'Arrivano gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse, scadenze e guasti: ognuno una volta sola.',
+                spente: 'Ricevi gli avvisi della casa anche ad app chiusa.',
+                bloccate: 'Notifiche bloccate: riattivale da Impostazioni dell’iPhone → Notifiche → Casa Dolonne.',
+                daInstallare: 'Su iPhone le notifiche funzionano solo dall’app sulla schermata Home: in Safari tocca Condividi → Aggiungi alla schermata Home, poi apri l’app da lì.',
+                nonSupportate: 'Questo browser non supporta le notifiche push.'
+            }[this.statoN] ?? '';
+        },
         testoUltimo() {
             if (stato.modo === 'backup') return 'Consultazione';
             const u = ultimoBackup();
@@ -63,7 +91,17 @@ export const Impostazioni = {
         }
     },
     methods: {
-        puoModificare, apriDaElenco, stessaPagina, pila, cambiaScheda,
+        puoModificare, apriDaElenco, stessaPagina, pila, cambiaScheda, chiavePubblica, attivaNotifiche, disattivaNotifiche, provaNotifica,
+        async esegui(azione, fatto = '') {
+            this.lavoro = 'Un momento…';
+            try { await azione(); if (fatto) alert(fatto); }
+            catch (e) { alert(e?.message ?? String(e)); }
+            finally { this.lavoro = ''; this.statoN = await statoNotifiche().catch(() => 'nonSupportate'); }
+        },
+        async prepara() {
+            if (chiavePubblica() && !confirm('Rigenerare le chiavi? I dispositivi già iscritti dovranno riattivare le notifiche.')) return;
+            this.chiavi = await generaChiavi();
+        },
         cambiaTema(v) {
             this.tema = v;
             localStorage.setItem('casaDolonne.tema', v);
