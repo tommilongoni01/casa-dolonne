@@ -170,7 +170,8 @@ export const BackupPagina = {
             <Riga azione icona="chiudi" titolo="Annulla" @click="automaticoPronto = null"/>
           </template>
           <template v-else>
-            <Riga v-if="!automatici.length" :titolo="automaticiCaricati ? 'Ancora nessun backup automatico' : 'Caricamento…'" class="secondario"/>
+            <Segnaposto v-if="!automatici.length && !automaticiCaricati" :righe="3"/>
+            <Riga v-else-if="!automatici.length" titolo="Ancora nessun backup automatico" class="secondario"/>
             <Riga v-for="b in (tuttiAutomatici ? automatici : automatici.slice(0, 5))" :key="b.id" icona="orologio"
                   :titolo="b.id === inPreparazione ? 'Preparazione…' : f.dataOra(b.momento)" :sottotitolo="f.numero(b.righe) + ' righe'" freccia
                   @click="preparaAutomatico(b)"/>

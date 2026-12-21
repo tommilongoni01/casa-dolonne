@@ -43,9 +43,10 @@ export const LuciPagina = {
                testo="Le luci arrivano dalla ESP32 allo chalet, dopo aver salvato utente e password dell'impianto CAME nella sua pagina Luci."/>
         <template v-else>
           <!-- Stato, come in cima alla pagina Caldaia -->
-          <div class="luci-testa" :class="{ accese: s.accese.length }">
+          <div class="luci-testa" :class="{ accese: s.accese.length, vecchia: s.ferma }">
             <span class="luci-testa-icona"><Icona nome="lampadina" :dimensione="30"/></span>
             <div>
+              <small class="caldaia-etichetta">Adesso</small>
               <h2>{{ testoLuci(s.accese.length) }}</h2>
               <p :class="{ ferma: s.ferma }">{{ s.ferma ? 'Nessuna lettura ' + daQuanto(s.letto) + ': la ESP32 è accesa?' : 'Ultima lettura ' + quando(s.letto) }}</p>
             </div>
@@ -69,7 +70,7 @@ export const LuciPagina = {
 
           <!-- Le luci come gli accessori dell'app Casa: si illuminano quando sono accese -->
           <div class="titolo-sezione"><h2>Luci</h2></div>
-          <div class="griglia-luci">
+          <div class="griglia-luci" :class="{ vecchia: s.ferma }">
             <button v-for="l in s.luci" :key="l.act_id" type="button" class="tessera-luce" :class="{ accesa: l.acceso }" @click="scelta = l">
               <span class="tessera-luce-icona"><Icona nome="lampadina" :dimensione="20"/></span>
               <span class="tessera-luce-nome">{{ l.nome }}</span>
@@ -85,7 +86,8 @@ export const LuciPagina = {
             <Riga titolo="Accesa negli ultimi 7 giorni" :valore="oreSettimana(scelta) || '0 min'"/>
             <Riga titolo="Accesa negli ultimi 30 giorni" :valore="f.durata(msAccesa(scelta, 30)) "/>
           </Gruppo>
-          <Gruppo titolo="Accensioni" :nota="caricando ? 'Carico lo storico…' : ''" nota-sempre>
+          <Gruppo titolo="Accensioni">
+            <Segnaposto v-if="caricando && !periodi(scelta).length" :righe="3"/>
             <Riga v-for="p in periodi(scelta)" :key="p.dal" :titolo="giornoOra(p.dal) + (p.al ? ' – ' + soloOra(p.al, p.dal) : '')"
                   :valore="p.al ? f.durata(new Date(p.al) - new Date(p.dal)) : 'accesa'"/>
             <Riga v-if="!caricando && !periodi(scelta).length" titolo="Nessuna accensione negli ultimi 30 giorni"/>

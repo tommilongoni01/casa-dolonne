@@ -73,7 +73,8 @@ export const EnergiaPagina = {
             </div>
             <Barre :voci="mesiFreddo" :colore="COLORI.pellet" :formato="v => f.numero(Math.round(v * 10) / 10)" :altezza="140"/>
           </template>
-          <Riga v-else :titolo="caricamento ? 'Scarico le temperature di Dolonne…' : 'Servono le letture del silo di almeno un mese'" class="secondario"/>
+          <Segnaposto v-else-if="caricamento" :altezza="140"/>
+          <Riga v-else titolo="Servono le letture del silo di almeno un mese" class="secondario"/>
         </Gruppo>
       </Pagina>`,
     data() { return { anno: new Date().getFullYear(), medie: {}, caricamento: true, COLORI, KWH_PER_KG_PELLET, RENDIMENTO_CALDAIA, COP_STIMATO, f }; },

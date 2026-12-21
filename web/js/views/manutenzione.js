@@ -319,7 +319,7 @@ export const ContrattoPagina = {
             <template #fine><span class="pallino" :class="interventiAnno.length >= contratto.interventi_anno ? 'verde' : 'arancione'" style="margin-left:8px"></span></template>
           </Riga>
           <Riga v-for="i in interventiAnno" :key="i.id" icona="spunta" colore="var(--verde)" :titolo="i.titolo || 'Intervento'"
-                :sottotitolo="[f.data(i.data), i.esecutore].filter(Boolean).join(' · ')" @click="puoModificare() && (intervento = { voce: i })"/>
+                :sottotitolo="[f.dataBreve(i.data), i.esecutore].filter(Boolean).join(' · ')" @click="puoModificare() && (intervento = { voce: i })"/>
           <Riga v-if="puoModificare() && operazioneManutenzioni" azione icona="piuCerchio" titolo="Registra intervento fatto" @click="intervento = {}"/>
         </Gruppo>
         <InterventoFoglio v-if="intervento" :operazione="operazioneDi(intervento.voce)" :intervento="intervento.voce"

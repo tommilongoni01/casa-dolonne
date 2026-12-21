@@ -68,7 +68,14 @@ const fDataOra = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'shor
 // Spazi unificatori nelle date: "10 gen 2027" non si spezza a fine riga.
 const unisci = t => t.replace(/ /g, '\u00a0');
 export const data = v => v ? unisci(fData.format(giorno(v))) : '–';
-export const dataBreve = v => v ? unisci(fDataBreve.format(giorno(v))) : '–';
+const fDataBreveAnno = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
+/// Date, tre forme (come nelle app Apple): dataBreve nelle liste ("9 dic", con l'anno solo se non è quest'anno),
+/// data nei dettagli ("9 dicembre 2026"), dataTabella solo nelle tabelle ("9/12/26").
+export const dataBreve = v => {
+    if (!v) return '–';
+    const d = giorno(v);
+    return unisci((d.getFullYear() === new Date().getFullYear() ? fDataBreveAnno : fDataBreve).format(d));
+};
 export const dataTabella = v => v ? fDataTabella.format(giorno(v)) : '–';
 export const ora = v => v ? fOra.format(new Date(v)) : '–';
 export const dataOra = v => v ? fDataOra.format(new Date(v)) : '–';

@@ -196,7 +196,8 @@ const ConsumoStanze = {
           <b>{{ scelto ? (scelto.kg !== null ? f.numero(scelto.kg) + ' kg' : '– kg') : (media ? f.numero(media) + ' kg' : '–') }}</b>
           <span class="borsa-variazione">{{ scelto ? testoStanzeAccese(scelto) : 'Tocca un giorno per vedere le stanze in uso e in antigelo' }}</span>
         </div>
-        <p v-if="!conDati" class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Le barre si riempiono man mano che arrivano le letture della caldaia.' }}</p>
+        <Segnaposto v-if="!conDati && caricamento" :altezza="120"/>
+        <p v-else-if="!conDati" class="borsa-nota">Le barre si riempiono man mano che arrivano le letture della caldaia.</p>
         <div v-else class="consumo-griglia" :style="{ '--n': giorni.length }">
           <span></span>
           <button v-for="g in giorni" :key="g.chiave" type="button" class="consumo-colonna" :class="{ scelta: sceltaChiave === g.chiave, attenuata: sceltaChiave && sceltaChiave !== g.chiave }"
@@ -271,25 +272,36 @@ const ConsumoStanze = {
     setup() { return { f }; }
 };
 
+/// Intestazione delle pagine con dati in tempo reale (caldaia, pompa di calore, sauna): lo stesso modello per tutte.
+/// Icona nel colore dell'impianto (accesa o spenta), "Adesso", lo stato e quando è arrivata l'ultima lettura.
+export const TestaStato = {
+    props: { icona: String, colore: { type: String, default: '#FF9500' }, acceso: Boolean, stato: String, momento: String, vuoto: String, titolo: String },
+    template: `
+      <div class="caldaia-testa" :style="{ '--colore-testa': colore }">
+        <span class="caldaia-fiamma" :class="{ accesa: acceso }"><Icona :nome="icona" :dimensione="30"/></span>
+        <div v-if="momento">
+          <small class="caldaia-etichetta">Adesso</small>
+          <h2>{{ stato || '–' }}</h2>
+          <p>Ultima lettura {{ quandoLettura(momento) }}<template v-if="vecchia"> · i valori potrebbero non essere aggiornati</template></p>
+          <slot/>
+        </div>
+        <div v-else>
+          <h2>{{ titolo }}</h2>
+          <p>{{ vuoto }}</p>
+        </div>
+      </div>`,
+    computed: { vecchia() { return !!this.momento && Date.now() - new Date(this.momento) > 30 * 60000; } },
+    methods: { quandoLettura: m => quandoLettura(m) }
+};
+
 export const CaldaiaPagina = {
-    components: { DepositoPellet, ConsumoStanze },
+    components: { DepositoPellet, ConsumoStanze, TestaStato },
     props: { id: String },
     template: `
       <Pagina titolo="Caldaia">
         <!-- Stato del pannello -->
-        <div class="caldaia-testa">
-          <span class="caldaia-fiamma" :class="{ accesa: accesa }"><Icona nome="fiamma" :dimensione="30"/></span>
-          <div v-if="s">
-            <!-- Lo stato del pannello, non un secondo titolo: il titolo della pagina è "Caldaia" -->
-            <small class="caldaia-etichetta">Adesso</small>
-            <h2>{{ s.testi.caldaia_stato || '–' }}</h2>
-            <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori potrebbero non essere aggiornati</template></p>
-          </div>
-          <div v-else>
-            <h2>Caldaia</h2>
-            <p>Nessuna lettura dal pannello: arrivano quando un dispositivo con il raccoglitore è sul Wi-Fi dello chalet.</p>
-          </div>
-        </div>
+        <TestaStato icona="fiamma" :acceso="accesa" :stato="s?.testi.caldaia_stato" :momento="s?.momento" titolo="Caldaia"
+                    vuoto="Nessuna lettura dal pannello: arrivano quando un dispositivo con il raccoglitore è sul Wi-Fi dello chalet."/>
 
         <div v-if="s && s.errori.length" class="banner-avvisi">
           <div v-for="(e, i) in s.errori" :key="i" class="banner-avviso" :class="e.priorita === 'Errore' ? 'gravita-scaduto' : 'gravita-inScadenza'">
@@ -386,7 +398,8 @@ export const CaldaiaPagina = {
             </div>
             <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="false" tempo :pausa="periodo.minuti * 180000"
                           :formato="v => f.numero(Math.round(v))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4" @scorri="i => scelto = i"/>
-            <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Servono almeno due letture in questo periodo.' }}</p>
+            <Segnaposto v-else-if="caricamento" :altezza="160"/>
+            <p v-else class="borsa-nota">Servono almeno due letture in questo periodo.</p>
             <div class="segmenti segmenti-intervallo"><button v-for="p in PERIODI" :key="p.giorni" :class="{ attivo: giorni === p.giorni }" @click="giorni = p.giorni">{{ p.nome }}</button></div>
             <p class="borsa-nota">{{ periodo.giorni === 1 ? 'Media ogni 20 minuti' : periodo.giorni === 7 ? 'Media ogni 2 ore' : 'Media ogni 6 ore' }}; la linea si interrompe quando non arrivano letture. Tocca il grafico per leggere un momento.</p>
           </div>
@@ -482,7 +495,6 @@ export const CaldaiaPagina = {
     computed: {
         s() { return statoCaldaia(); },
         accesa() { return /riscald|accension/i.test(this.s?.testi?.caldaia_stato ?? ''); },
-        vecchia() { return !!this.s && Date.now() - new Date(this.s.momento) > 30 * 60000; },
         silo() { return Math.max(0, Math.min(100, (Number(this.s?.valori?.deposito_scorta) || 0) / SILO_KG * 100)); },
         pellet() { return db.prodotti.find(p => p.categoria === 'pellet') ?? null; },
         /// Stanze del pannello divise per piano (gruppo "stanze_pt", "stanze_p1", "stanze_pi" nell'elenco dei valori).

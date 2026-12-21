@@ -46,7 +46,8 @@ export const PanoramicaPiscina = {
         <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="serieScelta.id === 'ossigeno'" tempo
                       :pausa="serieScelta.id === 'acqua' ? 18 * 3600000 : undefined"
                       :formato="serieScelta.asse" :unita="serieScelta.unita" :formato-x="f.giornoMese" :quante-x="4" @scorri="i => scelto = i"/>
-        <p v-else class="borsa-nota">{{ caricamento ? 'Caricamento…' : 'Servono almeno due valori negli ultimi 30 giorni.' }}</p>
+        <Segnaposto v-else-if="caricamento" :altezza="160"/>
+        <p v-else class="borsa-nota">Servono almeno due valori negli ultimi 30 giorni.</p>
         <p v-if="punti.length > 1 && serieScelta.id === 'acqua'" class="borsa-nota">Media ogni 6 ore. Tocca il grafico per leggere un momento.</p>
       </div>`,
     data() { return { serie: 'acqua', letture: [], caricamento: false, scelto: null }; },

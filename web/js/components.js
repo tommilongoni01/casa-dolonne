@@ -197,7 +197,7 @@ export const PaginePdf = {
       <div class="pdf" ref="scorri" @scroll.passive="scorrendo"
            @gesturestart.prevent="inizioPinza" @gesturechange.prevent="pinza" @gestureend.prevent="finePinza">
         <div v-if="errore" class="vuoto"><div class="vuoto-testo">{{ errore }}</div></div>
-        <div v-else-if="!pagine.length" class="vuoto"><div class="vuoto-titolo">Caricamento…</div></div>
+        <Segnaposto v-else-if="!pagine.length" :altezza="440"/>
         <div class="pdf-pagine" ref="pagine" :style="{ width: zoom * 100 + '%' }">
           <div v-for="(p, i) in pagine" :key="i" class="pdf-pagina" :data-indice="i" :style="{ aspectRatio: p.larghezza + ' / ' + p.altezza }">
             <canvas></canvas>
@@ -335,7 +335,7 @@ export const VisoreAllegato = {
             <span v-else></span>
           </header>
           <div class="visore-corpo">
-            <div v-if="visore.caricamento" class="vuoto"><div class="vuoto-titolo">Caricamento…</div></div>
+            <Segnaposto v-if="visore.caricamento" :altezza="320"/>
             <div v-else-if="visore.errore" class="vuoto"><div class="vuoto-testo">{{ visore.errore }}</div></div>
             <img v-else-if="visore.tipo === 'immagine'" :src="visore.url" :alt="visore.nome">
             <PaginePdf v-else-if="visore.tipo === 'pdf'" :key="visore.url" :url="visore.url"/>
@@ -414,6 +414,16 @@ export const BadgeScadenza = {
 
 /// Schermata vuota: icona grande in un cerchio colorato, titolo, spiegazione e (per chi può modificare) il pulsante per cominciare.
 /// compatto: dentro una pagina, al posto di un elenco ancora vuoto.
+/// Segnaposto animato mentre i dati arrivano (come i riquadri grigi delle app Apple): un grafico o qualche riga.
+export const Segnaposto = {
+    props: { altezza: { type: Number, default: 0 }, righe: { type: Number, default: 0 } },
+    template: `
+      <div class="segnaposto" role="status" aria-label="Caricamento">
+        <div v-if="altezza" class="segnaposto-blocco" :style="{ height: altezza + 'px' }"></div>
+        <div v-for="i in righe" :key="i" class="segnaposto-riga"><i></i><span><b :style="{ width: (70 - i * 9) + '%' }"></b><b></b></span></div>
+      </div>`
+};
+
 export const Vuoto = {
     components: { Icona },
     props: { icona: String, titolo: String, testo: String, azione: String, colore: String, compatto: Boolean },

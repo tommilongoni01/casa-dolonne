@@ -419,7 +419,7 @@ export const CostiPagina = {
         <h2 v-if="analisi" class="sezione-operazione">Per risparmiare</h2>
         <Gruppo v-if="rinnovi.length" titolo="Rinnovi nei prossimi 90 giorni" nota="Prima del rinnovo è il momento di chiedere altri preventivi o disdire." nota-sempre>
           <Riga v-for="r in rinnovi" :key="r.contratto.id" icona="calendario" colore="var(--arancione)" :titolo="r.contratto.titolo"
-                :sottotitolo="f.data(r.data) + ' · ' + (r.contratto.rinnovo_automatico ? 'tacito rinnovo' : 'scadenza')" :valore="r.costo > 0 ? f.euro(r.costo) + '/anno' : ''" freccia
+                :sottotitolo="f.dataBreve(r.data) + ' · ' + (r.contratto.rinnovo_automatico ? 'tacito rinnovo' : 'scadenza')" :valore="r.costo > 0 ? f.euro(r.costo) + '/anno' : ''" freccia
                 @click="apri({ nome: 'contratto', id: r.contratto.id })"/>
         </Gruppo>
         <Gruppo v-if="contratti.length" titolo="Andamento dei contratti" :nota="'In arancione i contratti cresciuti più del ' + SOGLIA_AUMENTO + '% l’anno.'" nota-sempre>
@@ -944,7 +944,7 @@ export function datoPrincipale(sezione) {
             etichetta: 'Luci esterne', icona: 'lampadina', colore: sl.accese.length ? GIALLO_LUCE : colore, copre: [],
             valore: sl.accese.length ? String(sl.accese.length) : 'Tutte spente', soloTesto: !sl.accese.length,
             unita: sl.accese.length ? (sl.accese.length === 1 ? 'accesa' : 'accese') + ' su ' + sl.luci.length : '',
-            quando: sl.ferma ? 'lettura ferma' : sl.letto ? 'letta alle ' + f.ora(sl.letto) : '', stato: sl.ferma ? 'attenzione' : '',
+            quando: sl.ferma ? 'lettura ferma' : sl.letto ? 'letta alle ' + f.ora(sl.letto) : '', stato: sl.ferma ? 'vecchio' : '',
             dettagli: sl.accese.length ? sl.accese.slice(0, 3).map(l => ({ etichetta: l.nome, valore: l.dal ? 'da ' + da(l) : 'accesa' }))
                 : [{ etichetta: 'Luci', valore: String(sl.luci.length) }],
             pagina: { nome: 'luci', id: sezione.id }

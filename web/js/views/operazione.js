@@ -345,7 +345,7 @@ const CambioAcqua = {
       <Gruppo titolo="Storico">
         <Riga v-if="!conclusi.length" titolo="Nessun processo registrato" class="secondario"/>
         <Riga v-for="p in (tutti ? conclusi : conclusi.slice(0, 1))" :key="p.id" :icona="p.tipo === 'svuotamento' ? 'giu' : 'su'"
-              :titolo="p.tipo === 'svuotamento' ? 'Svuotamento' : 'Riempimento'" :sottotitolo="f.data(p.inizio)"
+              :titolo="p.tipo === 'svuotamento' ? 'Svuotamento' : 'Riempimento'" :sottotitolo="f.dataBreve(p.inizio)"
               :valore="f.numero(analisiProcesso(p).variazione) + ' cm · ' + f.durata(analisiProcesso(p).durata)"
               freccia @click="apri({ nome: 'processo', id: p.id })"/>
         <RigaEspandi :totale="conclusi.length" v-model:aperto="tutti"/>

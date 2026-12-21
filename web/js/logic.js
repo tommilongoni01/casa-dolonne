@@ -1086,3 +1086,68 @@ export function sottotitoloContatto(c) {
 export function iniziali(c) {
     return nomeContatto(c).split(/\s+/).slice(0, 2).map(p => p[0] ?? '').join('').toUpperCase();
 }
+
+// ---------------------------------------------------------------------
+// Pompa di calore e sauna: dallo storico delle letture (caldaia_letture), in sola lettura
+// ---------------------------------------------------------------------
+const numeroLettura = (l, k) => { const v = Number(l?.valori?.[k]); return l?.valori?.[k] != null && isFinite(v) ? v : null; };
+const giornoLocale = momento => { const d = new Date(momento); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/// COP giorno per giorno: kWh di calore diviso kWh di luce, dall'ultima lettura di ogni giorno dei contatori
+/// giornalieri della macchina (pdc_kwh_th_oggi, pdc_kwh_el_oggi). Si saltano i giorni quasi senza consumi.
+/// letture: in ordine di momento. → [{ giorno, cop, el, th }]
+export function copGiornalieri(letture) {
+    const ultime = new Map();
+    for (const l of letture ?? []) {
+        if (numeroLettura(l, 'pdc_kwh_el_oggi') !== null && numeroLettura(l, 'pdc_kwh_th_oggi') !== null) ultime.set(giornoLocale(l.momento), l);
+    }
+    return [...ultime].map(([giorno, l]) => ({ giorno, el: numeroLettura(l, 'pdc_kwh_el_oggi'), th: numeroLettura(l, 'pdc_kwh_th_oggi') }))
+        .filter(g => g.el >= 0.5)
+        .map(g => ({ ...g, cop: g.th / g.el }))
+        .sort((a, b) => a.giorno.localeCompare(b.giorno));
+}
+
+/// Il COP cala se ieri (ultimo giorno completo) è sotto l'80% della media dei 14 giorni prima (servono almeno 5 giorni).
+export const CALO_COP = 0.8;
+export function caloCop(giorni, oggi = new Date()) {
+    const ieri = giornoLocale(new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate() - 1));
+    const g = giorni.find(x => x.giorno === ieri);
+    if (!g) return null;
+    const prima = giorni.filter(x => x.giorno < ieri).slice(-14);
+    if (prima.length < 5) return null;
+    const media = prima.reduce((t, x) => t + x.cop, 0) / prima.length;
+    return g.cop < media * CALO_COP ? { giorno: ieri, cop: g.cop, media, calo: 1 - g.cop / media } : null;
+}
+
+const saunaAccesa = l => /^(on|accesa|riscald)/i.test(l?.testi?.sauna_stato ?? '');
+/// Sessioni della sauna dallo storico: inizio (sauna_accesa_dal, se c'è, altrimenti la prima lettura accesa),
+/// fine (la prima lettura spenta; null se è ancora accesa), ore, temperatura massima e kWh stimati dalla potenza letta.
+/// letture: in ordine di momento. → dalla più recente
+export function sessioniSauna(letture) {
+    const sessioni = [];
+    let s = null;
+    for (const l of letture ?? []) {
+        if (saunaAccesa(l)) {
+            if (!s) {
+                // "Accesa dal" vale solo se è poco prima della prima lettura accesa (altrimenti è di una sessione precedente).
+                const dal = l.testi?.sauna_accesa_dal, prima = dal && new Date(l.momento) - new Date(dal);
+                s = { inizio: prima >= 0 && prima <= 3600000 ? dal : l.momento, fine: null, ultima: l.momento, temp: null, kw: [] };
+            }
+            s.ultima = l.momento;
+            const t = numeroLettura(l, 'sauna_temp'), kw = numeroLettura(l, 'sauna_kw');
+            if (t !== null) s.temp = Math.max(s.temp ?? t, t);
+            if (kw !== null) s.kw.push(kw);
+        } else if (s && l.testi?.sauna_stato) {
+            // Se tra l'ultima lettura accesa e quella spenta passa più di un'ora (letture mancanti), si chiude all'ultima accesa.
+            s.fine = new Date(l.momento) - new Date(s.ultima) > 3600000 ? s.ultima : l.momento;
+            sessioni.push(s);
+            s = null;
+        }
+    }
+    if (s) sessioni.push(s);
+    return sessioni.map(x => {
+        const ore = Math.max(0, ((x.fine ? new Date(x.fine) : new Date()) - new Date(x.inizio)) / 3600000);
+        const kw = x.kw.length ? x.kw.reduce((t, v) => t + v, 0) / x.kw.length : null;
+        return { inizio: x.inizio, fine: x.fine, ore, temp: x.temp, kwh: kw !== null ? kw * ore : null };
+    }).filter(x => x.ore >= 0.1).reverse();
+}

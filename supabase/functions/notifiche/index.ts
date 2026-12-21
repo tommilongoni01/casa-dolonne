@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { db } from './store.js';
-import { avvisi, kgSiloDallaCaldaia } from './logic.js';
+import { avvisi, kgSiloDallaCaldaia, copGiornalieri, caloCop } from './logic.js';
 
 const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
@@ -62,6 +62,17 @@ async function gelo(): Promise<Notifica | null> {
     } catch { return null; }
 }
 
+/// COP della pompa di calore in calo ieri rispetto ai giorni prima (dallo storico delle letture).
+async function copInCalo(): Promise<Notifica | null> {
+    const da = new Date(Date.now() - 16 * 86400000).toISOString();
+    const { data } = await admin.from('caldaia_letture').select('momento, valori').gte('momento', da).order('momento').limit(10000);
+    const c = caloCop(copGiornalieri(data ?? []));
+    if (!c) return null;
+    const n = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
+    return { chiave: 'cop-calo-' + c.giorno, titolo: 'Pompa di calore: COP in calo',
+             corpo: `Ieri ${n(c.cop)} contro una media di ${n(c.media)} (${Math.round(c.calo * 100)}% in meno)` };
+}
+
 async function caricaTutto() {
     for (const t of TABELLE) {
         const { data } = await admin.from(t).select('*').limit(10000);
@@ -114,6 +125,8 @@ Deno.serve(async (req) => {
                             corpo: [nomeSezione(a.sezione_id), a.dettaglio].filter(Boolean).join(' · ') }));
     const g = await gelo();
     if (g) attuali.push(g);
+    const cop = await copInCalo();
+    if (cop) attuali.push(cop);
     const { data: giaInviate } = await admin.from('notifiche_inviate').select('chiave, inviata');
     const inviate = new Set((giaInviate ?? []).map(r => r.chiave));
     const nuove = attuali.filter(n => !inviate.has(n.chiave));
