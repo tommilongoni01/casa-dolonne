@@ -216,7 +216,9 @@ function quandoRelativo(d) {
     if (giorni === -1) return 'ieri';
     if (giorni < 0) return `${-giorni} giorni fa`;
     if (giorni < 7) return `tra ${giorni} giorni`;
-    return new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' }).format(d);
+    // L'anno solo se non è quello in corso (es. "8 gen 2027").
+    const altroAnno = f.giorno(d).getFullYear() !== new Date().getFullYear();
+    return new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', ...(altroAnno ? { year: 'numeric' } : {}) }).format(f.giorno(d)).replace(/ /g, '\u00a0');
 }
 
 /// Riga in stile Promemoria: barra nel colore dell'impianto, icona, titolo, impianto e tempo.
@@ -247,6 +249,8 @@ const RigaProgramma = {
         },
         quando() {
             if (!this.voce.data) return '';
+            // Mai fatto: la data "da ieri" serve solo a farlo comparire, non è un vero ritardo.
+            if (this.voce.maiFatto) return 'da fare';
             const giorni = Math.round((f.giorno(this.voce.data) - f.giorno(new Date())) / GIORNO_MS);
             if (this.avviso && giorni < 0) return giorni === -1 ? 'da ieri' : `da ${-giorni} giorni`;
             return quandoRelativo(this.voce.data);
@@ -386,7 +390,7 @@ export const CostiPagina = {
             </div>
           </div>
           <div v-if="previsione" class="riepilogo-previsione">Previsione a fine {{ anno }}: <strong>{{ f.euro(previsione.totale) }}</strong>
-            ({{ f.euro(previsione.resto) }} ancora da spendere, in base agli anni scorsi)</div>
+            <template v-if="previsione.resto >= 1">({{ f.euro(previsione.resto) }} ancora da spendere, in base agli anni scorsi)</template></div>
         </div>
 
         <!-- Negli anni: barre impilate per tipo di spesa -->
@@ -1172,7 +1176,7 @@ export const ImpiantoPagina = {
             <span class="widget-testa"><Icona nome="carrello" :dimensione="15"/>Costi {{ anno }}<Icona nome="avanti" :dimensione="14" class="widget-freccia"/></span>
             <b v-conta="f.euro(costiImpianto)">{{ f.euro(costiImpianto) }}</b>
             <small v-if="confronto" :class="confronto.percento > 0.5 ? 'su' : confronto.percento < -0.5 ? 'giu' : ''">{{ testoConfronto }}</small>
-            <small v-else>Nessuna spesa da confrontare</small>
+            <small v-else>Niente da confrontare</small>
             <span v-if="anniBarre.some(a => a.totale > 0)" class="widget-barre" aria-hidden="true">
               <span v-for="a in anniBarre" :key="a.anno" class="widget-barra" :class="{ attuale: a.anno === anno }">
                 <i :style="{ height: a.altezza + '%' }"></i><em>{{ String(a.anno).slice(2) }}</em>
@@ -1180,13 +1184,13 @@ export const ImpiantoPagina = {
             </span>
           </button>
           <button v-if="r.prossima" type="button" class="widget" @click="apri(r.prossima.pagina)">
-            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima scadenza<Icona nome="avanti" :dimensione="14" class="widget-freccia"/></span>
+            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima<Icona nome="avanti" :dimensione="14" class="widget-freccia"/></span>
             <b>{{ maiuscola(r.prossima.quando) }}</b>
             <small>{{ r.prossima.titolo }}</small>
             <small class="widget-data">{{ f.data(r.prossima.data) }}</small>
           </button>
           <div v-else class="widget widget-vuoto">
-            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima scadenza</span>
+            <span class="widget-testa"><Icona nome="calendario" :dimensione="15"/>Prossima</span>
             <b>Nessuna</b>
             <small>Niente in programma</small>
           </div>
@@ -1194,7 +1198,7 @@ export const ImpiantoPagina = {
 
         <!-- Contratti -->
         <template v-if="contratti.length">
-          <div class="titolo-sezione"><h2>Contratti</h2><span>{{ contratti.length }}</span></div>
+          <div class="titolo-sezione"><h2>Contratti</h2><span v-if="contratti.length > 1">{{ contratti.length }}</span></div>
           <Gruppo class="gruppo-sezione">
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
           </Gruppo>
@@ -1210,7 +1214,7 @@ export const ImpiantoPagina = {
 
         <!-- Contatti: biglietti in fila con chiamata, WhatsApp ed email -->
         <template v-if="contatti.length">
-          <div class="titolo-sezione"><h2>Contatti</h2><span>{{ contatti.length }}</span></div>
+          <div class="titolo-sezione"><h2>Contatti</h2><span v-if="contatti.length > 1">{{ contatti.length }}</span></div>
           <div class="scaffale scaffale-contatti" :style="{ '--colore-impianto': colore }">
             <div v-for="c in contatti" :key="c.id" class="biglietto-contatto">
               <button type="button" class="biglietto-testa" @click="apri({ nome: 'contatto', id: c.id })">
@@ -1277,7 +1281,10 @@ export const ImpiantoPagina = {
         },
         /// Spesa degli ultimi quattro anni, per le barre del riquadro dei costi.
         anniBarre() {
-            const anni = [3, 2, 1, 0].map(n => this.anno - n).map(anno => ({ anno, totale: totale(vociCosto(anno).filter(this.filtroCosti)) }));
+            const tutti = [3, 2, 1, 0].map(n => this.anno - n).map(anno => ({ anno, totale: totale(vociCosto(anno).filter(this.filtroCosti)) }));
+            // Senza gli anni iniziali vuoti (prima che ci fossero dati): niente colonne vuote nel riquadro.
+            const primo = tutti.findIndex(a => a.totale > 0);
+            const anni = primo < 0 ? tutti : tutti.slice(Math.min(primo, tutti.length - 2));
             const massimo = Math.max(...anni.map(a => a.totale), 1);
             return anni.map(a => ({ ...a, altezza: a.totale > 0 ? Math.max(6, a.totale / massimo * 100) : 0 }));
         },
@@ -1307,6 +1314,7 @@ export const ImpiantoPagina = {
         whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },
         /// "da 3 giorni" per gli avvisi scaduti, "tra 5 giorni" per quelli in arrivo.
         quandoAvviso(a) {
+            if (a.maiFatto) return 'da fare';
             const giorni = Math.round((f.giorno(a.data) - f.giorno(new Date())) / GIORNO_MS);
             if (giorni < 0) return giorni === -1 ? 'da ieri' : `da ${-giorni} giorni`;
             return giorni === 0 ? 'oggi' : traQuanto(a.data);

@@ -5,7 +5,7 @@ const formatoUnDecimale = new Intl.NumberFormat('it-IT', { minimumFractionDigits
 
 export const euro = v => formatoEuro.format(Number(v) || 0);
 export const numero = v => formatoNumero.format(Number(v) || 0);
-export const quantita = (v, unita) => `${numero(v)} ${unita}`;
+export const quantita = (v, unita) => `${numero(v)}\u00a0${unita}`;   // spazio unificatore: numero e unità restano sulla stessa riga
 export const ph = v => (v === null || v === undefined || v === '') ? '–' : formatoUnDecimale.format(Number(v));
 
 /// Legge un numero scritto con la virgola o con il punto. Restituisce null se vuoto.
@@ -65,11 +65,20 @@ const fDataTabella = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: '
 const fOra = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' });
 const fDataOra = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export const data = v => v ? fData.format(giorno(v)) : '–';
-export const dataBreve = v => v ? fDataBreve.format(giorno(v)) : '–';
+// Spazi unificatori nelle date: "10 gen 2027" non si spezza a fine riga.
+const unisci = t => t.replace(/ /g, '\u00a0');
+export const data = v => v ? unisci(fData.format(giorno(v))) : '–';
+export const dataBreve = v => v ? unisci(fDataBreve.format(giorno(v))) : '–';
 export const dataTabella = v => v ? fDataTabella.format(giorno(v)) : '–';
 export const ora = v => v ? fOra.format(new Date(v)) : '–';
 export const dataOra = v => v ? fDataOra.format(new Date(v)) : '–';
+
+/// Preposizione articolata davanti a una data: "il 20 dic" ma "l’8 dic", "dall’11 gen", "dell’1 mar".
+export function art(prep, testo) {
+    if (!/^(1|8|11)(\D|$)/.test(String(testo))) return `${prep} ${testo}`;
+    const elisa = { il: 'l’', Il: 'L’', dal: 'dall’', Dal: 'Dall’', del: 'dell’', al: 'all’', nel: 'nell’' }[prep];
+    return elisa ? elisa + testo : `${prep} ${testo}`;
+}
 
 /// "1 h 20 min" a partire da millisecondi.
 export function durata(ms) {

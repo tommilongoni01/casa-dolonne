@@ -9,7 +9,7 @@ import {
     TIPI_OPERAZIONE, allarmi, tipologieDi, interventiDi, ultimoInterventoDi, prossimaScadenza,
     statoScadenza, statoChiusuraVoce, analisiProcesso, calcoliCarico, carichiOrdinati, svuotamentiOrdinati,
     prodottoDi, prodottiOperazione, operazioneDiProdotto, sezioneDi, nomeEsecuzione,
-    coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta, sottoScorta,
+    coloreImpianto, fornitoreContratto, lettureDeposito, analisiScorta,
     unitaScorta, quantitaScorta, movimentiDi, nomeBimestre, mesiBimestre, nomeMeseLungo, nomeMeseAnno, periodoBimestre, bolletteOrdinate, bollettaDi,
     dataBolletta, serieEnergia, sommaEnergia, altriCostiEnergia, pelletDallUltimoSvuotamento, consumoTraSvuotamenti, conAvvisoPeriodico, kgSiloDallaCaldaia, caloSilo, ultimoCaricoSilo, contrattoDiImpianto,
     prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, descriviStanze, stanzePerPiano
@@ -34,9 +34,10 @@ export const OperazionePagina = {
           </div>
         </Gruppo>
 
-        <Gruppo v-if="allarmiAttivi.length">
+        <!-- Componenti e chiusure mostrano la scadenza accanto a ogni voce: niente riquadro in alto che appare e sparisce -->
+        <Gruppo v-if="allarmiAttivi.length && !['filtri', 'chiusure'].includes(o.tipo)">
           <Riga v-for="a in allarmiAttivi" :key="a.id" icona="campana" :colore="a.stato === 'scaduta' ? 'var(--rosso)' : 'var(--arancione)'"
-                :titolo="a.stato === 'scaduta' ? a.titolo + ': da fare' : a.titolo + ': entro il ' + f.data(a.data)" :sottotitolo="a.dettaglio"/>
+                :titolo="a.stato === 'scaduta' ? a.titolo + ': da fare' : a.titolo + ': entro ' + f.art('il', f.data(a.data))" :sottotitolo="a.dettaglio"/>
         </Gruppo>
 
         <template v-if="!registro">
@@ -71,7 +72,8 @@ export const OperazionePagina = {
 
           <!-- Altre operazioni specifiche (misure pH, cambio acqua, cenere) -->
           <template v-if="['ph', 'cambioAcqua', 'cenere'].includes(o.tipo)">
-            <h2 class="sezione-operazione">{{ usaProdotti ? 'Altre operazioni' : 'Registro' }}</h2>
+            <!-- pH e cenere hanno già i loro titoli: niente intestazione doppia -->
+            <h2 v-if="o.tipo === 'cambioAcqua'" class="sezione-operazione">{{ usaProdotti ? 'Altre operazioni' : 'Registro' }}</h2>
             <MisurePH v-if="o.tipo === 'ph'"/>
             <CambioAcqua v-if="o.tipo === 'cambioAcqua'"/>
             <Cenere v-if="o.tipo === 'cenere'"/>
@@ -219,7 +221,7 @@ export const NotificheOperazione = {
             if (this.o.tipo === 'storico') return "Ogni tipologia ha la sua scadenza, calcolata dall'ultimo intervento dello stesso tipo. Tocca il nome per rinominarla. Con 0 mesi non c'è avviso.";
             if (this.periodico) {
                 const scorta = this.prodotti.length ? ' Scorta minima: segnala quando la giacenza scende sotto la soglia.' : '';
-                return `Avviso periodico: ricorda di ripetere l'operazione N giorni dopo l'ultimo ${this.nomeConsumo}.${scorta}`;
+                return `Avviso periodico: ricorda di ripetere l’operazione dopo i giorni indicati dall’ultimo ${this.nomeConsumo}.${scorta}`;
             }
             if (this.prodotti.length) return 'Scorta minima: segnala quando la giacenza scende sotto la soglia.';
             return '';
@@ -551,7 +553,7 @@ const Pellet = {
     props: { operazione: Object },
     template: `
       <p v-if="!prodotto" class="gruppo-nota">Collega il prodotto Pellet dal magazzino per registrare i carichi con “Acquisto”.</p>
-      <div v-else class="titolo-sezione"><h2>Registro carichi</h2><span v-if="carichi.length">{{ carichi.length === 1 ? '1 carico' : carichi.length + ' carichi' }}</span></div>
+      <h2 v-else class="sezione-operazione">Registro carichi<template v-if="carichi.length"> · {{ carichi.length === 1 ? '1 carico' : carichi.length + ' carichi' }}</template></h2>
       <Azioni v-if="prodotto && puoModificare()" :voci="[{ id: 'acquisto', nome: 'Nuovo carico', icona: 'carrello' }]" @scegli="acquisto = true"/>
       <Gruppo v-if="carichi.length" class="gruppo-sezione" nota="Tocca una riga per modificarla">
         <div class="tabella-scorri">
@@ -707,7 +709,7 @@ export const DepositoPellet = {
             const kg = caloSilo(this.prodotto, da);
             if (kg === null) return null;
             const giorni = Math.floor((Date.now() - da) / 86400000);
-            return { kg, testo: [`carico del ${f.dataBreve(salto ? salto.momento.slice(0, 10) : this.carico.data)}`,
+            return { kg, testo: [`carico ${f.art('del', f.dataBreve(salto ? salto.momento.slice(0, 10) : this.carico.data))}`,
                                  giorni === 1 ? '1 giorno' : `${giorni} giorni`,
                                  giorni >= 1 ? `circa ${f.numero(Math.round(kg / giorni))} kg al giorno` : ''].filter(Boolean).join(' · ') };
         },
@@ -833,6 +835,7 @@ const Cenere = {
 const Chiusure = {
     props: { operazione: Object },
     template: `
+      <h2 class="sezione-operazione">Voci</h2>
       <Gruppo :nota="voci.length ? 'Tocca una voce per spuntarla (fatta oggi). A destra la data entro cui farla ogni anno: l’avviso arriva un mese prima.' : ''">
         <Riga v-if="!voci.length" titolo="Nessuna voce" class="secondario"/>
         <div v-for="v in voci" :key="v.t.id" class="riga riga-chiusura">
@@ -843,14 +846,15 @@ const Chiusure = {
               <span class="riga-sottotitolo" :class="'stato-' + v.stato">{{ v.testo }}</span>
             </span>
           </button>
-          <button type="button" class="pulsante-entro" :disabled="!puoModificare()" @click="entro = { t: v.t, data: v.t.entro ?? null }" :class="'stato-' + v.stato"
+          <button type="button" class="pulsante-entro" :disabled="!puoModificare()" @click="entro = { t: v.t, data: v.t.entro ?? null }" :class="v.t.entro ? 'stato-' + v.stato : 'senza-data'"
                   :aria-label="'Entro ' + (v.t.entro ? giornoMese(v.t.entro) : 'nessuna data') + ': cambia la data per ' + v.t.nome">
-            <small>entro</small>{{ v.t.entro ? giornoMese(v.t.entro) : 'scegli' }}
+            <small>entro</small>{{ v.t.entro ? giornoMese(v.t.entro) : '–' }}
           </button>
         </div>
       </Gruppo>
-      <Foglio v-if="entro" :titolo="entro.t.nome" :conferma-disabilitata="!entro.data" @annulla="entro = null" @conferma="salvaEntro">
-        <Gruppo nota="Ogni anno va fatta entro questo giorno (conta solo giorno e mese): l’avviso arriva un mese prima.">
+      <Foglio v-if="entro" titolo="Entro quando" :conferma-disabilitata="!entro.data" @annulla="entro = null" @conferma="salvaEntro">
+        <Gruppo nota="Ogni anno va fatta entro questo giorno: conta solo giorno e mese, l’anno si rinnova da solo. L’avviso arriva un mese prima.">
+          <Riga titolo="Voce" :valore="entro.t.nome"/>
           <CampoData v-model="entro.data" etichetta="Entro il"/>
         </Gruppo>
         <Gruppo v-if="entro.t.entro"><Riga distruttiva titolo="Togli la data (ogni 12 mesi dall’ultima volta)" @click="salvaEntro(null)"/></Gruppo>
@@ -861,8 +865,8 @@ const Chiusure = {
             return tipologieDi(this.operazione).map(t => {
                 const c = statoChiusuraVoce(t), stato = statoScadenza(c.prossima, 30), fatta = !!c.ultima && stato === 'ok';
                 const entro = f.dataBreve(f.isoGiorno(c.prossima));
-                const testo = fatta ? `Fatto il ${f.dataBreve(c.ultima)} · prossima entro il ${entro}`
-                    : c.ultima ? `Da rifare entro il ${entro} · l'ultima il ${f.dataBreve(c.ultima)}` : t.entro ? `Da fare entro il ${entro}` : 'Da fare';
+                const testo = fatta ? `Fatto ${f.art('il', f.dataBreve(c.ultima))} · prossima entro ${f.art('il', entro)}`
+                    : c.ultima ? `Da rifare entro ${f.art('il', entro)} · l'ultima ${f.art('il', f.dataBreve(c.ultima))}` : t.entro ? `Da fare entro ${f.art('il', entro)}` : 'Da fare';
                 return { t, c, stato: fatta ? 'ok' : stato, fatta, testo };
             });
         }
@@ -878,7 +882,7 @@ const Chiusure = {
         async tocca(v) {
             if (v.fatta) {
                 const i = ultimoInterventoDi(v.t);
-                if (i && confirm(`Togliere la spunta del ${f.data(i.data)}?`)) await elimina('interventi', i.id);
+                if (i && confirm(`Togliere la spunta ${f.art('del', f.data(i.data))}?`)) await elimina('interventi', i.id);
                 return;
             }
             await salva('interventi', { operazione_id: this.operazione.id, tipologia_id: v.t.id, data: f.oggiISO(), eseguito_da: 'proprio',
@@ -1233,7 +1237,7 @@ const Storico = {
         sottotitolo(t) {
             const periodicita = t.mesi_avviso ? (t.mesi_avviso % 12 === 0 ? (t.mesi_avviso === 12 ? 'Ogni anno' : `Ogni ${t.mesi_avviso / 12} anni`) : `Ogni ${t.mesi_avviso} mesi`) : 'Nessun avviso';
             const ultimo = ultimoInterventoDi(t);
-            return `${periodicita} · ${ultimo ? 'ultima il ' + f.dataBreve(ultimo.data) : 'nessun intervento registrato'}`;
+            return `${periodicita} · ${ultimo ? 'ultima ' + f.art('il', f.dataBreve(ultimo.data)) : 'nessun intervento registrato'}`;
         },
         nomeTipologia(i) { return db.tipologie.find(t => t.id === i.tipologia_id)?.nome ?? ''; },
         /// "Termoidraulica Rossi · da contratto · cambio filtri"

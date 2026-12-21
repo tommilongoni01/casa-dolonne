@@ -1,7 +1,7 @@
 // Logica dell'app (calcoli su scorte, allarmi, stato della casa), indipendente dall'interfaccia.
 import { db, stato, puoModificare } from './store.js';
 import { COLORE_SEZIONE } from './icone.js';
-import { giorno, aggiungiGiorni, aggiungiMesi, giorniTra, giorniTrascorsi, quantita } from './format.js';
+import { giorno, aggiungiGiorni, aggiungiMesi, giorniTra, giorniTrascorsi, quantita, data as dataLunga, art } from './format.js';
 
 // ---------------------------------------------------------------------
 // Tipi e categorie
@@ -30,11 +30,18 @@ export const coloreImpianto = sezioneId => COLORE_SEZIONE[db.sezioni.find(s => s
 /// Impianto speciale "Manutenzioni Generali": lavori della casa non legati a un impianto, divisi per categoria.
 export const eGenerale = sezione => sezione?.speciale === 'generale';
 
-export const nomeMovimento = (tipo, categoria) => ({
-    acquisto: 'Acquisto',
-    consumo: ['ossigeno', 'ph', 'flocculante'].includes(categoria) ? 'Riempimento' : 'Consumo',
-    rettifica: 'Rettifica giacenza'
-})[tipo];
+/// Nome del movimento. Il secondo argomento è la categoria oppure il prodotto stesso
+/// (così il prodotto del dosatore polifosfati diventa "Carica", come nella scheda del componente).
+export function nomeMovimento(tipo, categoriaOProdotto) {
+    const p = categoriaOProdotto && typeof categoriaOProdotto === 'object' ? categoriaOProdotto : null;
+    const categoria = p ? p.categoria : categoriaOProdotto;
+    const dosatore = p && db.tipologie.some(t => t.tipo === 'dosatore' && t.prodotto_id === p.id);
+    return {
+        acquisto: 'Acquisto',
+        consumo: dosatore ? 'Carica' : categoria === 'ossigeno' ? 'Riempimento' : ['ph', 'flocculante'].includes(categoria) ? 'Utilizzo' : 'Consumo',
+        rettifica: 'Rettifica giacenza'
+    }[tipo];
+}
 
 // ---------------------------------------------------------------------
 // Scadenze
@@ -474,7 +481,6 @@ export function nomeEsecuzione(operazione) {
 // Acqua (contatori e bollette) e filtri
 // ---------------------------------------------------------------------
 export const contatoriDi = o => (db.contatori ?? []).filter(c => c.operazione_id === o.id).sort((a, b) => a.ordine - b.ordine);
-export const operazioneAcqua = () => db.operazioni.find(o => o.tipo === 'acqua') ?? null;
 /// Letture di un contatore dalla più recente, ognuna con il consumo dalla lettura precedente (m³) e i giorni trascorsi.
 export function lettureContatore(c) {
     const l = (db.letture_contatori ?? []).filter(x => x.contatore_id === c.id).sort((a, b) => a.data.localeCompare(b.data));
@@ -574,7 +580,7 @@ export function allarmi(operazione) {
             const giorni = c.ultima ? giorniTrascorsi(c.ultima) : null;
             elenco.push({ id: 'filtro-' + t.id, data: c.prossima, preavviso: 14, titolo: `${c.dosatore ? 'Carica' : 'Pulizia'} ${t.nome}`,
                 dettaglio: c.ultima ? `${c.dosatore ? 'Ultima carica' : 'Ultima pulitura'} ${giorni} giorni fa`
-                    : c.dosatore ? 'Mai caricato: segna l’ultima carica' : 'Mai pulito: segna l’ultima pulitura' });
+                    : c.dosatore ? 'Mai caricato: segna l’ultima carica' : 'Mai pulito: segna l’ultima pulitura', maiFatto: !c.ultima });
         }
     }
     // Chiusure (es. invernali): ogni voce si spunta una volta l'anno (mesi_avviso), con l'avviso un mese prima.
@@ -582,8 +588,8 @@ export function allarmi(operazione) {
         for (const t of tipologieDi(operazione)) {
             const c = statoChiusuraVoce(t);
             if (c.prossima) elenco.push({ id: 'chiusura-' + t.id, data: c.prossima, preavviso: 30, titolo: t.nome,
-                dettaglio: c.ultima ? `Fatto l'ultima volta il ${giorno(c.ultima).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}`
-                    : t.entro ? `Entro il ${c.prossima.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Mai segnato' });
+                dettaglio: c.ultima ? `Fatto l’ultima volta ${art('il', dataLunga(c.ultima))}`
+                    : t.entro ? `Entro ${art('il', dataLunga(c.prossima))}` : 'Mai segnato', maiFatto: !c.ultima && !t.entro });
         }
     }
     // Acqua: lettura di ogni contatore dopo i mesi del suo promemoria (dall'ultima lettura).
@@ -630,7 +636,7 @@ export function avvisi({ sezione = null } = {}) {
             if (a.stato === 'ok') continue;
             elenco.push({
                 id: `op-${o.id}-${a.id}`, gravita: a.stato === 'scaduta' ? 'scaduto' : 'inScadenza',
-                icona: iconaOperazione(o), titolo: a.titolo, dettaglio: a.dettaglio,
+                icona: iconaOperazione(o), titolo: a.titolo, dettaglio: a.dettaglio, maiFatto: a.maiFatto,
                 data: a.data, sezione_id: o.sezione_id, pagina: { nome: 'operazione', id: o.id }
             });
         }
@@ -664,7 +670,7 @@ export function avvisi({ sezione = null } = {}) {
         for (const [i, e] of (db.caldaia_stato?.[0]?.errori ?? []).entries()) {
             elenco.push({
                 id: `caldaia-${i}`, gravita: e.priorita === 'Errore' ? 'scaduto' : 'inScadenza', icona: 'avviso',
-                titolo: e.messaggio || 'Avviso della caldaia', dettaglio: `Pannello caldaia · ${e.blocco ?? ''}`.trim(),
+                titolo: e.messaggio || 'Avviso della caldaia', dettaglio: e.blocco && !/^caldaia$/i.test(e.blocco.trim()) ? `Pannello · ${e.blocco}` : 'Pannello caldaia',   // senza ripetere "Caldaia"
                 data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id },
                 descrizione: e.testo || '', quando: e.quando || ''
             });
@@ -767,7 +773,10 @@ export function previsioneAnno(filtro = () => true) {
     if (!anniPrima.length) return null;
     const resto = anniPrima.map(a => totale(vociCosto(a).filter(filtro).filter(v => v.tipo !== 'contratti' && v.data && v.data.slice(5) > meseOggi)))
         .reduce((t, x) => t + x, 0) / anniPrima.length;
-    return { totale: fatto + resto, fatto, resto };
+    // Spese già registrate con data futura (es. bolletta di nov–dic): la previsione non può stare sotto a quanto già segnato.
+    const registrato = totale(correnti);
+    const stima = Math.max(fatto + resto, registrato);
+    return { totale: stima, fatto: registrato, resto: stima - registrato };
 }
 
 /// Contratti che crescono: costo del primo anno, dell'anno in corso e aumento medio annuo.

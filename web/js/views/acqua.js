@@ -1,7 +1,7 @@
 // Impianto idraulico: Componenti (filtri da pulire e dosatore da caricare, con i promemoria)
 // e Acqua (contatori letti ogni 6 mesi con foto da inviare, consumi per semestre e bollette).
 import { db, stato, salva, elimina, caricaFile, puoModificare, urlFile } from '../store.js';
-import { apri, indietro } from '../nav.js';
+import { apri } from '../nav.js';
 import { riduciFoto } from './manuale.js';
 import { apriAllegato } from '../components.js';
 import * as f from '../format.js';
@@ -10,7 +10,7 @@ import {
 } from '../logic.js';
 
 /// "1.234,5 m³"
-export const m3 = v => f.numero(Math.round(Number(v) * 100) / 100) + ' m³';
+export const m3 = v => f.numero(Math.round(Number(v) * 100) / 100) + '\u00a0m³';
 /// "Sanitaria", "Giardino": il nome del contatore senza "Contatore H2O".
 export const nomeBreve = c => { const n = (c?.nome ?? '').replace(/^contatore\s*(h2o|acqua)?\s*/i, '').trim(); return n ? n.charAt(0).toUpperCase() + n.slice(1) : c?.nome ?? ''; };
 const ogniMesi = n => !n ? 'Nessun promemoria' : n % 12 === 0 ? (n === 12 ? 'Ogni anno' : `Ogni ${n / 12} anni`) : n === 1 ? 'Ogni mese' : `Ogni ${n} mesi`;
@@ -21,7 +21,7 @@ const isoDi = d => f.isoGiorno(d);
 function scadenza(data) {
     if (!data) return { stato: '', testo: '' };
     const s = statoScadenza(data, 14), g = f.dataBreve(isoDi(data));
-    return { stato: s, testo: s === 'scaduta' ? `Da fare dal ${g}` : s === 'inScadenza' ? `Entro il ${g}` : `Prossima il ${g}` };
+    return { stato: s, testo: s === 'scaduta' ? `Da fare ${f.art('dal', g)}` : s === 'inScadenza' ? `Entro ${f.art('il', g)}` : `Prossima ${f.art('il', g)}` };
 }
 
 /// Elenco dei familiari per "Chi l'ha fatto".
@@ -103,7 +103,7 @@ export const Componenti = {
             </button>
           </div>
           <div class="comp-righe">
-            <span>{{ s(t).ultima ? (s(t).dosatore ? 'Caricato il ' : 'Pulito il ') + f.dataBreve(s(t).ultima) : (s(t).dosatore ? 'Mai caricato' : 'Mai pulito') }}</span>
+            <span>{{ s(t).ultima ? (s(t).dosatore ? 'Caricato ' : 'Pulito ') + f.art('il', f.dataBreve(s(t).ultima)) : (s(t).dosatore ? 'Mai caricato' : 'Mai pulito') }}</span>
             <span v-if="s(t).testo" class="comp-prossima">{{ s(t).testo }}</span>
           </div>
           <!-- Promemoria del componente, qui accanto invece che in fondo alla pagina -->
@@ -132,7 +132,8 @@ export const Componenti = {
       </Gruppo>
 
       <PuliziaFoglio v-if="pulitura" :filtro="pulitura.t" :intervento="pulitura.voce" @chiudi="pulitura = null"/>
-      <MovimentoFoglio v-if="carica" :prodotto-iniziale="carica.prodotto" tipo="consumo" :movimento="carica.voce" @chiudi="carica = null"/>
+      <MovimentoFoglio v-if="carica" :prodotto-iniziale="carica.prodotto" tipo="consumo" :movimento="carica.voce" @chiudi="carica = null"
+                       titolo="Carica del dosatore" testo="Quanto prodotto hai aggiunto nel dosatore: si toglie dalla scorta e serve a stimare quando ricaricarlo."/>
       <Foglio v-if="scegli" :titolo="scegli.t.nome" :conferma-disabilitata="!scegli.prodotto_id || !(scegli.capienza > 0)" @annulla="scegli = null" @conferma="salvaProdotto">
         <Gruppo nota="Il prodotto del magazzino con cui si carica il dosatore: ogni carica è un consumo di quel prodotto, così la giacenza resta giusta.">
           <CampoScelta v-model="scegli.prodotto_id" etichetta="Prodotto" :opzioni="prodotti"/>
@@ -245,7 +246,7 @@ const LivelloDosatore = {
         etichette() {
             const t = [[this.da + 5 * 86400000, 'start'], [+f.giorno(this.oggi), 'middle'], [this.a - 5 * 86400000, 'end']];
             return t.map(([ms, ancora], i) => ({ x: this.xMs(ms), ancora, testo: i === 1 ? 'oggi' : f.giornoMese(new Date(ms)) }))
-                .filter((e, i, tutte) => i !== 1 || (e.x - tutte[0].x > 40 && tutte[2].x - e.x > 40));
+                .filter((e, i, tutte) => i !== 1 || (e.x - tutte[0].x > 64 && tutte[2].x - e.x > 64));
         },
         descrizione() {
             return `Livello del dosatore: ${this.stima.cariche.length} cariche` + (this.stima.livello !== null ? `, adesso circa ${this.kg(this.stima.livello)}` : '');
@@ -338,7 +339,7 @@ export const Acqua = {
                 @click="apri({ nome: 'contatore', id: c.id })">
           <span class="sc-testa"><span class="sc-icona"><Icona nome="goccia" :dimensione="15"/></span><b>{{ nomeBreve(c) }}</b><Icona nome="avanti" :dimensione="14" class="sc-freccia"/></span>
           <span class="sc-valore"><b>{{ ultima(c) ? f.numero(ultima(c).valore) : '–' }}</b><small>m³</small></span>
-          <small>{{ ultima(c) ? 'Letto il ' + f.dataBreve(ultima(c).data) : 'Nessuna lettura' }}</small>
+          <small>{{ ultima(c) ? 'Letto ' + f.art('il', f.dataBreve(ultima(c).data)) : 'Nessuna lettura' }}</small>
           <small v-if="ultima(c) && ultima(c).consumo !== null">+{{ m3(ultima(c).consumo) }} in {{ ultima(c).giorni }} giorni</small>
           <small v-if="sc(c).testo" class="sc-prossima">{{ sc(c).testo }}</small>
         </button>
@@ -404,7 +405,7 @@ export const ContatorePagina = {
           <span class="sc-icona grande"><Icona nome="goccia" :dimensione="26"/></span>
           <div>
             <h2>{{ ultima ? m3(ultima.valore) : 'Nessuna lettura' }}</h2>
-            <p>{{ ultima ? 'Letto il ' + f.data(ultima.data) + (ultima.consumo !== null ? ' · +' + m3(ultima.consumo) + ' in ' + ultima.giorni + ' giorni' : '') : 'Segna il primo valore del contatore.' }}</p>
+            <p>{{ ultima ? 'Letto ' + f.art('il', f.data(ultima.data)) + (ultima.consumo !== null ? ' · +' + m3(ultima.consumo) + ' in ' + ultima.giorni + ' giorni' : '') : 'Segna il primo valore del contatore.' }}</p>
             <p v-if="sc.testo" class="contatore-prossima" :class="'stato-' + sc.stato">{{ sc.testo }}</p>
           </div>
         </div>
@@ -470,7 +471,7 @@ export const ContatorePagina = {
         /// Un periodo per lettura (dalla seconda), dal più vecchio: m³ consumati e giorni.
         periodi() {
             return this.letture.filter(l => l.consumo !== null).reverse()
-                .map(l => ({ chiave: l.id, etichetta: f.dataBreve(l.data).replace(/ \d{4}$/, ''), valore: Math.max(0, l.consumo), giorni: l.giorni }));
+                .map(l => ({ chiave: l.id, etichetta: f.dataBreve(l.data).replace(/\s\d{4}$/, ''), valore: Math.max(0, l.consumo), giorni: l.giorni }));
         },
         /// m³ al giorno su tutti i periodi.
         mediaGiorno() {
@@ -546,7 +547,7 @@ const LetturaContatoreFoglio = {
             finally { this.caricamento = false; e.target.value = ''; }
         },
         invia() {
-            const testo = `${this.contatore?.nome ?? 'Contatore'}: ${this.b.valore !== null ? m3(this.b.valore) : ''} il ${f.data(this.b.data)}`;
+            const testo = `${this.contatore?.nome ?? 'Contatore'}: ${this.b.valore !== null ? m3(this.b.valore) : ''} ${f.art('il', f.data(this.b.data))}`;
             inviaFoto(this.b.allegati, testo);
         },
         async salvaLettura() {

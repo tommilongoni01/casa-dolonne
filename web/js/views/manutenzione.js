@@ -6,7 +6,7 @@ import * as f from '../format.js';
 import {
     avvisi, operazioniDi, analisiScorta, sottoScorta,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
-    ultimoRiempimento, interventiDi, tipologieDi, ultimoInterventoDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
+    ultimoRiempimento, interventiDi, tipologieDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
     calcoliAcquisto, fornitoriDi, nomeUnita, prezzoProdotto,
     conAvviso, costoContratto, costoAnnuoContratto, scadenzaContratto, mesiContratto, fornitoreContratto, quantitaScorta,
@@ -66,13 +66,13 @@ export function riassuntoImpianto(sezione) {
         ok: 'In regola'
     }[stato];
     const dati = operazioni.map(datoChiave).filter(Boolean);
-    // Prossima scadenza non ancora in allarme, con l'operazione da aprire.
-    const future = operazioni.flatMap(o => allarmi(o).filter(a => a.stato === 'ok' && a.data)
+    // Prossima scadenza non ancora passata (anche se già in avviso), con l'operazione da aprire.
+    const future = operazioni.flatMap(o => allarmi(o).filter(a => a.stato !== 'scaduta' && a.data)
         .map(a => ({ titolo: a.titolo, data: a.data, pagina: { nome: 'operazione', id: o.id } })));
-    // Anche i contratti dell'impianto che scadono più avanti (quelli vicini sono già negli avvisi).
+    // Anche i contratti dell'impianto che non sono ancora scaduti.
     for (const c of db.contratti.filter(c => contrattoDiImpianto(c, sezione.id) && conAvviso(c))) {
         const data = scadenzaContratto(c);
-        if (data && statoScadenza(data, c.preavviso_giorni) === 'ok') future.push({ titolo: c.titolo, data, pagina: { nome: 'contratto', id: c.id } });
+        if (data && statoScadenza(data, c.preavviso_giorni) !== 'scaduta') future.push({ titolo: c.titolo, data, pagina: { nome: 'contratto', id: c.id } });
     }
     const p = future.sort((a, b) => a.data - b.data)[0];
     const prossima = p ? { titolo: p.titolo.replace(` · ${sezione.nome}`, '').replace(` ${sezione.nome}`, ''), data: p.data,
@@ -167,12 +167,12 @@ export function riepilogoOperazione(o) {
             const inCorso = db.processi_acqua.find(p => !p.fine);
             const ultimo = db.processi_acqua.slice().sort((a, b) => b.inizio.localeCompare(a.inizio))[0];
             if (inCorso) parti.push(`${inCorso.tipo === 'svuotamento' ? 'Svuotamento' : 'Riempimento'} in corso`);
-            else if (ultimo) parti.push(`Ultimo il ${f.dataBreve(ultimo.inizio)}`);
+            else if (ultimo) parti.push(`Ultimo ${f.art('il', f.dataBreve(ultimo.inizio))}`);
             break;
         }
         case 'pellet': {
             const ultimo = carichiOrdinati()[0];
-            if (ultimo) parti.push(`Ultimo carico il ${f.dataBreve(ultimo.data)} · ${f.quantita(ultimo.quantita, 'q')}`);
+            if (ultimo) parti.push(`Ultimo carico ${f.art('il', f.dataBreve(ultimo.data))} · ${f.quantita(ultimo.quantita, 'q')}`);
             break;
         }
         case 'cenere': {
@@ -195,7 +195,7 @@ export function riepilogoOperazione(o) {
         }
         case 'storico': {
             const ultimo = interventiDi(o)[0];
-            parti.push(ultimo ? `Ultima il ${f.dataBreve(ultimo.data)}` : 'Nessuna manutenzione registrata');
+            parti.push(ultimo ? `Ultima ${f.art('il', f.dataBreve(ultimo.data))}` : 'Nessuna manutenzione registrata');
             break;
         }
         case 'chiusure': {
@@ -211,7 +211,7 @@ export function riepilogoOperazione(o) {
         }
         case 'acqua': {
             const ultime = contatoriDi(o).map(c => lettureContatore(c)[0]).filter(Boolean).sort((a, b) => b.data.localeCompare(a.data));
-            parti.push(ultime.length ? `Letto il ${f.dataBreve(ultime[0].data)}` : 'Nessuna lettura');
+            parti.push(ultime.length ? `Letto ${f.art('il', f.dataBreve(ultime[0].data))}` : 'Nessuna lettura');
             const b = bolletteAcqua().find(b => b.operazione_id === o.id);
             if (b?.importo != null) parti.push(`bolletta ${f.euro(b.importo)}`);
             break;
@@ -635,7 +635,8 @@ export const SezioniScorta = {
     props: { prodotto: Object, conGrafici: Boolean,
              senzaAndamenti: Boolean },   // senza i grafici di giacenza e consumi (es. il dosatore ha il suo grafico del livello)
     template: `
-      <Gruppo titolo="Scorta">
+      <!-- Il titolo serve solo dove la pagina non ha già "Gestione scorte" sopra -->
+      <Gruppo :titolo="senzaAndamenti ? 'Scorta del prodotto' : ''">
         <div class="valore-grande">
           <div class="etichetta">Giacenza attuale</div>
           <div class="numero" :class="{ rosso: basso }">{{ f.quantita(a.giacenza, prodotto.unita) }}</div>
@@ -658,15 +659,15 @@ export const SezioniScorta = {
         <Grafico :serie="[{ nome: 'Prezzo', colore: 'var(--verde)', punti: prezzi }]" :formato-y="v => f.numero(v) + ' €'" valori/>
       </Gruppo>
       <!-- Consumi degli ultimi 12 mesi a barre, con accanto (più chiaro) lo stesso mese dell'anno prima -->
-      <Gruppo v-if="conGrafici && !senzaAndamenti && numeroConsumi > 1" :titolo="nomeMovimento('consumo', prodotto.categoria) + ' negli ultimi 12 mesi'"
+      <Gruppo v-if="conGrafici && !senzaAndamenti && numeroConsumi > 1" :titolo="nomeMovimento('consumo', prodotto) + ' negli ultimi 12 mesi'"
               :nota="notaConsumi" nota-sempre>
         <Barre :voci="consumiMensili" colore="var(--arancione)" :formato="v => f.numero(v)" nome="Ultimi 12 mesi" nome-confronto="Anno prima"/>
       </Gruppo>
-      <Gruppo :titolo="'Acquisti e ' + nomeMovimento('consumo', prodotto.categoria).toLowerCase()">
+      <Gruppo :titolo="'Acquisti e ' + nomeMovimento('consumo', prodotto).toLowerCase()">
         <Riga v-if="!movimenti.length" titolo="Nessun movimento registrato" class="secondario"/>
-        <RigaScorrevole v-for="m in (tutti ? movimenti : movimenti.slice(0, 1))" :key="m.id" tabella="movimenti" :id="m.id" cosa="il movimento" @modifica="movimento = { tipo: m.tipo, voce: m }">
+        <RigaScorrevole v-for="m in (tutti ? movimenti : movimenti.slice(0, 3))" :key="m.id" tabella="movimenti" :id="m.id" cosa="il movimento" @modifica="movimento = { tipo: m.tipo, voce: m }">
           <Riga :icona="icona(m.tipo)" :colore="colore(m.tipo)"
-              :titolo="nomeMovimento(m.tipo, prodotto.categoria)" :sottotitolo="sottotitolo(m)"
+              :titolo="nomeMovimento(m.tipo, prodotto)" :sottotitolo="sottotitolo(m)"
               @click="puoModificare() && (movimento = { tipo: m.tipo, voce: m })">
           <template #fine>
             <span class="riga-valore">{{ segno(m.tipo) }}{{ f.quantita(m.quantita, prodotto.unita) }}<br v-if="m.costo">
@@ -674,7 +675,7 @@ export const SezioniScorta = {
           </template>
         </Riga>
         </RigaScorrevole>
-        <RigaEspandi :totale="movimenti.length" v-model:aperto="tutti"/>
+        <RigaEspandi :totale="movimenti.length" :mostrati="3" v-model:aperto="tutti"/>
       </Gruppo>
       <MovimentoFoglio v-if="movimento" :prodotto-iniziale="prodotto" :tipo="movimento.tipo" :movimento="movimento.voce" @chiudi="movimento = null"/>`,
     data() { return { movimento: null, tutti: false }; },
@@ -713,7 +714,7 @@ export const SezioniScorta = {
         azioni() {
             return [
                 { id: 'acquisto', nome: 'Acquisto', icona: 'carrello' },
-                { id: 'consumo', nome: nomeMovimento('consumo', this.prodotto.categoria), icona: 'meno' },
+                { id: 'consumo', nome: nomeMovimento('consumo', this.prodotto), icona: 'meno' },
                 { id: 'rettifica', nome: 'Rettifica giacenza', icona: 'lista' }
             ];
         }
@@ -768,12 +769,13 @@ export const schedeDi = prodotto => db.documenti.filter(d => d.prodotto_id === p
 export const MovimentoFoglio = {
     // prodottoIniziale: prodotto da cui si apre il foglio. Per un movimento nuovo si può scegliere un altro prodotto
     // della stessa operazione (es. pH- / pH+): unità, confezioni, prezzi, IVA e fornitori si aggiornano in base alla scelta.
-    props: { prodottoIniziale: Object, tipo: String, movimento: Object },
+    // titolo e testo: facoltativi, per chi apre il foglio da un contesto preciso (es. carica del dosatore).
+    props: { prodottoIniziale: Object, tipo: String, movimento: Object, titolo: String, testo: String },
     emits: ['chiudi'],
     template: `
-      <Foglio :titolo="nomeMovimento(tipo, prodotto.categoria)" :conferma-disabilitata="!(quantitaFinale > 0) && tipo !== 'rettifica'"
+      <Foglio :titolo="titolo || nomeMovimento(tipo, prodotto)" :conferma-disabilitata="!(quantitaFinale > 0) && tipo !== 'rettifica'"
               @annulla="$emit('chiudi')" @conferma="salvaMovimento">
-        <Gruppo :nota="nota">
+        <Gruppo>
           <CampoScelta v-if="!movimento && opzioniProdotto.length > 1" v-model="sceltoId" etichetta="Prodotto" :opzioni="opzioniProdotto"/>
           <Riga v-else titolo="Prodotto" :valore="prodotto.nome + (prodotto.codice ? ' · ' + prodotto.codice : '')"/>
           <CampoData v-model="b.data" etichetta="Data"/>
@@ -782,7 +784,8 @@ export const MovimentoFoglio = {
             <CampoTesto v-if="opzioniFornitori.length <= 1 || b.fornitore === ALTRO" v-model="b.fornitoreLibero" etichetta="Fornitore" segnaposto="Nome fornitore"/>
           </template>
         </Gruppo>
-        <Gruppo :nota="notaQuantita">
+        <!-- La spiegazione parla della quantità: sta sotto il suo campo -->
+        <Gruppo :nota="[nota, notaQuantita].filter(Boolean).join(' ')">
           <CampoScelta v-if="opzioniUnita.length > 1" v-model="b.unita" etichetta="Unità di misura" :opzioni="opzioniUnita"/>
           <CampoNumero v-model="b.quantita" :etichetta="etichettaQuantita" :unita="unitaBreve"/>
           <Riga v-if="b.unita !== 'base' && quantitaFinale" titolo="In magazzino" :valore="segno + f.quantita(quantitaFinale, prodotto.unita)"/>
@@ -843,9 +846,10 @@ export const MovimentoFoglio = {
             return `La quantità è il numero di ${nomeConfezione(this.prodotto, 2)}; in magazzino si conta in ${this.prodotto.unita}.`;
         },
         nota() {
+            if (this.testo) return this.testo;   // testo scelto da chi apre il foglio
             return {
                 acquisto: 'Il carico si aggiunge alla scorta.',
-                consumo: 'La quantità utilizzata (o messa in piscina) viene sottratta dalla scorta.',
+                consumo: 'La quantità utilizzata viene sottratta dalla scorta.',
                 rettifica: 'Forza la giacenza al valore indicato, ad esempio dopo aver controllato quanto è rimasto davvero.'
             }[this.tipo];
         }

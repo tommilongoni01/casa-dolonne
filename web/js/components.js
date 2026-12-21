@@ -59,11 +59,11 @@ export const Pagina = {
 
 /// Riga in fondo agli elenchi lunghi: di norma si vede solo la voce più recente (v-model:aperto).
 export const RigaEspandi = {
-    props: { totale: Number, aperto: Boolean },
+    props: { totale: Number, aperto: Boolean, mostrati: { type: Number, default: 1 } },
     emits: ['update:aperto'],
     template: `
-      <Riga v-if="totale > 1" azione :icona="aperto ? 'frecciaSu' : 'frecciaGiu'"
-            :titolo="aperto ? 'Mostra solo il più recente' : 'Mostra tutti (' + totale + ')'" @click="$emit('update:aperto', !aperto)"/>`
+      <Riga v-if="totale > mostrati" azione :icona="aperto ? 'frecciaSu' : 'frecciaGiu'"
+            :titolo="aperto ? (mostrati > 1 ? 'Mostra solo i più recenti' : 'Mostra solo il più recente') : 'Mostra tutti (' + totale + ')'" @click="$emit('update:aperto', !aperto)"/>`
 };
 
 /// Griglia di simboli tra cui scegliere, tutti nel colore dell'impianto (v-model = nome del simbolo).
@@ -514,11 +514,15 @@ export const CampoNumero = {
                @blur="testo = mostra(modelValue)">
         <span v-if="unita" class="campo-unita">{{ unita }}</span>
       </label>`,
-    data() { return { testo: numeroCampo(this.modelValue) }; },
-    watch: { modelValue(v) { if (leggiNumero(this.testo) !== v) this.testo = numeroCampo(v); } },
+    data() { return { testo: this.mostra(this.modelValue) }; },
+    watch: { modelValue(v) { if (leggiNumero(this.testo) !== v) this.testo = this.mostra(v); } },
     methods: {
         aggiorna(testo) { this.testo = testo; this.$emit('update:modelValue', leggiNumero(testo)); },
-        mostra: numeroCampo,
+        /// Gli importi in euro con i centesimi (186,40 e non 186,4); gli altri numeri come sono.
+        mostra(v) {
+            const t = numeroCampo(v);
+            return this.unita === '€' && /,\d$/.test(t) ? t + '0' : t;
+        },
         leggi: leggiNumero
     }
 };
@@ -912,8 +916,8 @@ export const Barre = {
     template: `
       <div class="barre">
         <div class="barre-area" :style="{ height: altezza + 'px' }">
-          <div v-for="v in voci" :key="v.chiave" class="barre-colonna">
-            <span class="barre-valore">{{ v.testo ?? (v.valore !== null && v.valore !== undefined ? formato(v.valore) : '') }}</span>
+          <div v-for="(v, i) in voci" :key="v.chiave" class="barre-colonna">
+            <span class="barre-valore">{{ mostraValore(v, i) ? (v.testo ?? (v.valore !== null && v.valore !== undefined ? formato(v.valore) : '')) : '' }}</span>
             <span class="barre-coppia">
               <i v-if="conConfronto" class="barre-barra confronto" :style="stile(v.confronto, true)"></i>
               <i class="barre-barra" :style="stile(v.valore)"></i>
@@ -931,6 +935,12 @@ export const Barre = {
         conConfronto() { return this.voci.some(v => v.confronto !== null && v.confronto !== undefined); }
     },
     methods: {
+        /// Con tante colonne strette (es. 30 giorni) i numeri si accavallano: si scrivono solo il massimo e l'ultimo.
+        mostraValore(v, i) {
+            if (this.voci.length <= 14) return true;
+            const massimo = Math.max(...this.voci.map(x => Number(x.valore) || 0));
+            return i === this.voci.length - 1 || (Number(v.valore) === massimo && this.voci.findIndex(x => Number(x.valore) === massimo) === i);
+        },
         stile(valore, confronto) {
             const vuoto = valore === null || valore === undefined;
             return { height: vuoto ? '0' : `max(3px, ${Number(valore) / this.massimo * 100}%)`,
@@ -1053,6 +1063,15 @@ export const Grafico = {
                 const ys = ordinati.map(p => p.y);
                 scelti = [...new Set([0, ordinati.length - 1, ys.indexOf(Math.min(...ys)), ys.indexOf(Math.max(...ys))])];
             }
+            // Etichette che non si sovrappongono: si tiene sempre l'ultima, poi a ritroso
+            // solo quelle che hanno spazio orizzontale (≈ 6,5 px per carattere) rispetto alla precedente tenuta.
+            const larghezza = i => String(this.formatoY(ordinati[i].y)).length * 6.5 + 8;
+            const liberi = [];
+            for (const i of [...scelti].sort((a, b) => b - a)) {
+                const u = liberi[liberi.length - 1];
+                if (u === undefined || this.x(ordinati[u].x) - this.x(ordinati[i].x) >= (larghezza(u) + larghezza(i)) / 2) liberi.push(i);
+            }
+            scelti = liberi.reverse();
             return scelti.map(i => {
                 // Con due serie (es. Dosimetro e Scuba): nello stesso giorno il valore più alto sopra, il più basso sotto.
                 const p = ordinati[i], prima = ordinati[i - 1];

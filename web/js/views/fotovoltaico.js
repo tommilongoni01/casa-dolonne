@@ -242,7 +242,7 @@ export const ProduzioneFotovoltaico = {
         },
         notaStorico() {
             const primo = this.giorni.at(-1)?.giorno;
-            return primo ? `kWh prodotti ogni giorno (dati dal ${f.data(primo)}).` : '';
+            return primo ? `kWh prodotti ogni giorno (dati ${f.art('dal', f.data(primo))}).` : '';
         },
         /// Produzione mese per mese (storico dei report + mese in corso dal Kiosk), un anno per serie (gli ultimi 4).
         serieAnni() {
@@ -338,7 +338,7 @@ export const ProduzioneFotovoltaico = {
             if (this.vista === 'mese' && !this.barrePeriodo.length) parti.push('Per i mesi passati ci sono solo i totali del mese.');
             if (this.vista === 'anno') parti.push('Barre: produzione (verde) e consumo (arancione) di ogni mese, in kWh.');
             if (this.vista === 'mese' && this.barrePeriodo.some(v => v.confronto !== null && v.confronto !== undefined)) parti.push('Barre: produzione (verde) e consumo (arancione) di ogni giorno, in kWh.');
-            if (parziale) parti.push(`Consumo, rete e batteria di ${NOMI_MESI_LUNGHI[Number(parziale.chiave.slice(5)) - 1]} sono fermi al ${f.data(parziale.dati_fino_al)} (ultimo report importato); la produzione è aggiornata.`);
+            if (parziale) parti.push(`Consumo, rete e batteria di ${NOMI_MESI_LUNGHI[Number(parziale.chiave.slice(5)) - 1]} sono fermi ${f.art('al', f.data(parziale.dati_fino_al))} (ultimo report importato); la produzione è aggiornata.`);
             return parti.join(' ');
         }
     },

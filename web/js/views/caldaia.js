@@ -281,7 +281,7 @@ export const CaldaiaPagina = {
           <span class="caldaia-fiamma" :class="{ accesa: accesa }"><Icona nome="fiamma" :dimensione="30"/></span>
           <div v-if="s">
             <h2>{{ s.testi.caldaia_stato || '–' }}</h2>
-            <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori possono essere cambiati</template></p>
+            <p>Ultima lettura {{ quandoLettura(s.momento) }}<template v-if="vecchia"> · i valori potrebbero non essere aggiornati</template></p>
           </div>
           <div v-else>
             <h2>Caldaia</h2>
@@ -422,7 +422,7 @@ export const CaldaiaPagina = {
         </template>
 
         <!-- Soglie per piano -->
-        <Foglio v-if="soglie" titolo="Soglie antigelo" :solo-chiudi="!puoModificare()" @annulla="soglie = null" @conferma="confermaSoglie">
+        <Foglio v-if="soglie" titolo="Setpoint antigelo" :solo-chiudi="!puoModificare()" @annulla="soglie = null" @conferma="confermaSoglie">
           <p class="nota-foglio">Temperatura richiesta fino a cui stanze e piscina sono in antigelo (mantenimento della casa); sopra sono in uso. Conta solo la richiesta, che stiano scaldando o siano già a temperatura. Valgono anche per lo storico e per il consumo per stanze.</p>
           <Gruppo v-for="(p, n) in piani" :key="p.id" :titolo="p.nome" :nota="n === piani.length - 1 ? 'Le stanze in grigio seguono il piano; cambiandone una ha una soglia sua (riportala al valore del piano per tornare a seguirlo).' : ''">
             <Riga titolo="Tutto il piano">

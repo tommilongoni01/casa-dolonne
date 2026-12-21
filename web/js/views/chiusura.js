@@ -55,7 +55,7 @@ function quando(iso) {
     const ieri = new Date(oggi); ieri.setDate(oggi.getDate() - 1);
     if (d.toDateString() === oggi.toDateString()) return 'alle ' + f.ora(iso);
     if (d.toDateString() === ieri.toDateString()) return 'ieri alle ' + f.ora(iso);
-    return 'il ' + f.giornoMese(iso) + ' alle ' + f.ora(iso);
+    return f.art('il', f.giornoMese(iso)) + ' alle ' + f.ora(iso);
 }
 const daChi = v => v.fatta_da ? ' da ' + v.fatta_da : '';
 
