@@ -7,7 +7,7 @@ export const TABELLE = [
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
     'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci',
-    'contatori', 'letture_contatori', 'bollette_acqua', 'guasti', 'apparecchi'
+    'contatori', 'letture_contatori', 'bollette_acqua'
 ];
 
 /// Tabelle con lo storico lungo: non si caricano all'avvio ma per periodo (leggiDal) e vanno nel backup.
@@ -191,7 +191,7 @@ function creaProva() {
             dati[tabella] = righe(tabella).filter(r => r[k] !== id);
             // Cancellazioni a cascata principali, come nel database vero.
             const figli = {
-                sezioni: [['operazioni', 'sezione_id'], ['guasti', 'sezione_id'], ['apparecchi', 'sezione_id']],
+                sezioni: [['operazioni', 'sezione_id']],
                 prodotti: [['movimenti', 'prodotto_id'], ['letture_deposito', 'prodotto_id']],
                 operazioni: [['tipologie', 'operazione_id'], ['interventi', 'operazione_id'], ['bollette', 'operazione_id'], ['contatori', 'operazione_id'], ['bollette_acqua', 'operazione_id']],
                 contatori: [['letture_contatori', 'contatore_id']]

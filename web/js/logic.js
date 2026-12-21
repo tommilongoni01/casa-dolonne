@@ -664,24 +664,6 @@ export function avvisi({ sezione = null } = {}) {
             sezione_id: operazioneDiProdotto(p)?.sezione_id ?? null
         });
     }
-    // Garanzie degli apparecchi che scadono entro 60 giorni (carta d'identità dell'impianto).
-    for (const a of (db.apparecchi ?? []).filter(a => a.garanzia_fino && (!sezione || a.sezione_id === sezione.id))) {
-        const giorni = giorniTra(new Date(), a.garanzia_fino);
-        if (giorni < 0 || giorni > 60) continue;
-        elenco.push({
-            id: 'garanzia-' + a.id, gravita: 'inScadenza', icona: 'sigillo', titolo: 'Garanzia ' + (a.nome || [a.marca, a.modello].filter(Boolean).join(' ')),
-            dettaglio: 'Scade ' + art('il', dataLunga(a.garanzia_fino)), data: giorno(a.garanzia_fino),
-            sezione_id: a.sezione_id, pagina: { nome: 'impianto', id: a.sezione_id }
-        });
-    }
-    // Guasti segnalati e ancora aperti: in rosso, si aprono nel foglio del guasto.
-    for (const g of (db.guasti ?? []).filter(g => g.stato === 'aperto' && (!sezione || g.sezione_id === sezione.id))) {
-        elenco.push({
-            id: 'guasto-' + g.id, gravita: 'scaduto', icona: 'avviso', titolo: g.titolo || 'Guasto',
-            dettaglio: 'Guasto segnalato' + (g.aperto_da ? ' da ' + g.aperto_da : ''), data: null,
-            sezione_id: g.sezione_id, pagina: { nome: 'impianto', id: g.sezione_id }, guasto: g.id
-        });
-    }
     // Errori e avvisi attivi sul pannello della caldaia ETA (dall'ultima lettura).
     const caldaia = db.sezioni.find(s => s.icona === 'fiamma');
     if (caldaia && (!sezione || sezione.id === caldaia.id)) {

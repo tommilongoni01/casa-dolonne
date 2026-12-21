@@ -75,7 +75,7 @@ Al primo avvio ognuno inserisce la propria email e il codice ricevuto; poi resta
 
 ## 5. Notifiche push sull'iPhone (una volta sola)
 
-Gli avvisi della casa (gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse, scadenze, guasti) arrivano come notifiche, ognuno una volta sola. Si leggono solo i dati già salvati: nessun comando agli impianti.
+Gli avvisi della casa (gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse, scadenze) arrivano come notifiche, ognuno una volta sola. Si leggono solo i dati già salvati: nessun comando agli impianti.
 
 1. **SQL Editor** di Supabase: esegui `supabase/aggiornamento-45-notifiche.sql`.
 2. Nell'app (da editor): **Impostazioni → Notifiche → Prepara le notifiche**. Compaiono tre valori: copiali subito, la chiave privata non si rivede.

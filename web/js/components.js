@@ -530,7 +530,7 @@ export const CampoNumero = {
 /// Data (e ora) scritte a mano, senza calendari: "GG/MM/AAAA" e "HH:MM".
 /// Barre e due punti si aggiungono da soli (16112026 → 16/11/2026). Valore: "AAAA-MM-GG" oppure, con l'ora, un istante ISO.
 export const CampoData = {
-    props: { etichetta: String, modelValue: String, conOra: Boolean, senzaOggi: Boolean },
+    props: { etichetta: String, modelValue: String, conOra: Boolean },
     emits: ['update:modelValue'],
     template: `
       <label class="campo">
@@ -540,7 +540,7 @@ export const CampoData = {
                  :value="testoGiorno" @input="scriviGiorno($event)" @blur="esci" autocomplete="off">
           <input v-if="conOra" class="data ora" :class="{ errata: oraErrata }" type="text" inputmode="numeric" placeholder="HH:MM" maxlength="5"
                  :value="testoOra" @input="scriviOra($event)" @blur="esci" autocomplete="off">
-          <button v-if="!senzaOggi" type="button" class="adesso" @click="adesso">{{ conOra ? 'Adesso' : 'Oggi' }}</button>
+          <button type="button" class="adesso" @click="adesso">{{ conOra ? 'Adesso' : 'Oggi' }}</button>
         </span>
       </label>`,
     data() { return { testoGiorno: '', testoOra: '' }; },

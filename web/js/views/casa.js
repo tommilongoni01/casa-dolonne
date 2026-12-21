@@ -18,8 +18,6 @@ import { PanoramicaPiscina } from './piscina.js';
 import { statoChiusura } from './chiusura.js';
 import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
-import { GuastiImpianto, GuastoFoglio } from './guasti.js';
-import { ApparecchiImpianto } from './apparecchi.js';
 import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
 import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -1142,7 +1140,7 @@ const CopertinaGuida = {
 /// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.
 
 export const ImpiantoPagina = {
-    components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina, GuastiImpianto, GuastoFoglio, ApparecchiImpianto },
+    components: { RiquadroPrincipale, CopertinaGuida, PanoramicaPiscina },
     props: { id: String },
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
@@ -1236,9 +1234,6 @@ export const ImpiantoPagina = {
           </div>
         </div>
 
-        <!-- Guasti segnalati dalla famiglia (aperti in evidenza) -->
-        <GuastiImpianto v-if="!generale" :sezione="sezione"/>
-
         <Gruppo v-if="['fulmine', 'sole', 'fiamma', 'pdc'].includes(sezione.icona)" class="gruppo-sezione">
           <Riga icona="andamento" colore="#FFCC00" titolo="Energia della casa" sottotitolo="Luce, pellet e sole insieme" freccia @click="apri({ nome: 'energia' })"/>
         </Gruppo>
@@ -1250,9 +1245,6 @@ export const ImpiantoPagina = {
             <RigaContratto v-for="c in contratti" :key="c.id" :contratto="c" @click="apri({ nome: 'contratto', id: c.id })"/>
           </Gruppo>
         </template>
-
-        <!-- Carta d'identità: apparecchi con marca, modello, matricola, targhetta e garanzia -->
-        <ApparecchiImpianto v-if="!generale" :sezione="sezione"/>
 
         <!-- Guide: scaffale con le copertine, come Libri e File -->
         <template v-if="guide.length">
@@ -1283,7 +1275,6 @@ export const ImpiantoPagina = {
           </div>
         </template>
 
-        <GuastoFoglio v-if="guastoAperto" :guasto="guastoAperto" :sezione-id="sezione.id" @chiudi="guastoAperto = null"/>
         <GuidaFoglio v-if="guidaInModifica" :guida="guidaInModifica" @chiudi="guidaInModifica = null"/>
         <!-- Avvisi della caldaia (pannello, letture ferme, pellet): si leggono qui per intero, senza cambiare pagina -->
         <Foglio v-if="avvisoAperto" titolo="Avviso" solo-chiudi @annulla="avvisoAperto = null">
@@ -1306,7 +1297,7 @@ export const ImpiantoPagina = {
         </Foglio>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear(), avvisoAperto: null, guastoAperto: null }; },
+    data() { return { nuova: null, menu: false, tuttiAvvisi: false, guidaInModifica: null, anno: new Date().getFullYear(), avvisoAperto: null }; },
     computed: {
         sezione() { return sezioneDi(this.id); },
         r() { return riassuntoImpianto(this.sezione); },
@@ -1361,8 +1352,7 @@ export const ImpiantoPagina = {
         /// Gli avvisi che rimandano alla pagina Caldaia (pannello ETA, letture ferme, pellet) si aprono qui in grande;
         /// gli altri aprono la loro pagina.
         toccaAvviso(a) {
-            if (a.guasto) this.guastoAperto = db.guasti.find(g => g.id === a.guasto) ?? null;
-            else if (a.pagina?.nome === 'caldaia') this.avvisoAperto = a; else apri(a.pagina);
+            if (a.pagina?.nome === 'caldaia') this.avvisoAperto = a; else apri(a.pagina);
         },
         telefono: c => (c.cellulare || c.telefono || '').replace(/[^\d+]/g, ''),
         whatsapp: c => { const n = (c.cellulare || '').replace(/\D/g, ''); return n.length === 10 ? '39' + n : n; },

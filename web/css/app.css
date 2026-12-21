@@ -1280,10 +1280,6 @@ button.stanza-eta:active { transform: scale(.97); }
 .pulsante-entro.stato-scaduta { color: var(--rosso); } .pulsante-entro.stato-inScadenza { color: var(--arancione); }
 .pulsante-entro.senza-data { color: var(--secondario); font-weight: 500; }
 
-/* Carta d'identità: garanzia in scadenza o scaduta */
-.badge-garanzia { font-size: min(12rem / 17, 16.2px); font-weight: 600; padding: 3px 8px; border-radius: 99px; }
-.badge-garanzia.stato-inScadenza { color: var(--arancione); background: color-mix(in srgb, var(--arancione) 14%, transparent); }
-.badge-garanzia.stato-scaduta { color: var(--secondario); background: var(--riempimento); }
 .valore-grande .peggio { color: var(--rosso); } .valore-grande .meglio { color: var(--verde); }
 .valore-grande .numero small { font-size: min(14rem / 17, 18.9px); font-weight: 500; color: var(--secondario); }
 .chiave-notifiche { flex-direction: column; align-items: stretch; gap: 4px; }

@@ -48,7 +48,7 @@ const InAttesa = {
     template: `
       <div class="in-attesa">
         <Icona nome="link" :dimensione="18"/>
-        <span><b>Dati non ancora collegati</b><small>Qui compariranno i valori {{ cosa }} appena il collegamento in sola lettura sarà pronto. Intanto puoi usare operazioni, guide e carta d’identità.</small></span>
+        <span><b>Dati non ancora collegati</b><small>Qui compariranno i valori {{ cosa }} appena il collegamento in sola lettura sarà pronto. Intanto puoi usare operazioni e guide.</small></span>
       </div>`
 };
 

@@ -1,6 +1,6 @@
 // Funzione "notifiche": controlla gli avvisi della casa e manda le notifiche push agli iPhone iscritti.
 // Ogni avviso arriva una volta sola (tabella notifiche_inviate). La chiama pg_cron ogni 15 minuti
-// (con l'intestazione x-segreto) e l'app dopo una segnalazione di guasto o per la notifica di prova.
+// (con l'intestazione x-segreto) e l'app per la notifica di prova.
 // Legge soltanto i dati già salvati: nessun comando agli impianti.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
@@ -12,7 +12,7 @@ const TABELLE = [
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
     'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci',
-    'contatori', 'letture_contatori', 'bollette_acqua', 'guasti', 'apparecchi'
+    'contatori', 'letture_contatori', 'bollette_acqua'
 ];
 const LATITUDINE = 45.795, LONGITUDINE = 6.957, SOGLIA_GELO = 0;
 const MAX_PER_GIRO = 4;   // oltre, un'unica notifica riassuntiva
@@ -81,7 +81,6 @@ async function riepilogo() {
         pellet_kg: kgSiloDallaCaldaia() ?? num(st?.valori?.deposito_scorta),
         sole_kw: num(fv?.potenza_kw), sole_oggi_kwh: num(fv?.oggi_kwh),
         luci_accese: db.luci.filter((l: any) => l.acceso).length,
-        guasti_aperti: db.guasti.filter((g: any) => g.stato === 'aperto').length,
         da_fare: lista.filter((a: any) => a.gravita === 'scaduto').length,
         avvisi: lista.slice(0, 3).map((a: any) => ({ titolo: a.titolo, urgente: a.gravita === 'scaduto' }))
     };
@@ -115,11 +114,6 @@ Deno.serve(async (req) => {
                             corpo: [nomeSezione(a.sezione_id), a.dettaglio].filter(Boolean).join(' · ') }));
     const g = await gelo();
     if (g) attuali.push(g);
-    // Guasti risolti nelle ultime 24 ore.
-    for (const x of db.guasti.filter((x: any) => x.stato === 'risolto' && x.risolto_il && Date.now() - new Date(x.risolto_il).getTime() < 86400000)) {
-        attuali.push({ chiave: 'guasto-risolto-' + x.id, titolo: 'Guasto risolto: ' + x.titolo, corpo: [nomeSezione(x.sezione_id), x.risolto_da && 'da ' + x.risolto_da].filter(Boolean).join(' · ') });
-    }
-
     const { data: giaInviate } = await admin.from('notifiche_inviate').select('chiave, inviata');
     const inviate = new Set((giaInviate ?? []).map(r => r.chiave));
     const nuove = attuali.filter(n => !inviate.has(n.chiave));

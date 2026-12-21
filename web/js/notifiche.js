@@ -41,8 +41,6 @@ export async function disattivaNotifiche() {
 
 /// Notifica di prova su questo dispositivo (passa dalla funzione Supabase, come quelle vere).
 export const provaNotifica = () => backend.invoca('notifiche', { prova: true });
-/// Dopo una segnalazione di guasto: controllo subito, senza aspettare il giro dei 15 minuti.
-export const controllaSubito = () => backend.invoca('notifiche', {}).catch(() => {});
 
 /// Crea una coppia di chiavi VAPID nel browser: la pubblica si salva nelle impostazioni condivise,
 /// la privata si mostra una volta sola per copiarla nei Secrets della funzione (non viene salvata da nessuna parte).

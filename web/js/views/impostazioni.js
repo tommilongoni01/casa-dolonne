@@ -77,7 +77,7 @@ export const Impostazioni = {
         notaNotifiche() {
             if (!chiavePubblica()) return 'Le notifiche non sono ancora configurate' + (puoModificare() ? ': tocca “Prepara le notifiche” e segui il LEGGIMI.' : ': chiedi a chi gestisce l’app.');
             return {
-                attive: 'Arrivano gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse, scadenze e guasti: ognuno una volta sola.',
+                attive: 'Arrivano gelo, errori della caldaia, raccoglitore fermo, silo in riserva, scorte basse e scadenze: ognuno una volta sola.',
                 spente: 'Ricevi gli avvisi della casa anche ad app chiusa.',
                 bloccate: 'Notifiche bloccate: riattivale da Impostazioni dell’iPhone → Notifiche → Casa Dolonne.',
                 daInstallare: 'Su iPhone le notifiche funzionano solo dall’app sulla schermata Home: in Safari tocca Condividi → Aggiungi alla schermata Home, poi apri l’app da lì.',
