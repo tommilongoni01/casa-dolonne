@@ -1416,3 +1416,15 @@ button.stanza-eta:active { transform: scale(.97); }
 .copertina-testi { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; min-width: 0; }
 .copertina-testi b { font-weight: 600; font-size: min(15rem / 17, 20.2px); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .copertina-testi small { font-size: min(12rem / 17, 16.2px); color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Schermo largo: ogni sezione a tutta larghezza, gli elementi come schede in griglia (come gli impianti nella Casa) */
+.pieno .griglia-schede .gruppo-celle { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;
+    background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+.pieno .griglia-schede .gruppo-celle > .riga { border-radius: var(--raggio); box-shadow: var(--ombra); min-height: 76px; height: 100%; }
+.pieno .griglia-schede .gruppo-celle > .riga::before { display: none; }
+@media (hover: hover) { .pieno .griglia-schede .gruppo-celle > .riga.toccabile:hover { background: var(--cella); box-shadow: var(--ombra), 0 6px 18px rgba(0,0,0,.07); } }
+.pieno .griglia-schede .gruppo-celle > .riga.selezionata { background: var(--cella); }
+/* Impostazioni su due colonne, come i riquadri di Impostazioni di Sistema */
+.pieno .impostazioni { columns: 2 380px; column-gap: 24px; }
+.pieno .impostazioni > .gruppo { break-inside: avoid; display: inline-block; width: 100%; margin: 0 0 24px; }
+.pieno .impostazioni > .gruppo:first-child { margin-top: 4px; }

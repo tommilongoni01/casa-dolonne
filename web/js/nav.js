@@ -14,10 +14,10 @@ window.matchMedia('(min-width: 860px)').addEventListener('change', e => { nav.la
 
 export const pila = () => nav.pile[nav.scheda];
 
-/// Elenco e dettaglio affiancati (schermo largo). La Casa usa invece tutta la larghezza,
-/// come l'app Casa di Apple: le pagine degli impianti si aprono sopra la home. Anche le Guide:
-/// una guida si apre nel visore, quindi non serve la colonna di dettaglio.
-export const diviso = () => nav.largo && !['casa', 'guide'].includes(nav.scheda);
+/// Elenco e dettaglio affiancati: non più usato. Su schermo largo ogni sezione usa tutta la larghezza
+/// (schede in griglia) e la pagina di un elemento scorre sopra con "Indietro", come gli impianti dalla Casa:
+/// un solo modo di navigare in tutta l'app. La funzione resta per chi la chiama.
+export const diviso = () => false;
 
 /// Apre una pagina sopra quella attuale.
 export function apri(pagina) {

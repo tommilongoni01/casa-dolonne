@@ -26,18 +26,18 @@ export const ContattiLista = {
           <button :class="{ attivo: per === 'alfabetico' }" @click="per = 'alfabetico'">A–Z</button>
         </div>
         <Vuoto v-if="!db.contatti.length" icona="persone" colore="var(--verde)" azione="Nuovo contatto" @azione="nuovo = true" titolo="Nessun contatto" testo="Aggiungi tecnici e fornitori dei vari impianti, o importa un file vCard dalla Rubrica."/>
-        <Gruppo v-if="preferiti.length && !ricerca" titolo="Preferiti">
+        <Gruppo v-if="preferiti.length && !ricerca" titolo="Preferiti" class="griglia-schede">
           <RigaContattoLista v-for="c in preferiti" :key="c.id" :contatto="c"/>
         </Gruppo>
         <template v-if="per === 'sistema'">
           <template v-for="g in gruppiSistema" :key="g.id">
-            <Gruppo v-if="g.contatti.length" :titolo="g.nome">
+            <Gruppo v-if="g.contatti.length" :titolo="g.nome" class="griglia-schede">
               <RigaContattoLista v-for="c in g.contatti" :key="c.id" :contatto="c"/>
             </Gruppo>
           </template>
         </template>
         <template v-else>
-          <Gruppo v-for="g in gruppiLettera" :key="g.lettera" :titolo="g.lettera">
+          <Gruppo v-for="g in gruppiLettera" :key="g.lettera" :titolo="g.lettera" class="griglia-schede">
             <RigaContattoLista v-for="c in g.contatti" :key="c.id" :contatto="c"/>
           </Gruppo>
         </template>

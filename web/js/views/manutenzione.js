@@ -304,7 +304,7 @@ export const Contratti = {
               <span class="capsula-testi"><small>Interventi {{ anno }}</small><b>{{ interventi.fatti }} di {{ interventi.previsti }}</b></span>
             </div>
           </div>
-          <Gruppo>
+          <Gruppo class="griglia-schede">
             <RigaContratto v-for="c in ordinati" :key="c.id" :contratto="c" :selezionata="selezionata(c)" @click="apriDaElenco({ nome: 'contratto', id: c.id })"/>
           </Gruppo>
         </template>
@@ -738,7 +738,7 @@ export const Magazzino = {
           <Vuoto v-if="!gruppi.length" icona="spuntaCerchio" colore="var(--verde)"
                  :titolo="ricerca ? 'Nessun risultato' : 'Niente da riordinare'"
                  :testo="ricerca ? 'Prova con un altro nome, codice o fornitore.' : 'Tutti i prodotti sono sopra la scorta minima.'"/>
-          <Gruppo v-for="g in gruppi" :key="g.id">
+          <Gruppo v-for="g in gruppi" :key="g.id" class="griglia-schede">
             <template #intestazione><span class="titolo-impianto"><i :style="{ background: g.colore }"></i>{{ g.nome }}</span></template>
             <RigaProdotto v-for="p in g.prodotti" :key="p.id" :prodotto="p" con-operazione
                           :selezionata="selezionata(p)" @click="apriDaElenco({ nome: 'prodotto', id: p.id })"/>
