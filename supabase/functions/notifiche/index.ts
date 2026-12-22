@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { db } from './store.js';
-import { avvisi, kgSiloDallaCaldaia, copGiornalieri, caloCop, lettureDeposito, caloSilo } from './logic.js';
+import { avvisi, kgSiloDallaCaldaia, copGiornalieri, caloCop, lettureDeposito, caloSilo, riepilogoSettimana } from './logic.js';
 
 const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
@@ -108,6 +108,7 @@ async function caricaTutto() {
 }
 
 /// Ora di Roma (0–23): i controlli pesanti si fanno una volta al giorno.
+const lunediRoma = () => new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Rome' }).format(new Date()) === 'Mon';
 const oraRoma = () => Number(new Intl.DateTimeFormat('it-IT', { hour: 'numeric', hour12: false, timeZone: 'Europe/Rome' }).format(new Date()));
 
 /// Storico della caldaia diradato dal server (aggiornamento 47); senza, tutte le letture del periodo.
@@ -237,6 +238,11 @@ async function gestisci(req: Request): Promise<Response> {
         if (cop) attuali.push(cop);
         attuali.push(...await spazio());
     } else attuali.push(...quotidiani.map(r => ({ chiave: r.chiave, titolo: '', corpo: '' })));
+    // Lunedì alle 8: "La settimana a Dolonne", riepilogo della settimana appena finita (una volta, chiave per settimana).
+    if (lunediRoma() && oraRoma() === 8) {
+        const r = riepilogoSettimana();
+        attuali.push({ chiave: 'settimana-' + r.da.toISOString().slice(0, 10), titolo: 'La settimana a Dolonne', corpo: r.testo });
+    }
     const inviate = new Set((giaInviate ?? []).map(r => r.chiave));
     const nuove = attuali.filter(n => !inviate.has(n.chiave));
     // Primo giro in assoluto: gli avvisi già aperti si segnano come noti senza notificarli (niente raffica iniziale).

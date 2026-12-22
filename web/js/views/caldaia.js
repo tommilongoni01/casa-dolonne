@@ -13,7 +13,7 @@ const maiuscola = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 const ARANCIONE = '#FF9500';
 const PIANI = [['pt', 'Piano Terra'], ['p1', 'Piano Primo'], ['pi', 'Piano Interrato']];
 /// Capienza del silo (kg), come nella home.
-const SILO_KG = 3600;
+export const SILO_KG = 3600;
 
 /// Stato dell'ultima lettura: { momento, valori, testi, unita, errori } oppure null se la caldaia non è mai stata letta.
 export const statoCaldaia = () => (db.caldaia_stato?.[0]?.momento ? db.caldaia_stato[0] : null);

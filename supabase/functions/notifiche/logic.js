@@ -1151,3 +1151,50 @@ export function sessioniSauna(letture) {
         return { inizio: x.inizio, fine: x.fine, ore, temp: x.temp, kwh: kw !== null ? kw * ore : null };
     }).filter(x => x.ore >= 0.1).reverse();
 }
+
+// ---------------------------------------------------------------------
+// La settimana a Dolonne: riepilogo della settimana appena finita (da lunedì a domenica), per la home e la notifica del lunedì
+// ---------------------------------------------------------------------
+/// Lunedì (ore 0, ora locale) della settimana che contiene "giorno".
+export function lunediDi(giorno = new Date()) {
+    const d = new Date(giorno.getFullYear(), giorno.getMonth(), giorno.getDate());
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+}
+
+/// { da, a (Date, a escluso), pellet kg, sole kWh, spese €, fatte (n), elencoFatte, daFare (n, prossimi 7 giorni), testo }.
+/// Le spese sono quelle con una data nella settimana (acquisti, interventi, bollette); i contratti annuali no.
+export function riepilogoSettimana(oggi = new Date()) {
+    const a = lunediDi(oggi), da = new Date(a); da.setDate(da.getDate() - 7);
+    const isoDa = isoLocale(da), isoA = isoLocale(a);
+    const nellaSettimana = d => !!d && d >= isoDa && d < isoA;
+    const opPellet = db.operazioni.find(o => o.tipo === 'pellet');
+    const pel = opPellet && prodottiOperazione(opPellet).find(p => p.categoria === 'pellet');
+    const pellet = pel ? caloSilo(pel, da, a) : null;
+    const giorniSole = (db.fotovoltaico_giorni ?? []).filter(g => nellaSettimana(String(g.giorno)));
+    const sole = giorniSole.length ? giorniSole.reduce((t, g) => t + (Number(g.kwh) || 0), 0) : null;
+    const anni = [...new Set([da.getFullYear(), new Date(a.getTime() - 1).getFullYear()])];
+    const spese = anni.flatMap(anno => vociCosto(anno)).filter(v => v.tipo !== 'contratti' && nellaSettimana(v.data))
+        .reduce((t, v) => t + (Number(v.importo) || 0), 0);
+    // Cose fatte: interventi, movimenti (acquisti, consumi, carichi), misure del pH, svuotamenti della cenere.
+    const elencoFatte = [
+        ...db.interventi.filter(i => nellaSettimana(i.data)).map(i => i.titolo?.trim() || 'Intervento'),
+        ...db.movimenti.filter(m => nellaSettimana(m.data)).map(m => {
+            const p = db.prodotti.find(x => x.id === m.prodotto_id);
+            return `${{ acquisto: 'Acquisto', consumo: 'Consumo', rettifica: 'Conteggio' }[m.tipo] ?? 'Movimento'} ${p?.nome ?? ''}`.trim();
+        }),
+        ...(db.misure_ph ?? []).filter(x => nellaSettimana(x.data)).map(() => 'Misura pH'),
+        ...(db.svuotamenti_cenere ?? []).filter(x => nellaSettimana(x.data)).map(() => 'Cenere svuotata')
+    ];
+    const daFare = prossime(7).length;
+    const n = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 }).format(v);
+    const parti = [
+        pellet != null ? `${n(pellet)} kg di pellet` : '',
+        sole != null ? `${n(sole)} kWh di sole` : '',
+        spese > 0 ? `${n(spese)} € di spese` : '',
+        elencoFatte.length ? `${elencoFatte.length} ${elencoFatte.length === 1 ? 'cosa fatta' : 'cose fatte'}` : '',
+        daFare ? `${daFare} in programma questa settimana` : 'niente in programma questa settimana'
+    ].filter(Boolean);
+    return { da, a, pellet, sole, spese, fatte: elencoFatte.length, elencoFatte, daFare, testo: maiuscolaIniziale(parti.join(' · ')) };
+}
+const maiuscolaIniziale = t => t.charAt(0).toUpperCase() + t.slice(1);

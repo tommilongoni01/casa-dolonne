@@ -1419,3 +1419,53 @@ button.stanza-eta:active { transform: scale(.97); }
 .capsula-stato.scelta { box-shadow: 0 0 0 2px var(--c); }
 button.laterale-utente { width: 100%; text-align: left; border-radius: 10px; padding-bottom: 10px; margin-top: 6px; }
 button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--riempimento); }
+
+/* Riquadri della home come i widget di iPhone: silo, sole, esterno */
+.riquadri-casa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.riquadri-casa .riquadro-largo { grid-column: 1 / -1; }
+.riquadri-casa.n2 .riquadro-largo { grid-column: auto; }
+.pieno .riquadri-casa { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.pieno .riquadri-casa .riquadro-largo { grid-column: auto; }
+.riquadro { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 22px; text-align: left;
+    background: var(--cella); box-shadow: var(--ombra); transition: transform .15s ease; overflow: hidden; }
+.riquadro:active { transform: scale(0.97); }
+@media (hover: hover) { .riquadro:hover { box-shadow: var(--ombra), 0 8px 22px rgba(0,0,0,.07); } }
+.riquadro.attenzione { background: color-mix(in srgb, var(--arancione) 9%, var(--cella)); }
+.riquadro-testa { display: inline-flex; align-items: center; gap: 5px; font-size: min(13rem / 17, 17.6px); font-weight: 600; color: var(--c); }
+.riquadro-valori { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.riquadro-valori b { font-size: min(24rem / 17, 32.4px); font-weight: 700; letter-spacing: -0.5px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.riquadro-valori small { font-size: min(12rem / 17, 16.2px); color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riquadro-valori small.presto { color: var(--arancione); font-weight: 600; }
+.riquadro-silo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.anello-silo { width: 56px; height: 56px; flex: none; transform: rotate(-90deg); }
+.anello-silo circle { fill: none; stroke-width: 7; }
+.anello-silo .anello-fondo { stroke: color-mix(in srgb, var(--c) 18%, transparent); }
+.anello-silo .anello-pieno { stroke: var(--c); stroke-linecap: round; transition: stroke-dasharray .8s ease; }
+.anello-silo text { transform: rotate(90deg); transform-origin: 32px 32px; font-size: 14px; font-weight: 700; fill: var(--testo); }
+.riquadro-silo .riquadro-valori b { font-size: min(20rem / 17, 27px); }
+.linea-riquadro { display: block; width: 100%; margin-top: auto; }
+.barre-riquadro { display: flex; align-items: flex-end; gap: 4px; height: 48px; margin-top: auto; }
+.barre-riquadro span { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.barre-riquadro i { width: 100%; max-width: 14px; border-radius: 4px; background: color-mix(in srgb, var(--c) 45%, transparent); }
+.barre-riquadro span.oggi i { background: var(--c); }
+.barre-riquadro em { font-style: normal; font-size: 10px; line-height: 1; color: var(--secondario); }
+.barre-riquadro span.oggi em { color: var(--testo); font-weight: 700; }
+.riquadro-riga { display: flex; align-items: flex-end; gap: 14px; min-width: 0; }
+.riquadro-riga .linea-esterno { flex: 1; min-width: 0; }
+.pieno .riquadro-riga { flex-direction: column; align-items: stretch; gap: 8px; }
+
+/* La settimana a Dolonne (lunedì e martedì) */
+.scheda-settimana { padding: 14px 16px 10px; border-radius: 22px; color: #fff;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accento) 80%, #fff), var(--accento)); box-shadow: var(--ombra); }
+.settimana-testa { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.settimana-testa span { display: flex; flex-direction: column; }
+.settimana-testa b { font-size: min(17rem / 17, 23px); font-weight: 700; }
+.settimana-testa small { opacity: .85; font-size: min(13rem / 17, 17.6px); }
+.settimana-chiudi { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.22); color: #fff; flex: none; }
+.settimana-numeri { margin-top: 12px; flex-wrap: wrap; row-gap: 10px; }
+.settimana-numeri .eroe-numero { text-align: left; padding: 0 12px 0 0; min-width: 90px; }
+.settimana-numeri .eroe-numero + .eroe-numero { border-left-color: rgba(255,255,255,.3); padding-left: 12px; }
+.settimana-numeri small { color: rgba(255,255,255,.85); }
+.settimana-programma { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 12px; padding-top: 10px; border-top: 0.5px solid rgba(255,255,255,.3);
+    color: #fff; font-size: min(14rem / 17, 18.9px); font-weight: 500; text-align: left; }
+.settimana-programma .secondario { color: rgba(255,255,255,.8); margin-left: auto; }

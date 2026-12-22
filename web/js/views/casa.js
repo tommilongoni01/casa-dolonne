@@ -20,11 +20,12 @@ import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
 import { guidePerCategoria, CopertinaGuida } from './manuale.js';
+import { RiquadriCasa, SettimanaCasa } from './riquadri.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
 /// Capienza del silo del pellet (kg).
-const SILO_KG = 3600;
+import { SILO_KG } from './caldaia.js';
 
 // ---------------------------------------------------------------------
 // Dashboard: stato, avvisi e calendario
@@ -108,14 +109,6 @@ const PilloleStato = {
                 const giorni = backup.dettaglio.match(/\d+/)?.[0];
                 elenco.push({ id: 'backup', nome: 'Backup', icona: 'importa', colore: 'var(--arancione)', piena: true,
                     valore: giorni ? `${giorni} giorni fa` : 'Mai fatto', stato: 'attenzione', pagine: [backup.pagina] });
-            }
-            // Pellet nel deposito (kg): arancione sotto la scorta minima.
-            const op = operazione('pellet'), pel = op && prodottiOperazione(op).find(p => p.categoria === 'pellet');
-            if (pel) {
-                const silo = pelletNelSilo(pel), sotto = silo.sotto;
-                elenco.push({ id: 'pellet', nome: 'Pellet', icona: iconaOperazione(op), colore: sotto ? 'var(--arancione)' : coloreImpianto(op.sezione_id),
-                    piena: true, valore: f.quantita(Math.round(silo.kg), 'kg'), stato: sotto ? 'attenzione' : '',
-                    pagine: [{ nome: 'impianto', id: op.sezione_id }, { nome: 'caldaia', id: op.sezione_id }] });
             }
             // Luci esterne CAME: gialle se ce n'è almeno una accesa, arancioni se la lettura è ferma.
             const sl = statoLuci();
@@ -530,7 +523,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { TesseraImpianto, PilloleStato, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
+    components: { TesseraImpianto, PilloleStato, RiquadriCasa, SettimanaCasa, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -600,7 +593,9 @@ export const CasaHome = {
           <template v-else>
             <div class="cruscotto">
               <div class="cruscotto-stato">
+                <SettimanaCasa @apri="apriPagine"/>
                 <PilloleStato @apri="apriPagine"/>
+                <RiquadriCasa @apri="apriPagine"/>
               </div>
 
               <!-- Impianti -->
