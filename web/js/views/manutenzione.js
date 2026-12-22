@@ -4,7 +4,7 @@ import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { nav, pila, apri, apriDaElenco, indietro, stessaPagina } from '../nav.js';
 import * as f from '../format.js';
 import {
-    avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia, lettureDeposito, ultimoCaricoSilo,
+    avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia, lettureDeposito, ultimoCaricoSilo, caloSilo,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
     ultimoRiempimento, interventiDi, tipologieDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
@@ -541,14 +541,43 @@ export function scortaProdotto(p) {
     if (p.categoria === 'pellet') {
         const kg = kgSiloDallaCaldaia() ?? (lettureDeposito(p)[0] ? Number(lettureDeposito(p)[0].kg) : null);
         const acquisti = movimentiDi(p).filter(m => m.tipo === 'acquisto');
-        return { giacenza: kg, testo: kg == null ? '' : f.numero(Math.round(kg)) + ' kg', basso: false, pellet: true,
+        // Pellet: ritmo degli ultimi 7 giorni dal calo del silo (d'estate la caldaia quasi non brucia: niente stima).
+        const settimana = caloSilo(p, new Date(Date.now() - 7 * 86400000));
+        const giorni = kg != null && settimana > 7 ? kg / (settimana / 7) : null;
+        return { giacenza: kg, testo: kg == null ? '' : f.numero(Math.round(kg)) + ' kg', basso: false, pellet: true, ...durata(giorni),
                  ultimoAcquisto: ultimoCaricoSilo(p)?.momento ?? acquisti[0]?.data ?? null, spesaAnno: spesaAnno(acquisti) };
     }
     const a = analisiScorta(p), movimenti = movimentiDi(p);
     if (!movimenti.length) return { giacenza: null, testo: '', basso: false, ultimoAcquisto: null, spesaAnno: 0 };
     const acquisti = movimenti.filter(m => m.tipo === 'acquisto');
-    return { giacenza: a.giacenza, testo: f.quantita(a.giacenza, p.unita), basso: sottoScorta(p),
+    return { giacenza: a.giacenza, testo: f.quantita(a.giacenza, p.unita), basso: sottoScorta(p), ...durata(giorniRimasti(p, a.giacenza, movimenti)),
              ultimoAcquisto: acquisti[0]?.data ?? null, spesaAnno: spesaAnno(acquisti), costoTotale: a.costo };
+}
+/// Giorni prima che il prodotto finisca, dal consumo recente: consumi registrati negli ultimi 60 giorni (almeno due),
+/// divisi per i giorni dal primo di questi a oggi. Così un prodotto stagionale (ossigeno della piscina) non dà stime
+/// a stagione finita, e il ritmo è quello di adesso e non la media di anni. Se c'è un consumo mensile impostato vale quello.
+/// I correttori di pH si usano a richiesta: niente stima.
+const GIORNI_RITMO = 60;
+function giorniRimasti(p, giacenza, movimenti) {
+    if (!mostraPrevisioni(p) || !(giacenza > 0)) return null;
+    const fisso = Number(p.consumo_mensile) || 0;
+    if (fisso > 0) return giacenza / (fisso / 30.4);
+    const da = new Date(Date.now() - GIORNI_RITMO * 86400000).toISOString().slice(0, 10);
+    const recenti = movimenti.filter(m => m.tipo === 'consumo' && m.data && m.data >= da);
+    if (recenti.length < 2) return null;
+    const primo = recenti.reduce((x, m) => m.data < x ? m.data : x, recenti[0].data);
+    const giorni = Math.max(7, (Date.now() - new Date(primo + 'T00:00:00')) / 86400000);
+    const consumato = recenti.reduce((t, m) => t + (Number(m.quantita) || 0), 0);
+    return consumato > 0 ? giacenza / (consumato / giorni) : null;
+}
+/// { giorniRimasti, finisce: "Finisce tra circa 12 giorni", presto: entro 2 settimane }.
+const PRESTO = 14;
+function durata(giorni) {
+    if (giorni == null || !isFinite(giorni)) return { giorniRimasti: null, finisce: '', presto: false };
+    const g = Math.floor(giorni);
+    const testo = g < 1 ? 'Finisce a giorni' : g === 1 ? 'Finisce tra circa 1 giorno' : g < 60 ? `Finisce tra circa ${g} giorni`
+        : g < 365 ? `Finisce tra circa ${Math.round(g / 30.4)} mesi` : 'Basta per oltre un anno';
+    return { giorniRimasti: g, finisce: testo, presto: g <= PRESTO };
 }
 const spesaAnno = acquisti => {
     const anno = String(new Date().getFullYear());
@@ -559,7 +588,10 @@ const spesaAnno = acquisti => {
 export const RigaProdotto = {
     props: { prodotto: Object, conOperazione: Boolean },
     template: `
-      <Riga :icona="prodotto.icona || 'scatola'" quadrata :colore="colore" :titolo="prodotto.nome" :sottotitolo="sottotitolo" freccia>
+      <Riga :icona="prodotto.icona || 'scatola'" quadrata :colore="colore" :titolo="prodotto.nome" freccia>
+        <template v-if="sottotitolo || scorta.finisce" #sottotitolo>
+          <span v-if="scorta.finisce" class="finisce" :class="{ presto: scorta.presto }">{{ scorta.finisce }}</span><template v-if="scorta.finisce && sottotitolo"> · </template>{{ sottotitolo }}
+        </template>
         <template #fine>
           <span v-if="scorta.testo" class="riga-valore giacenza-riga" :class="{ bassa: scorta.basso }">
             <Icona v-if="scorta.basso" nome="avviso" :dimensione="14"/>{{ scorta.testo }}</span>
@@ -695,9 +727,11 @@ export const ProdottoPagina = {
         operazione() { return operazioneDiProdotto(this.prodotto); },
         colore() { return coloreImpianto(this.operazione?.sezione_id); },
         scorta() { return scortaProdotto(this.prodotto); },
-        coloreStato() { return this.scorta.basso ? 'var(--arancione)' : this.scorta.testo && Number(this.prodotto.scorta_minima) > 0 ? 'var(--verde)' : 'var(--secondario)'; },
+        coloreStato() { return this.scorta.basso || this.scorta.presto ? 'var(--arancione)' : this.scorta.finisce ? 'var(--verde)' : this.scorta.testo && Number(this.prodotto.scorta_minima) > 0 ? 'var(--verde)' : 'var(--secondario)'; },
         etichettaStato() {
-            if (this.scorta.basso) return 'Da riordinare';
+            const finisce = this.scorta.finisce ? this.scorta.finisce.charAt(0).toLowerCase() + this.scorta.finisce.slice(1) : '';
+            if (this.scorta.basso) return 'Da riordinare' + (finisce ? ' · ' + finisce : '');
+            if (this.scorta.finisce) return this.scorta.finisce;
             if (this.scorta.testo && Number(this.prodotto.scorta_minima) > 0) return 'Scorta sufficiente';
             return this.impianto || 'Non collegato a un impianto';
         },

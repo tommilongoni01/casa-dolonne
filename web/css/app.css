@@ -1371,3 +1371,5 @@ button.stanza-eta:active { transform: scale(.97); }
 .segmenti-magazzino { margin: 4px 0 6px; }
 .eroe-prodotto .eroe-numero b.arancione-t { color: var(--arancione); }
 .nota-sola { margin: 0 16px 18px; }
+.riga-sottotitolo .finisce { font-weight: 500; }
+.riga-sottotitolo .finisce.presto { color: var(--arancione); font-weight: 600; }
