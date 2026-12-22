@@ -20,7 +20,7 @@ import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
 import { guidePerCategoria, CopertinaGuida } from './manuale.js';
-import { RiquadriCasa, SettimanaCasa } from './riquadri.js';
+import { CapsuleGrafici, SettimanaCasa } from './riquadri.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
@@ -68,10 +68,16 @@ const MiniLinea = {
 /// Capsule in cima alla home, come quelle dell'app Casa: pochi concetti chiave, un valore ciascuno.
 /// Si colorano solo quando c'è qualcosa da fare; i dettagli stanno nelle pagine.
 const PilloleStato = {
+    components: { CapsuleGrafici },
     emits: ['apri'],
     template: `
-      <div v-if="pillole.length" class="capsule-stato">
-        <button v-for="p in pillole" :key="p.id" type="button" class="capsula-stato" :class="p.stato" :style="{ '--c': p.colore }" @click="$emit('apri', p.pagine)">
+      <div class="capsule-stato">
+        <button v-for="p in pillole.filter(p => !p.dopo)" :key="p.id" type="button" class="capsula-stato" :class="p.stato" :style="{ '--c': p.colore }" @click="$emit('apri', p.pagine)">
+          <span class="capsula-icona" :class="{ piena: p.piena }"><Icona :nome="p.icona" :dimensione="17"/></span>
+          <span class="capsula-testi"><small>{{ p.nome }}</small><b v-conta="p.valore">{{ p.valore }}</b></span>
+        </button>
+        <CapsuleGrafici @apri="pagine => $emit('apri', pagine)"/>
+        <button v-for="p in pillole.filter(p => p.dopo)" :key="p.id" type="button" class="capsula-stato" :class="p.stato" :style="{ '--c': p.colore }" @click="$emit('apri', p.pagine)">
           <span class="capsula-icona" :class="{ piena: p.piena }"><Icona :nome="p.icona" :dimensione="17"/></span>
           <span class="capsula-testi"><small>{{ p.nome }}</small><b v-conta="p.valore">{{ p.valore }}</b></span>
         </button>
@@ -115,14 +121,14 @@ const PilloleStato = {
             if (sl.luci.length) {
                 elenco.push({ id: 'luci', nome: 'Luci esterne', icona: 'lampadina', colore: sl.ferma ? 'var(--arancione)' : GIALLO_LUCE, piena: sl.accese.length > 0 || sl.ferma,
                     valore: sl.ferma ? 'Lettura ferma' : testoLuci(sl.accese.length), stato: sl.ferma ? 'attenzione' : '',
-                    pagine: [...(giardino() ? [{ nome: 'impianto', id: giardino().id }] : []), { nome: 'luci' }] });
+                    pagine: [...(giardino() ? [{ nome: 'impianto', id: giardino().id }] : []), { nome: 'luci' }], dopo: true });
             }
             // Chiudi casa: a che punto è la lista prima di partire.
             const sc = statoChiusura();
             elenco.push({ id: 'chiusura', nome: sc.completa ? 'Casa chiusa' : 'Chiudi casa', icona: 'lucchetto',
                 colore: sc.completa ? 'var(--verde)' : sc.fatte ? 'var(--arancione)' : 'var(--accento)', piena: true,
                 valore: !sc.totale ? 'Prepara la lista' : sc.completa ? 'Tutto fatto' : sc.fatte ? `${sc.fatte} di ${sc.totale}` : `${sc.totale} da fare`,
-                stato: '', pagine: [{ nome: 'chiusura' }] });
+                stato: '', pagine: [{ nome: 'chiusura' }], dopo: true });
             return elenco;
         }
     }
@@ -523,7 +529,7 @@ export const CostiPagina = {
 // Home
 // ---------------------------------------------------------------------
 export const CasaHome = {
-    components: { TesseraImpianto, PilloleStato, RiquadriCasa, SettimanaCasa, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
+    components: { TesseraImpianto, PilloleStato, SettimanaCasa, InProgramma, SchedaMeteo, MeteoFoglio, RigaProgramma },
     template: `
       <Pagina titolo="Casa Dolonne" grande :sottotitolo="sottotitolo" :con-indietro="false">
         <template #azioni>
@@ -595,7 +601,6 @@ export const CasaHome = {
               <div class="cruscotto-stato">
                 <SettimanaCasa @apri="apriPagine"/>
                 <PilloleStato @apri="apriPagine"/>
-                <RiquadriCasa @apri="apriPagine"/>
               </div>
 
               <!-- Impianti -->
