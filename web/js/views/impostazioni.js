@@ -13,25 +13,38 @@ export const Impostazioni = {
         <template #azioni>
           <button class="pulsante-barra" style="font-weight:600" @click="cambiaScheda('casa')">Fine</button>
         </template>
-        <Gruppo nota="Automatico segue l'impostazione chiaro/scuro del dispositivo.">
-          <CampoScelta etichetta="Aspetto" :model-value="tema" :opzioni="temi" @update:model-value="cambiaTema"/>
-        </Gruppo>
+        <div class="impostazioni">
+        <!-- Scheda del profilo, come l'account in cima alle Impostazioni di iPhone -->
+        <section v-if="stato.membro || stato.utente" class="gruppo">
+          <div class="gruppo-celle">
+            <div class="profilo-impostazioni">
+              <span class="avatar">{{ iniziale }}</span>
+              <div class="profilo-testi">
+                <b>{{ stato.membro?.nome || stato.utente?.email }}</b>
+                <span v-if="stato.membro?.nome">{{ stato.utente?.email }}</span>
+                <span class="profilo-ruolo">{{ stato.membro?.ruolo === 'editor' ? 'Può modificare' : 'Sola lettura' }}</span>
+              </div>
+            </div>
+            <Riga v-if="puoModificare()" quadrata icona="persone" colore="var(--blu)" titolo="Famiglia" :valore="db.membri.length" freccia
+                  :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'famiglia' })" @click="apriDaElenco({ nome: 'famiglia' })"/>
+          </div>
+        </section>
 
-        <Gruppo titolo="Account">
-          <Riga icona="persona" :titolo="stato.membro?.nome || stato.utente?.email" :sottotitolo="stato.utente?.email"
-                :valore="stato.membro?.ruolo === 'editor' ? 'Può modificare' : 'Sola lettura'"/>
-          <Riga v-if="puoModificare()" icona="persone" titolo="Famiglia" :valore="db.membri.length" freccia
-                :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'famiglia' })" @click="apriDaElenco({ nome: 'famiglia' })"/>
-          <Riga v-if="stato.modo === 'supabase'" icona="esci" titolo="Esci" @click="esciConferma"/>
+        <Gruppo titolo="Aspetto" nota="Automatico segue l’impostazione chiaro/scuro del dispositivo." nota-sempre>
+          <div class="riga riga-aspetto">
+            <div class="segmenti">
+              <button v-for="t in temi" :key="t.valore" type="button" :class="{ attivo: tema === t.valore }" @click="cambiaTema(t.valore)">{{ t.nome }}</button>
+            </div>
+          </div>
         </Gruppo>
 
         <!-- Notifiche push: avvisi della casa sull'iPhone anche ad app chiusa -->
         <Gruppo v-if="stato.modo === 'supabase'" titolo="Notifiche" :nota="notaNotifiche" nota-sempre>
-          <Riga v-if="statoN === 'attive'" icona="campana" colore="var(--verde)" titolo="Notifiche attive su questo dispositivo"/>
-          <Riga v-if="statoN === 'spente' && chiavePubblica()" azione icona="campana" :titolo="lavoro || 'Attiva le notifiche'" @click="esegui(attivaNotifiche)"/>
-          <Riga v-if="statoN === 'attive'" azione icona="messaggio" :titolo="lavoro || 'Invia una notifica di prova'" @click="esegui(provaNotifica, 'Notifica inviata: arriva tra qualche secondo.')"/>
-          <Riga v-if="statoN === 'attive'" distruttiva titolo="Disattiva su questo dispositivo" @click="esegui(disattivaNotifiche)"/>
-          <Riga v-if="puoModificare()" azione icona="lucchetto" :titolo="chiavePubblica() ? 'Rigenera le chiavi delle notifiche' : 'Prepara le notifiche (una volta)'" @click="prepara"/>
+          <Riga quadrata icona="campana" colore="var(--rosso)" titolo="Su questo dispositivo" :valore="testoNotifiche"/>
+          <Riga v-if="statoN === 'spente' && chiavePubblica()" azione :titolo="lavoro || 'Attiva le notifiche'" @click="esegui(attivaNotifiche)"/>
+          <Riga v-if="statoN === 'attive'" azione :titolo="lavoro || 'Invia una notifica di prova'" @click="esegui(provaNotifica, 'Notifica inviata: arriva tra qualche secondo.')"/>
+          <Riga v-if="statoN === 'attive'" class="sinistra" distruttiva titolo="Disattiva su questo dispositivo" @click="esegui(disattivaNotifiche)"/>
+          <Riga v-if="puoModificare()" azione :titolo="chiavePubblica() ? 'Rigenera le chiavi delle notifiche' : 'Prepara le notifiche (una volta)'" @click="prepara"/>
         </Gruppo>
         <Foglio v-if="chiavi" titolo="Chiavi delle notifiche" solo-chiudi @annulla="chiavi = null">
           <Gruppo nota="Copia questi due valori in Supabase → Edge Functions → Secrets (VAPID_PRIVATA e NOTIFICHE_SEGRETO), insieme a VAPID_PUBBLICA. La chiave privata non viene salvata da nessuna parte: chiudendo questo foglio non si rivede più (in caso, si rigenera)." nota-sempre>
@@ -41,34 +54,36 @@ export const Impostazioni = {
           </Gruppo>
         </Foglio>
 
-        <Gruppo v-if="puoModificare() || stato.modo === 'backup'" titolo="Backup">
-          <Riga icona="importa" titolo="Backup dei dati" :valore="testoUltimo" freccia
+        <Gruppo v-if="puoModificare() || stato.modo === 'backup' || db.sezioni.length" titolo="Dati e impianti">
+          <Riga v-if="puoModificare() || stato.modo === 'backup'" quadrata icona="importa" colore="var(--verde)" titolo="Backup" :valore="testoUltimo" freccia
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'backup' })" @click="apriDaElenco({ nome: 'backup' })"/>
-        </Gruppo>
-
-        <!-- Stato del sistema: spazio del piano gratuito di Supabase e ultimi dati arrivati, per accorgersi da soli dei problemi -->
-        <Gruppo v-if="stato.modo === 'supabase'" titolo="Stato del sistema" :nota="notaSistema" nota-sempre>
-          <Segnaposto v-if="sistema === null" :righe="2"/>
-          <Riga v-else-if="sistema === false" icona="avviso" colore="var(--arancione)" titolo="Non disponibile" sottotitolo="Esegui su Supabase l’aggiornamento 47"/>
-          <template v-else>
-            <Riga icona="scatola" :colore="coloreSpazio(sistema.database, 500)" titolo="Database" :sottotitolo="tabellePesanti" :valore="mb(sistema.database) + ' su 500 MB'"/>
-            <Riga icona="graffetta" :colore="coloreSpazio(sistema.file, 1024)" titolo="Foto e PDF" :valore="mb(sistema.file) + ' su 1 GB'"/>
-            <Riga icona="importa" :colore="vecchio(sistema.ultimo_backup, 20 * 24) ? 'var(--arancione)' : 'var(--verde)'" titolo="Backup automatico"
-                  :valore="sistema.ultimo_backup ? f.dataBreve(sistema.ultimo_backup) : 'mai'"/>
-            <Riga icona="fiamma" :colore="vecchio(sistema.ultima_caldaia, 2) ? 'var(--arancione)' : 'var(--verde)'" titolo="Caldaia" :valore="quando(sistema.ultima_caldaia)"/>
-            <Riga icona="sole" :colore="vecchio(sistema.ultimo_fotovoltaico, 24) ? 'var(--arancione)' : 'var(--verde)'" titolo="Fotovoltaico" :valore="quando(sistema.ultimo_fotovoltaico)"/>
-            <Riga v-if="sistema.ultime_luci" icona="lampadina" :colore="vecchio(sistema.ultime_luci, 2) ? 'var(--arancione)' : 'var(--verde)'" titolo="Luci esterne" :valore="quando(sistema.ultime_luci)"/>
-          </template>
-        </Gruppo>
-
-        <Gruppo v-if="db.sezioni.length" titolo="Impianti" nota="Cartellini con codice QR da stampare e attaccare vicino a ogni impianto.">
-          <Riga icona="qr" titolo="Codici QR degli impianti" freccia
+          <Riga v-if="db.sezioni.length" quadrata icona="qr" colore="#8E8E93" titolo="Codici QR degli impianti" freccia
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'codiciQR' })" @click="apriDaElenco({ nome: 'codiciQR' })"/>
         </Gruppo>
 
+        <!-- Stato del sistema: spazio del piano gratuito di Supabase e ultimi dati arrivati, per accorgersi da soli dei problemi -->
+        <template v-if="stato.modo === 'supabase'">
+          <Gruppo titolo="Spazio su Supabase">
+            <Segnaposto v-if="sistema === null" :righe="2"/>
+            <Riga v-else-if="sistema === false" quadrata icona="avviso" colore="var(--arancione)" titolo="Non disponibile" sottotitolo="Esegui su Supabase l’aggiornamento 47"/>
+            <template v-else>
+              <div v-for="s in spazi" :key="s.nome" class="riga riga-spazio">
+                <div class="spazio-testa"><span>{{ s.nome }}</span><span class="spazio-valore">{{ mb(s.byte) }} di {{ s.limite }}</span></div>
+                <div class="spazio-barra"><span :style="{ width: s.percento + '%', background: s.colore }"></span></div>
+                <small v-if="s.dettaglio">{{ s.dettaglio }}</small>
+              </div>
+            </template>
+          </Gruppo>
+          <Gruppo v-if="sistema" titolo="Ultimi dati ricevuti" :nota="notaSistema" nota-sempre>
+            <Riga v-for="d in ultimiDati" :key="d.nome" quadrata :icona="d.icona" :colore="d.colore" :titolo="d.nome" :valore="d.quando">
+              <template #fine><span class="pallino-stato" :class="{ fermo: d.fermo }" :title="d.fermo ? 'Da controllare' : 'Regolare'"></span></template>
+            </Riga>
+          </Gruppo>
+        </template>
+
         <Gruppo v-if="puoModificare() && !db.sezioni.length" titolo="Contenuti iniziali"
                 nota="Crea i sistemi e le operazioni e carica le schede tecniche della Caldaia (PDF) e i 16 carichi di pellet. Va fatto una sola volta.">
-          <Riga azione icona="importa" :titolo="avanzamento || 'Carica contenuti iniziali'" :disabilitata="!!avanzamento" @click="inizializza"/>
+          <Riga azione :titolo="avanzamento || 'Carica contenuti iniziali'" :disabilitata="!!avanzamento" @click="inizializza"/>
         </Gruppo>
 
         <Gruppo v-if="stato.modo === 'prova'" titolo="Modalità prova"
@@ -80,6 +95,11 @@ export const Impostazioni = {
           <Riga titolo="Versione" valore="1.0 (web)"/>
           <Riga titolo="Dati" :valore="{ supabase: 'Condivisi (Supabase)', prova: 'Solo su questo dispositivo', backup: 'Backup (sola lettura)' }[stato.modo]"/>
         </Gruppo>
+
+        <Gruppo v-if="stato.modo === 'supabase'">
+          <Riga distruttiva titolo="Esci" @click="esciConferma"/>
+        </Gruppo>
+        </div>
       </Pagina>`,
     data() {
         return {
@@ -92,6 +112,27 @@ export const Impostazioni = {
         this.statoN = await statoNotifiche().catch(() => 'nonSupportate');
     },
     computed: {
+        iniziale() { return (stato.membro?.nome || stato.utente?.email || '?').slice(0, 1).toUpperCase(); },
+        testoNotifiche() {
+            return { attive: 'Attive', spente: 'Spente', bloccate: 'Bloccate', nonSupportate: 'Non disponibili', daInstallare: 'Dalla schermata Home' }[this.statoN] ?? '';
+        },
+        /// Barre dello spazio usato, come "Spazio iPhone".
+        spazi() {
+            const s = this.sistema;
+            return [
+                { nome: 'Database', byte: s.database, limiteMb: 500, limite: '500 MB', dettaglio: this.tabellePesanti },
+                { nome: 'Foto e PDF', byte: s.file, limiteMb: 1024, limite: '1 GB' }
+            ].map(x => ({ ...x, percento: Math.min(100, Math.max(1, (Number(x.byte) || 0) / 1048576 / x.limiteMb * 100)), colore: this.coloreSpazio(x.byte, x.limiteMb) }));
+        },
+        ultimiDati() {
+            const s = this.sistema;
+            return [
+                { nome: 'Backup automatico', icona: 'importa', colore: 'var(--verde)', momento: s.ultimo_backup, ore: 20 * 24, data: true },
+                { nome: 'Caldaia', icona: 'fiamma', colore: 'var(--arancione)', momento: s.ultima_caldaia, ore: 2 },
+                { nome: 'Fotovoltaico', icona: 'sole', colore: '#FFCC00', momento: s.ultimo_fotovoltaico, ore: 24 },
+                ...(s.ultime_luci ? [{ nome: 'Luci esterne', icona: 'lampadina', colore: '#5856D6', momento: s.ultime_luci, ore: 2 }] : [])
+            ].map(d => ({ ...d, fermo: this.vecchio(d.momento, d.ore), quando: d.data && d.momento ? f.dataBreve(d.momento) : this.quando(d.momento) }));
+        },
         /// Le tre tabelle più pesanti, per capire cosa occupa spazio.
         tabellePesanti() {
             const t = Object.entries(this.sistema?.tabelle ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -99,7 +140,7 @@ export const Impostazioni = {
         },
         notaSistema() {
             return 'Limiti del piano gratuito di Supabase. Ogni notte le letture automatiche più vecchie si diradano da sole (caldaia oltre 60 giorni, silo oltre 400). '
-                + 'In arancione: qualcosa da controllare, vedi LEGGIMI → Manutenzione nel tempo. Oltre l’80% arriva anche una notifica.';
+                + 'Pallino arancione: qualcosa da controllare, vedi LEGGIMI → Manutenzione nel tempo. Oltre l’80% arriva anche una notifica.';
         },
         notaNotifiche() {
             if (!chiavePubblica()) return 'Le notifiche non sono ancora configurate' + (puoModificare() ? ': tocca “Prepara le notifiche” e segui il LEGGIMI.' : ': chiedi a chi gestisce l’app.');
