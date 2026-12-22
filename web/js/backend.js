@@ -26,6 +26,20 @@ export function nuovoId() {
 // Chiave della tabella "membri" è l'email, per le altre è l'id.
 const chiave = tabella => tabella === 'membri' ? 'email' : 'id';
 
+// Supabase restituisce al massimo 1000 righe per richiesta: le tabelle che crescono (letture del silo ogni 3 ore,
+// storico della caldaia, eventi delle luci) si leggono a pagine, in un ordine stabile, finché arrivano tutte.
+const PAGINA = 1000;
+const CHIAVE_PRIMARIA = { membri: 'email', fotovoltaico_giorni: 'giorno', fotovoltaico_mesi: 'mese', caldaia_variabili: 'chiave', luci: 'act_id' };
+async function tuttaLaTabella(costruisci) {
+    const righe = [];
+    for (let da = 0; ; da += PAGINA) {
+        const { data, error } = await costruisci().range(da, da + PAGINA - 1);
+        if (error) throw new Error(error.message);
+        righe.push(...(data ?? []));
+        if (!data || data.length < PAGINA) return righe;
+    }
+}
+
 // ---------------------------------------------------------------------
 // Supabase
 // ---------------------------------------------------------------------
@@ -56,11 +70,11 @@ function creaSupabase() {
             await client.auth.signOut();
         },
         async leggi(tabella) {
-            return controlla(await client.from(tabella).select('*').limit(10000));
+            return tuttaLaTabella(() => client.from(tabella).select('*').order(CHIAVE_PRIMARIA[tabella] ?? 'id'));
         },
         /// Righe con colonna >= da (es. letture degli ultimi 7 giorni), in ordine.
         async leggiDal(tabella, colonna, da) {
-            return controlla(await client.from(tabella).select('*').gte(colonna, da).order(colonna).limit(10000));
+            return tuttaLaTabella(() => client.from(tabella).select('*').gte(colonna, da).order(colonna).order('id'));
         },
         /// Backup automatici salvati dal server ogni 15 minuti (senza i dati, solo l'elenco), dal più recente.
         async elencoBackupAutomatici() {

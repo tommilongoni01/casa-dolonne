@@ -74,21 +74,29 @@ async function gelo(): Promise<Notifica | null> {
 /// COP della pompa di calore in calo ieri rispetto ai giorni prima (dallo storico delle letture).
 async function copInCalo(): Promise<Notifica | null> {
     const da = new Date(Date.now() - 16 * 86400000).toISOString();
-    const { data } = await admin.from('caldaia_letture').select('momento, valori').gte('momento', da).order('momento').limit(10000);
-    const c = caloCop(copGiornalieri(data ?? []));
+    const data = await tutte(() => admin.from('caldaia_letture').select('id, momento, valori').gte('momento', da).order('momento').order('id'));
+    const c = caloCop(copGiornalieri(data));
     if (!c) return null;
     const n = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
     return { chiave: 'cop-calo-' + c.giorno, titolo: 'Pompa di calore: COP in calo',
              corpo: `Ieri ${n(c.cop)} contro una media di ${n(c.media)} (${Math.round(c.calo * 100)}% in meno)` };
 }
 
-async function caricaTutto() {
-    for (const t of TABELLE) {
-        // Le letture del silo crescono di continuo: si prendono le più recenti.
-        const q = admin.from(t).select('*');
-        const { data } = await (t === 'letture_deposito' ? q.order('momento', { ascending: false }) : q).limit(10000);
-        db[t] = data ?? [];
+// Supabase restituisce al massimo 1000 righe per richiesta: si legge a pagine, in un ordine stabile.
+const PAGINA = 1000;
+const CHIAVE_PRIMARIA: Record<string, string> = { membri: 'email', fotovoltaico_giorni: 'giorno', fotovoltaico_mesi: 'mese', caldaia_variabili: 'chiave', luci: 'act_id' };
+async function tutte(costruisci: () => any): Promise<any[]> {
+    const righe: any[] = [];
+    for (let da = 0; ; da += PAGINA) {
+        const { data, error } = await costruisci().range(da, da + PAGINA - 1);
+        if (error) throw new Error(error.message);
+        righe.push(...(data ?? []));
+        if (!data || data.length < PAGINA) return righe;
     }
+}
+
+async function caricaTutto() {
+    for (const t of TABELLE) db[t] = await tutte(() => admin.from(t).select('*').order(CHIAVE_PRIMARIA[t] ?? 'id'));
 }
 
 /// Riepilogo per il widget della schermata Home (app Scriptable): numeri principali, serie brevi per i mini grafici
@@ -119,7 +127,7 @@ async function riepilogo() {
     const alGiorno = calo7 !== null && calo7 > 0 ? calo7 / 7 : null;
 
     // Esterno: ultime 24 ore dallo storico della caldaia.
-    const { data: ultime } = await admin.from('caldaia_letture').select('momento, valori').gte('momento', new Date(Date.now() - 86400000).toISOString()).order('momento').limit(2000);
+    const ultime = await tutte(() => admin.from('caldaia_letture').select('id, momento, valori').gte('momento', new Date(Date.now() - 86400000).toISOString()).order('momento').order('id'));
     const esterne = (ultime ?? []).map((l: any) => ({ t: l.momento, v: num(l.valori?.esterna) })).filter(x => x.v !== null);
     const passo = Math.max(1, Math.floor(esterne.length / 48));
     const valoriEsterni = esterne.map(x => x.v as number);
