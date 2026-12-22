@@ -84,6 +84,8 @@ Gli avvisi della casa (gelo, errori della caldaia, raccoglitore fermo, silo in r
 5. **Database → Extensions**: attiva `pg_cron` e `pg_net`. Poi nel SQL Editor esegui la parte finale di `aggiornamento-45-notifiche.sql` (togli i `--`, metti l'indirizzo del progetto e il segreto).
 6. Su ogni iPhone: Safari → Condividi → **Aggiungi alla schermata Home**, apri l'app da lì → Impostazioni → **Attiva le notifiche** → **Invia una notifica di prova**.
 
+Se il telefono dice **"Failed to send a request to the Edge Function"** (o "la funzione non risponde"): la funzione non è distribuita con il nome esatto `notifiche`, oppure è una versione vecchia (ricopia `index.ts`, che ora risponde anche alle richieste preliminari del browser). In **Edge Functions → notifiche → Logs** si vede l'errore preciso, per esempio i secrets mancanti.
+
 Quando cambiano gli avvisi dell'app, lancia `supabase/functions/notifiche/prepara.command` e ricopia `logic.js` nella funzione.
 
 ### Widget sulla schermata Home (facoltativo)

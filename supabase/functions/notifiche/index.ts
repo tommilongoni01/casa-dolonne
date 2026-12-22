@@ -19,7 +19,15 @@ const MAX_PER_GIRO = 4;   // oltre, un'unica notifica riassuntiva
 
 const env = (k: string) => Deno.env.get(k) ?? '';
 const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'));
-webpush.setVapidDetails(env('SUPABASE_URL'), env('VAPID_PUBBLICA'), env('VAPID_PRIVATA'));
+// Le chiavi si impostano al primo invio: se mancano o sono sbagliate la funzione risponde con un errore chiaro
+// invece di non partire proprio (che dal telefono si vede solo come "Failed to send a request").
+let chiaviPronte = false;
+function preparaChiavi() {
+    if (chiaviPronte) return;
+    if (!env('VAPID_PUBBLICA') || !env('VAPID_PRIVATA')) throw new Error('Mancano i secrets VAPID_PUBBLICA e VAPID_PRIVATA della funzione.');
+    webpush.setVapidDetails(env('SUPABASE_URL'), env('VAPID_PUBBLICA'), env('VAPID_PRIVATA'));
+    chiaviPronte = true;
+}
 
 type Notifica = { chiave: string; titolo: string; corpo: string };
 
@@ -36,6 +44,7 @@ async function autorizzato(req: Request): Promise<{ ok: boolean; email?: string 
 }
 
 async function invia(destinatari: any[], n: { titolo: string; corpo: string }) {
+    preparaChiavi();
     for (const s of destinatari) {
         try {
             await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
@@ -97,7 +106,25 @@ async function riepilogo() {
     };
 }
 
+// L'app chiama la funzione dal browser (GitHub Pages): servono le intestazioni CORS, compresa la risposta
+// alla richiesta preliminare OPTIONS, altrimenti Safari blocca la chiamata ("Failed to send a request").
+const CORS = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-segreto, x-gettone',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+};
+
 Deno.serve(async (req) => {
+    if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+    const risposta = await gestisci(req).catch((e: any) => {
+        console.error(e);
+        return Response.json({ errore: String(e?.message ?? e) }, { status: 500 });
+    });
+    for (const [k, v] of Object.entries(CORS)) risposta.headers.set(k, v);
+    return risposta;
+});
+
+async function gestisci(req: Request): Promise<Response> {
     // Widget: GET con il gettone personale (secret WIDGET_GETTONE), sola lettura.
     if (req.method === 'GET') {
         if (!env('WIDGET_GETTONE') || req.headers.get('x-gettone') !== env('WIDGET_GETTONE')) return new Response('Non autorizzato', { status: 401 });
@@ -143,4 +170,4 @@ Deno.serve(async (req) => {
     const vecchie = (giaInviate ?? []).filter(r => !correnti.has(r.chiave) && Date.now() - new Date(r.inviata).getTime() > 6 * 3600000).map(r => r.chiave);
     if (vecchie.length) await admin.from('notifiche_inviate').delete().in('chiave', vecchie);
     return Response.json({ avvisi: attuali.length, nuove: nuove.length, dispositivi: iscritti?.length ?? 0 });
-});
+}

@@ -90,7 +90,12 @@ function creaSupabase() {
         async togliIscrizione(endpoint) { controlla(await client.from('notifiche_iscrizioni').delete().eq('endpoint', endpoint)); },
         async invoca(nome, corpo) {
             const { data, error } = await client.functions.invoke(nome, { body: corpo });
-            if (error) throw new Error(error.message);
+            if (error) {
+                // Messaggi comprensibili per i due casi tipici: funzione non raggiungibile o risposta d'errore.
+                if (error.name === 'FunctionsFetchError') throw new Error(`La funzione "${nome}" non risponde: controlla in Supabase → Edge Functions che sia distribuita con questo nome.`);
+                const testo = await error.context?.text?.().catch(() => '') ?? '';
+                throw new Error(error.message + (testo ? ' · ' + testo.slice(0, 200) : ''));
+            }
             return data;
         },
         async segnaChiusura(id, fatta) { controlla(await client.rpc('chiusura_segna', { voce: id, fatta })); },
