@@ -1396,26 +1396,13 @@ button.stanza-eta:active { transform: scale(.97); }
 .nota-modifica { margin: 4px 16px 0; }
 .sezione-guide { margin-top: 18px; }
 .sezione-guide .gruppo-titolo { margin-bottom: 8px; }
-.griglia-guide { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.largo .griglia-guide { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
-.copertina-guida { display: flex; flex-direction: column; text-align: left; border-radius: 16px; overflow: hidden; background: var(--cella);
-    box-shadow: var(--ombra); transition: transform .15s ease; min-width: 0; }
-.copertina-guida:active { transform: scale(0.97); }
-@media (hover: hover) { .copertina-guida:hover { transform: translateY(-2px); box-shadow: var(--ombra), 0 8px 24px rgba(0,0,0,.08); } }
-.copertina-alto { position: relative; height: 92px; display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 12px;
-    background: linear-gradient(145deg, color-mix(in srgb, var(--c) 78%, #fff), var(--c)); color: #fff; }
-.copertina-icona { position: absolute; top: 12px; left: 12px; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
-    background: rgba(255,255,255,.22); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-.copertina-tipo { margin-left: auto; font-size: min(11rem / 17, 14.9px); font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
-    padding: 3px 8px; border-radius: 99px; background: rgba(0,0,0,.18); }
-.copertina-matita { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-    background: #fff; color: var(--c); box-shadow: 0 2px 6px rgba(0,0,0,.2); }
-.copertina-guida.modifica { animation: oscilla .35s ease-in-out infinite alternate; }
-@keyframes oscilla { from { transform: rotate(-0.6deg); } to { transform: rotate(0.6deg); } }
-@media (prefers-reduced-motion: reduce) { .copertina-guida.modifica { animation: none; } }
-.copertina-testi { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 12px; min-width: 0; }
-.copertina-testi b { font-weight: 600; font-size: min(15rem / 17, 20.2px); line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.copertina-testi small { font-size: min(12rem / 17, 16.2px); color: var(--secondario); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.griglia-guide { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; }
+.largo .griglia-guide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 18px; }
+.griglia-guide .copertina-guida, .griglia-guide .copertina-immagine { width: 100%; }
+.copertina-categoria { color: #fff; background: var(--c, rgba(0,0,0,.55)); }
+.copertina-guida.oscilla { animation: oscilla .35s ease-in-out infinite alternate; }
+@keyframes oscilla { from { transform: rotate(-0.8deg); } to { transform: rotate(0.8deg); } }
+@media (prefers-reduced-motion: reduce) { .copertina-guida.oscilla { animation: none; } }
 
 /* Schermo largo: ogni sezione a tutta larghezza, gli elementi come schede in griglia (come gli impianti nella Casa) */
 .pieno .griglia-schede .gruppo-celle { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;
@@ -1428,3 +1415,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .pieno .impostazioni { columns: 2 380px; column-gap: 24px; }
 .pieno .impostazioni > .gruppo { break-inside: avoid; display: inline-block; width: 100%; margin: 0 0 24px; }
 .pieno .impostazioni > .gruppo:first-child { margin-top: 4px; }
+
+.capsula-stato.scelta { box-shadow: 0 0 0 2px var(--c); }
+button.laterale-utente { width: 100%; text-align: left; border-radius: 10px; padding-bottom: 10px; margin-top: 6px; }
+button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--riempimento); }

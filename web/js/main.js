@@ -40,9 +40,7 @@ const RADICI = {
 /// Pagine apribili nella pila di una scheda (nome → componente con prop "id").
 const PAGINE = {
     impianto: casa.ImpiantoPagina,
-    contratti: manutenzione.Contratti,
     contratto: manutenzione.ContrattoPagina,
-    prodotti: manutenzione.Magazzino,
     prodotto: manutenzione.ProdottoPagina,
     operazione: operazione.OperazionePagina,
     contatore: acqua.ContatorePagina,
@@ -100,13 +98,13 @@ const App = {
                 <span v-if="s === 'casa' && numeroAvvisi" class="contatore-avvisi">{{ numeroAvvisi }}</span>
               </button>
             </nav>
-            <div class="laterale-utente" :title="stato.membro.email">
+            <button type="button" class="laterale-utente" :class="{ attiva: nav.scheda === 'impostazioni' }" title="Impostazioni" @click="cambiaScheda('impostazioni')">
               <span class="avatar" style="width:32px;height:32px;font-size:13px">{{ (stato.membro.nome || stato.membro.email).slice(0, 1).toUpperCase() }}</span>
               <span class="laterale-nome">
                 <span>{{ stato.membro.nome || stato.membro.email }}</span>
                 <small>{{ puoModificare() ? 'Può modificare' : 'Sola lettura' }}</small>
               </span>
-            </div>
+            </button>
           </aside>
           <div class="colonna-elenco">
             <component :is="radice" :key="nav.scheda"/>

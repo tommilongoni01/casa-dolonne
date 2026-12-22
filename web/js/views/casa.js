@@ -1,8 +1,8 @@
 // Casa: home con tutti gli impianti (come l'app Casa di Apple) e pagina di ogni impianto
 // con operazioni, documenti (contratti e guide in PDF) e contatti.
 import { computed } from 'vue';
-import { db, salva, elimina, puoModificare, urlFile } from '../store.js';
-import { caricaPdfjs, apriAllegato } from '../components.js';
+import { db, salva, elimina, puoModificare } from '../store.js';
+import { apriAllegato } from '../components.js';
 import { nav, pila, apri, apriDaElenco, stessaPagina, cambiaScheda } from '../nav.js';
 import * as f from '../format.js';
 import { COLORE_SEZIONE, ICONE_SEZIONE } from '../icone.js';
@@ -19,7 +19,7 @@ import { statoChiusura } from './chiusura.js';
 import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
 import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
-import { guidePerCategoria, categoriaGuida, nomeCategoriaGuida } from './manuale.js';
+import { guidePerCategoria, CopertinaGuida } from './manuale.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
 
 const ordinaTitoli = (a, b) => a.titolo.localeCompare(b.titolo, 'it', { numeric: true });
@@ -540,17 +540,7 @@ export const CasaHome = {
             <button v-if="sezioni.length" @click="apriRicerca" aria-label="Cerca" title="Cerca"><Icona nome="ricerca" :dimensione="19"/></button>
             <button @click="cambiaScheda('impostazioni')" aria-label="Impostazioni" title="Impostazioni"><Icona nome="ingranaggio" :dimensione="19"/></button>
             <button v-if="puoModificare()" @click="nuova = { nome: '', icona: 'chiave' }" aria-label="Nuovo impianto" title="Nuovo impianto"><Icona nome="piu" :dimensione="19"/></button>
-            <span v-if="puoModificare() && sezioni.length" class="menu-contenitore">
-              <button @click="menu = !menu" aria-label="Altro" title="Altro"><Icona nome="altro" :dimensione="19"/></button>
-              <template v-if="menu">
-                <div class="menu-sfondo" @click="menu = false"></div>
-                <div class="menu-tendina" role="menu">
-                  <button role="menuitem" @click="menu = false; modificaImpianti = true"><Icona nome="lista" :dimensione="18"/>Riordina e modifica impianti</button>
-                  <button role="menuitem" @click="menu = false; nuova = { nome: '', icona: 'chiave' }"><Icona nome="piu" :dimensione="18"/>Nuovo impianto</button>
-                  <button role="menuitem" @click="menu = false; apriDaElenco({ nome: 'costi' })"><Icona nome="carrello" :dimensione="18"/>Costi della casa</button>
-                </div>
-              </template>
-            </span>
+            <button v-if="puoModificare() && sezioni.length" @click="modificaImpianti = true" aria-label="Riordina e modifica impianti" title="Riordina e modifica impianti"><Icona nome="lista" :dimensione="19"/></button>
           </span>
         </template>
         <Vuoto v-if="!sezioni.length" icona="casa" titolo="Ancora nessun impianto"
@@ -1061,81 +1051,6 @@ const RiquadroPrincipale = {
         </span>
       </button>`,
     methods: { apri }
-};
-
-/// Copertine delle guide: prima pagina del PDF, disegnata una volta e conservata nel browser.
-/// Si disegnano una alla volta (i manuali possono essere grandi) e solo quando la copertina entra nello schermo.
-const copertine = new Map();
-let codaCopertine = Promise.resolve();
-const eImmagine = nome => /\.(jpe?g|png|gif|webp|heic)$/i.test(nome || '');
-
-function copertinaDi(documento) {
-    const chiave = 'copertina:' + documento.percorso;
-    if (copertine.has(chiave)) return copertine.get(chiave);
-    let lavoro;
-    if (eImmagine(documento.nome_file) || eImmagine(documento.percorso)) lavoro = urlFile(documento.percorso);
-    else {
-        const salvata = localStorage.getItem(chiave);
-        lavoro = salvata ? Promise.resolve(salvata) : (codaCopertine = codaCopertine.then(() => disegnaCopertina(documento.percorso, chiave)).catch(() => ''));
-    }
-    copertine.set(chiave, lavoro);
-    return lavoro;
-}
-
-async function disegnaCopertina(percorso, chiave) {
-    const [lib, url] = await Promise.all([caricaPdfjs(), urlFile(percorso)]);
-    // Senza scaricare tutto il file: basta la prima pagina (se il server lo permette).
-    const doc = await lib.getDocument({ url, isOffscreenCanvasSupported: false, disableAutoFetch: true, disableStream: true }).promise;
-    try {
-        const pagina = await doc.getPage(1);
-        const viewport = pagina.getViewport({ scale: 1 });
-        const v = pagina.getViewport({ scale: 300 / viewport.width });
-        const tela = document.createElement('canvas');
-        tela.width = Math.round(v.width); tela.height = Math.round(v.height);
-        const ctx = tela.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, tela.width, tela.height);
-        await pagina.render({ canvasContext: ctx, viewport: v }).promise;
-        const immagine = tela.toDataURL('image/jpeg', 0.72);
-        tela.width = 0; tela.height = 0;
-        try { localStorage.setItem(chiave, immagine); } catch { /* spazio pieno: resta solo in memoria */ }
-        return immagine;
-    } finally { doc.destroy(); }
-}
-
-const CopertinaGuida = {
-    props: { documento: Object },
-    emits: ['modifica'],
-    template: `
-      <div class="copertina-guida" ref="radice">
-        <button type="button" class="copertina-apri" @click="apri">
-          <span class="copertina-immagine" :class="{ pronta: !!immagine }">
-            <img v-if="immagine" :src="immagine" alt="" @error="immagine = ''">
-            <Icona v-else nome="documento" :dimensione="30"/>
-            <span class="copertina-categoria">{{ categoria }}</span>
-          </span>
-          <span class="copertina-titolo">{{ documento.titolo }}</span>
-          <span v-if="dettaglio" class="copertina-dettaglio">{{ dettaglio }}</span>
-        </button>
-        <button v-if="puoModificare()" type="button" class="copertina-modifica" aria-label="Modifica la guida" @click="$emit('modifica', documento)">
-          <Icona nome="matita" :dimensione="15"/>
-        </button>
-      </div>`,
-    data() { return { immagine: '' }; },
-    computed: {
-        categoria() { return nomeCategoriaGuida(categoriaGuida(this.documento)); },
-        dettaglio() { return this.documento.versione || ''; }
-    },
-    mounted() {
-        this.osservatore = new IntersectionObserver(voci => {
-            if (!voci.some(v => v.isIntersecting)) return;
-            this.osservatore.disconnect();
-            copertinaDi(this.documento).then(img => { if (!this.chiuso) this.immagine = img || ''; });
-        }, { rootMargin: '200px' });
-        this.osservatore.observe(this.$refs.radice);
-    },
-    unmounted() { this.chiuso = true; this.osservatore?.disconnect(); },
-    methods: { puoModificare, apri() { apriAllegato(this.documento.percorso, this.documento.nome_file || this.documento.titolo); } }
 };
 
 /// Ordine dei riquadri delle operazioni: prima quelle scadute, poi quelle in scadenza, poi le altre.

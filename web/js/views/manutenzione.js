@@ -719,8 +719,9 @@ export const Magazzino = {
               <span class="capsula-icona piena"><Icona nome="scatola" :dimensione="17"/></span>
               <span class="capsula-testi"><small>Prodotti</small><b>{{ db.prodotti.length }}</b></span>
             </button>
-            <button type="button" class="capsula-stato" :class="{ attenzione: daRiordinare.length }" style="--c: var(--arancione)"
-                    @click="filtro = daRiordinare.length ? 'riordinare' : 'tutti'">
+            <button type="button" class="capsula-stato" :class="{ attenzione: daRiordinare.length, scelta: filtro === 'riordinare' }" style="--c: var(--arancione)"
+                    :aria-pressed="filtro === 'riordinare'" :title="filtro === 'riordinare' ? 'Mostra tutti' : 'Mostra solo da riordinare'"
+                    @click="filtro = filtro === 'riordinare' || !daRiordinare.length ? 'tutti' : 'riordinare'">
               <span class="capsula-icona" :class="{ piena: daRiordinare.length }"><Icona nome="carrello" :dimensione="17"/></span>
               <span class="capsula-testi"><small>Da riordinare</small><b>{{ daRiordinare.length || 'Nessuno' }}</b></span>
             </button>
@@ -731,12 +732,8 @@ export const Magazzino = {
           </div>
           <label v-if="db.prodotti.length > 4" class="campo-ricerca"><Icona nome="ricerca" :dimensione="18"/>
             <input v-model="ricerca" placeholder="Cerca nome, codice, fornitore" type="search"></label>
-          <div class="segmenti segmenti-magazzino">
-            <button :class="{ attivo: filtro === 'tutti' }" @click="filtro = 'tutti'">Tutti</button>
-            <button :class="{ attivo: filtro === 'riordinare' }" @click="filtro = 'riordinare'">Da riordinare<template v-if="daRiordinare.length"> ({{ daRiordinare.length }})</template></button>
-          </div>
           <Vuoto v-if="!gruppi.length" icona="spuntaCerchio" colore="var(--verde)"
-                 :titolo="ricerca ? 'Nessun risultato' : 'Niente da riordinare'"
+                 :titolo="ricerca ? 'Nessun risultato' : 'Niente da riordinare'" :azione="filtro === 'riordinare' ? 'Mostra tutti' : ''" @azione="filtro = 'tutti'"
                  :testo="ricerca ? 'Prova con un altro nome, codice o fornitore.' : 'Tutti i prodotti sono sopra la scorta minima.'"/>
           <Gruppo v-for="g in gruppi" :key="g.id" class="griglia-schede">
             <template #intestazione><span class="titolo-impianto"><i :style="{ background: g.colore }"></i>{{ g.nome }}</span></template>

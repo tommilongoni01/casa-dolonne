@@ -1,8 +1,8 @@
 // Guide degli impianti: file PDF (manuali e schede tecniche), ognuna legata a un impianto (tabella "documenti").
 // Si gestiscono dal menu Guide e compaiono anche nella scheda Documenti dell'impianto.
-import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
+import { db, salva, elimina, caricaFile, puoModificare, urlFile } from '../store.js';
 import * as f from '../format.js';
-import { apriAllegato } from '../components.js';
+import { apriAllegato, caricaPdfjs } from '../components.js';
 import { COLORE_SEZIONE } from '../icone.js';
 
 /// Categorie delle guide: [id, nome al plurale, nome al singolare].
@@ -145,28 +145,95 @@ export const GuidaFoglio = {
 const CHIAVE_RECENTI = 'casaDolonne.guideRecenti';
 const leggiRecenti = () => { try { return JSON.parse(localStorage.getItem(CHIAVE_RECENTI) ?? '[]'); } catch { return []; } };
 
-/// Copertina di una guida: colore e icona dell'impianto, tipo, titolo e dimensione. In modifica il tocco apre il modulo.
-const CopertinaGuida = {
-    props: { documento: Object, modifica: Boolean },
-    emits: ['apri'],
+/// Copertine delle guide: prima pagina del PDF, disegnata una volta e conservata nel browser.
+/// Si disegnano una alla volta (i manuali possono essere grandi) e solo quando la copertina entra nello schermo.
+const copertine = new Map();
+let codaCopertine = Promise.resolve();
+const eImmagine = nome => /\.(jpe?g|png|gif|webp|heic)$/i.test(nome || '');
+
+function copertinaDi(documento) {
+    const chiave = 'copertina:' + documento.percorso;
+    if (copertine.has(chiave)) return copertine.get(chiave);
+    let lavoro;
+    if (eImmagine(documento.nome_file) || eImmagine(documento.percorso)) lavoro = urlFile(documento.percorso);
+    else {
+        const salvata = localStorage.getItem(chiave);
+        lavoro = salvata ? Promise.resolve(salvata) : (codaCopertine = codaCopertine.then(() => disegnaCopertina(documento.percorso, chiave)).catch(() => ''));
+    }
+    copertine.set(chiave, lavoro);
+    return lavoro;
+}
+
+async function disegnaCopertina(percorso, chiave) {
+    const [lib, url] = await Promise.all([caricaPdfjs(), urlFile(percorso)]);
+    // Senza scaricare tutto il file: basta la prima pagina (se il server lo permette).
+    const doc = await lib.getDocument({ url, isOffscreenCanvasSupported: false, disableAutoFetch: true, disableStream: true }).promise;
+    try {
+        const pagina = await doc.getPage(1);
+        const viewport = pagina.getViewport({ scale: 1 });
+        const v = pagina.getViewport({ scale: 300 / viewport.width });
+        const tela = document.createElement('canvas');
+        tela.width = Math.round(v.width); tela.height = Math.round(v.height);
+        const ctx = tela.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, tela.width, tela.height);
+        await pagina.render({ canvasContext: ctx, viewport: v }).promise;
+        const immagine = tela.toDataURL('image/jpeg', 0.72);
+        tela.width = 0; tela.height = 0;
+        try { localStorage.setItem(chiave, immagine); } catch { /* spazio pieno: resta solo in memoria */ }
+        return immagine;
+    } finally { doc.destroy(); }
+}
+
+/// Copertina di una guida (pagina Guide e scaffale dell'impianto): prima pagina vera del PDF, tipo nel colore dell'impianto.
+/// conImpianto: sotto il titolo anche l'impianto. modifica: oscilla e il tocco apre il modulo (pagina Guide);
+/// senza "modifica" chi può modificare ha la matita sulla copertina (scaffale dell'impianto).
+export const CopertinaGuida = {
+    props: { documento: Object, conImpianto: Boolean, modifica: Boolean, matita: { type: Boolean, default: true } },
+    emits: ['modifica', 'apri'],
     template: `
-      <button type="button" class="copertina-guida" :class="{ modifica }" :style="{ '--c': colore }" @click="$emit('apri', documento)">
-        <span class="copertina-alto">
-          <span class="copertina-icona"><Icona :nome="icona" :dimensione="26"/></span>
-          <span class="copertina-tipo">{{ tipo }}</span>
-          <span v-if="modifica" class="copertina-matita" aria-hidden="true"><Icona nome="matita" :dimensione="14"/></span>
-        </span>
-        <span class="copertina-testi">
-          <b>{{ documento.titolo }}</b>
-          <small>{{ dettaglio }}</small>
-        </span>
-      </button>`,
+      <div class="copertina-guida" :class="{ oscilla: modifica }" ref="radice" :style="{ '--c': colore }">
+        <button type="button" class="copertina-apri" @click="tocca">
+          <span class="copertina-immagine" :class="{ pronta: !!immagine }">
+            <img v-if="immagine" :src="immagine" alt="" @error="immagine = ''">
+            <Icona v-else :nome="iconaVuota" :dimensione="30"/>
+            <span class="copertina-categoria">{{ categoria }}</span>
+          </span>
+          <span class="copertina-titolo">{{ documento.titolo }}</span>
+          <span v-if="dettaglio" class="copertina-dettaglio">{{ dettaglio }}</span>
+        </button>
+        <button v-if="modifica || (matita && puoModificare())" type="button" class="copertina-modifica" aria-label="Modifica la guida" @click="$emit('modifica', documento)">
+          <Icona nome="matita" :dimensione="15"/>
+        </button>
+      </div>`,
+    data() { return { immagine: '' }; },
     computed: {
         sezione() { return this.documento.generale ? null : db.sezioni.find(s => impiantiGuida(this.documento).includes(s.id)) ?? null; },
         colore() { return this.sezione ? (COLORE_SEZIONE[this.sezione.icona] ?? 'var(--accento)') : '#8E8E93'; },
-        icona() { return /\.(jpe?g|png|heic|gif)$/i.test(this.documento.nome_file) ? 'foto' : this.sezione?.icona || 'libro'; },
-        tipo() { return categoriaGuida(this.documento) === 'scheda' ? 'Scheda tecnica' : 'Manuale'; },
-        dettaglio() { return [this.documento.generale ? 'Generale' : nomiImpiantiGuida(this.documento), f.dimensioneFile(this.documento.dimensione)].filter(Boolean).join(' · '); }
+        iconaVuota() { return this.sezione?.icona || 'documento'; },
+        categoria() { return nomeCategoriaGuida(categoriaGuida(this.documento)); },
+        dettaglio() {
+            const d = this.documento;
+            return (this.conImpianto ? [d.generale ? 'Generale' : nomiImpiantiGuida(d), f.dimensioneFile(d.dimensione)] : [d.versione])
+                .filter(Boolean).join(' · ');
+        }
+    },
+    mounted() {
+        this.osservatore = new IntersectionObserver(voci => {
+            if (!voci.some(v => v.isIntersecting)) return;
+            this.osservatore.disconnect();
+            copertinaDi(this.documento).then(img => { if (!this.chiuso) this.immagine = img || ''; });
+        }, { rootMargin: '200px' });
+        this.osservatore.observe(this.$refs.radice);
+    },
+    unmounted() { this.chiuso = true; this.osservatore?.disconnect(); },
+    methods: {
+        puoModificare,
+        tocca() {
+            if (this.modifica) { this.$emit('modifica', this.documento); return; }
+            this.$emit('apri', this.documento);
+            apriAllegato(this.documento.percorso, this.documento.nome_file || this.documento.titolo);
+        }
     }
 };
 
@@ -197,13 +264,13 @@ export const GuideElenco = {
           <section v-if="recenti.length" class="sezione-guide">
             <h2 class="gruppo-titolo">Aperte di recente</h2>
             <div class="griglia-guide">
-              <CopertinaGuida v-for="d in recenti" :key="'r' + d.id" :documento="d" :modifica="modifica" @apri="tocca"/>
+              <CopertinaGuida v-for="d in recenti" :key="'r' + d.id" :documento="d" con-impianto :matita="false" :modifica="modifica" @apri="ricorda" @modifica="d => foglio = { guida: d }"/>
             </div>
           </section>
           <section v-for="g in gruppi" :key="g.id" class="sezione-guide">
             <h2 v-if="gruppi.length > 1 || recenti.length" class="gruppo-titolo"><span class="titolo-impianto"><i :style="{ background: g.colore }"></i>{{ g.nome }}</span></h2>
             <div class="griglia-guide">
-              <CopertinaGuida v-for="d in g.guide" :key="d.id" :documento="d" :modifica="modifica" @apri="tocca"/>
+              <CopertinaGuida v-for="d in g.guide" :key="d.id" :documento="d" con-impianto :matita="false" :modifica="modifica" @apri="ricorda" @modifica="d => foglio = { guida: d }"/>
             </div>
           </section>
           <Vuoto v-if="!gruppi.length" compatto icona="ricerca" titolo="Nessuna guida trovata"/>
@@ -252,11 +319,10 @@ export const GuideElenco = {
     watch: { tutte() { if (!this.tutte.length) this.modifica = false; } },
     methods: {
         puoModificare,
-        tocca(d) {
-            if (this.modifica) { this.foglio = { guida: d }; return; }
+        /// Guida aperta: in cima tra le "Aperte di recente" (su questo dispositivo).
+        ricorda(d) {
             this.idRecenti = [d.id, ...this.idRecenti.filter(id => id !== d.id)].slice(0, 8);
             localStorage.setItem(CHIAVE_RECENTI, JSON.stringify(this.idRecenti));
-            apriFile(d.percorso, d.nome_file || d.titolo);
         }
     }
 };

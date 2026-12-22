@@ -91,8 +91,7 @@ export const Impostazioni = {
           <Riga distruttiva titolo="Azzera i dati di prova" @click="azzera"/>
         </Gruppo>
 
-        <Gruppo titolo="Informazioni">
-          <Riga titolo="Versione" valore="1.0 (web)"/>
+        <Gruppo v-if="stato.modo !== 'supabase'" titolo="Informazioni">
           <Riga titolo="Dati" :valore="{ supabase: 'Condivisi (Supabase)', prova: 'Solo su questo dispositivo', backup: 'Backup (sola lettura)' }[stato.modo]"/>
         </Gruppo>
 
