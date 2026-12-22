@@ -29,6 +29,8 @@ const chiave = tabella => tabella === 'membri' ? 'email' : 'id';
 // Supabase restituisce al massimo 1000 righe per richiesta: le tabelle che crescono (letture del silo ogni 3 ore,
 // storico della caldaia, eventi delle luci) si leggono a pagine, in un ordine stabile, finché arrivano tutte.
 const PAGINA = 1000;
+// Colonne del fotovoltaico senza la curva (se se ne aggiungono altre alla tabella, vanno aggiunte anche qui).
+const COLONNE_FV = 'giorno, kwh, autoconsumo, immessa, prelevata, consumo, carica, scarica, picco_kw, aggiornato';
 const CHIAVE_PRIMARIA = { membri: 'email', fotovoltaico_giorni: 'giorno', fotovoltaico_mesi: 'mese', caldaia_variabili: 'chiave', luci: 'act_id' };
 async function tuttaLaTabella(costruisci) {
     const righe = [];
@@ -69,13 +71,33 @@ function creaSupabase() {
         async esci() {
             await client.auth.signOut();
         },
-        async leggi(tabella) {
+        async leggi(tabella, completa = false) {
+            if (tabella === 'fotovoltaico_giorni' && !completa) {
+                // La curva di potenza (288 valori al giorno) pesa più di tutto il resto: all'avvio solo quella degli ultimi
+                // giorni; le altre si scaricano quando si apre quel giorno (curvaFotovoltaico).
+                const recenti = f => f.toISOString().slice(0, 10), da = recenti(new Date(Date.now() - 2 * 86400000));
+                const [tutti, ultimi] = await Promise.all([
+                    tuttaLaTabella(() => client.from(tabella).select(COLONNE_FV).order('giorno')),
+                    tuttaLaTabella(() => client.from(tabella).select('giorno, curva').gte('giorno', da).order('giorno'))
+                ]);
+                const curve = new Map(ultimi.map(r => [r.giorno, r.curva]));
+                return tutti.map(r => curve.has(r.giorno) ? { ...r, curva: curve.get(r.giorno) } : r);
+            }
             return tuttaLaTabella(() => client.from(tabella).select('*').order(CHIAVE_PRIMARIA[tabella] ?? 'id'));
+        },
+        async curvaFotovoltaico(giorno) {
+            return controlla(await client.from('fotovoltaico_giorni').select('curva').eq('giorno', giorno).maybeSingle())?.curva ?? [];
         },
         /// Righe con colonna >= da (es. letture degli ultimi 7 giorni), in ordine.
         async leggiDal(tabella, colonna, da) {
             return tuttaLaTabella(() => client.from(tabella).select('*').gte(colonna, da).order(colonna).order('id'));
         },
+        /// Storico della caldaia diradato dal server (aggiornamento 47): una lettura ogni "minuti" minuti.
+        async storico(da, minuti) {
+            return tuttaLaTabella(() => client.rpc('caldaia_storico', { da, minuti }).order('momento').order('id'));
+        },
+        /// Spazio usato e ultimi dati arrivati (Impostazioni → Stato del sistema).
+        async statoSistema() { return controlla(await client.rpc('stato_sistema')); },
         /// Backup automatici salvati dal server ogni 15 minuti (senza i dati, solo l'elenco), dal più recente.
         async elencoBackupAutomatici() {
             return controlla(await client.from('backup_automatici').select('id, momento, righe').order('momento', { ascending: false }).limit(500));
@@ -296,6 +318,21 @@ function creaBackup(tabelle, file) {
 }
 
 export let backend = CONFIG.supabaseUrl && CONFIG.supabaseChiave ? creaSupabase() : creaProva();
+
+/// Storico della caldaia dal momento "da" (ISO), una lettura ogni "minuti" minuti: basta per i grafici
+/// e scarica molto meno di tutte le letture (una ogni 10 minuti). Senza l'aggiornamento 47 si legge tutto e si dirada qui.
+export async function storicoCaldaia(da, minuti = 20) {
+    if (backend.storico) {
+        try { return await backend.storico(da, minuti); } catch (e) { console.warn('Storico diradato non disponibile', e); }
+    }
+    const passo = minuti * 60000, visti = new Set();
+    return (await backend.leggiDal('caldaia_letture', 'momento', da)).filter(l => {
+        const b = Math.floor(new Date(l.momento).getTime() / passo);
+        if (visti.has(b)) return false;
+        visti.add(b);
+        return true;
+    });
+}
 
 /// Passa a consultare un backup (tabelle: { nome: [righe] }, file: Map percorso → { blob() }).
 export function usaBackup(tabelle, file) { backend = creaBackup(tabelle, file); }

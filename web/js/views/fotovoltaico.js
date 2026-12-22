@@ -2,6 +2,7 @@
 // Supabase salva potenza, resa e curva della giornata (vedi supabase/aggiornamento-24-fotovoltaico.sql).
 // Statistiche mese per mese (resa, consumo, rete, batteria) dai report di FusionSolar (aggiornamento-25 e 26).
 import { db } from '../store.js';
+import { backend } from '../backend.js';
 import * as f from '../format.js';
 import { serieEnergia, sommaEnergia, prezzoKwhAl } from '../logic.js';
 
@@ -342,7 +343,17 @@ export const ProduzioneFotovoltaico = {
             return parti.join(' ');
         }
     },
-    watch: { indiceGiorno() { this.scorso = null; } },
+    watch: {
+        indiceGiorno() { this.scorso = null; },
+        /// I giorni passati arrivano senza la curva di potenza: si scarica quando si apre quel giorno.
+        giorno: {
+            immediate: true,
+            async handler(g) {
+                if (!g || g.curva !== undefined || !backend.curvaFotovoltaico) return;
+                try { g.curva = await backend.curvaFotovoltaico(g.giorno); } catch { g.curva = []; }
+            }
+        }
+    },
     methods: {
         kw, kwh, oraDi,
         scegliVista(v) { this.vista = v; this.indicePeriodo = null; },

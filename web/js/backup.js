@@ -84,7 +84,7 @@ export async function creaBackup(avanzamento = () => {}) {
     avanzamento('Lettura dei dati…');
     // Si rileggono le tabelle dal server: il backup contiene i dati aggiornati, non quelli in memoria.
     const tabelle = {};
-    for (const t of [...TABELLE, ...TABELLE_STORICO]) tabelle[t] = await backend.leggi(t).catch(() => db[t] ?? []);
+    for (const t of [...TABELLE, ...TABELLE_STORICO]) tabelle[t] = await backend.leggi(t, true).catch(() => db[t] ?? []);
 
     avanzamento('Elenco dei file…');
     // I file dello spazio condiviso, più quelli citati nei dati (se per qualche motivo mancassero dall'elenco).

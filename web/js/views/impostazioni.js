@@ -46,6 +46,21 @@ export const Impostazioni = {
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'backup' })" @click="apriDaElenco({ nome: 'backup' })"/>
         </Gruppo>
 
+        <!-- Stato del sistema: spazio del piano gratuito di Supabase e ultimi dati arrivati, per accorgersi da soli dei problemi -->
+        <Gruppo v-if="stato.modo === 'supabase'" titolo="Stato del sistema" :nota="notaSistema" nota-sempre>
+          <Segnaposto v-if="sistema === null" :righe="2"/>
+          <Riga v-else-if="sistema === false" icona="avviso" colore="var(--arancione)" titolo="Non disponibile" sottotitolo="Esegui su Supabase l’aggiornamento 47"/>
+          <template v-else>
+            <Riga icona="scatola" :colore="coloreSpazio(sistema.database, 500)" titolo="Database" :sottotitolo="tabellePesanti" :valore="mb(sistema.database) + ' su 500 MB'"/>
+            <Riga icona="graffetta" :colore="coloreSpazio(sistema.file, 1024)" titolo="Foto e PDF" :valore="mb(sistema.file) + ' su 1 GB'"/>
+            <Riga icona="importa" :colore="vecchio(sistema.ultimo_backup, 20 * 24) ? 'var(--arancione)' : 'var(--verde)'" titolo="Backup automatico"
+                  :valore="sistema.ultimo_backup ? f.dataBreve(sistema.ultimo_backup) : 'mai'"/>
+            <Riga icona="fiamma" :colore="vecchio(sistema.ultima_caldaia, 2) ? 'var(--arancione)' : 'var(--verde)'" titolo="Caldaia" :valore="quando(sistema.ultima_caldaia)"/>
+            <Riga icona="sole" :colore="vecchio(sistema.ultimo_fotovoltaico, 24) ? 'var(--arancione)' : 'var(--verde)'" titolo="Fotovoltaico" :valore="quando(sistema.ultimo_fotovoltaico)"/>
+            <Riga v-if="sistema.ultime_luci" icona="lampadina" :colore="vecchio(sistema.ultime_luci, 2) ? 'var(--arancione)' : 'var(--verde)'" titolo="Luci esterne" :valore="quando(sistema.ultime_luci)"/>
+          </template>
+        </Gruppo>
+
         <Gruppo v-if="db.sezioni.length" titolo="Impianti" nota="Cartellini con codice QR da stampare e attaccare vicino a ogni impianto.">
           <Riga icona="qr" titolo="Codici QR degli impianti" freccia
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'codiciQR' })" @click="apriDaElenco({ nome: 'codiciQR' })"/>
@@ -68,12 +83,24 @@ export const Impostazioni = {
       </Pagina>`,
     data() {
         return {
-            tema: localStorage.getItem('casaDolonne.tema') ?? 'automatico', avanzamento: '', statoN: '', lavoro: '', chiavi: null,
+            tema: localStorage.getItem('casaDolonne.tema') ?? 'automatico', avanzamento: '', statoN: '', lavoro: '', chiavi: null, sistema: null,
             temi: [{ valore: 'automatico', nome: 'Automatico' }, { valore: 'chiaro', nome: 'Chiaro' }, { valore: 'scuro', nome: 'Scuro' }]
         };
     },
-    async mounted() { this.statoN = await statoNotifiche().catch(() => 'nonSupportate'); },
+    async mounted() {
+        if (stato.modo === 'supabase' && backend.statoSistema) this.sistema = await backend.statoSistema().catch(() => false);
+        this.statoN = await statoNotifiche().catch(() => 'nonSupportate');
+    },
     computed: {
+        /// Le tre tabelle più pesanti, per capire cosa occupa spazio.
+        tabellePesanti() {
+            const t = Object.entries(this.sistema?.tabelle ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+            return t.map(([nome, b]) => nome.replace(/_/g, ' ') + ' ' + this.mb(b)).join(' · ');
+        },
+        notaSistema() {
+            return 'Limiti del piano gratuito di Supabase. Ogni notte le letture automatiche più vecchie si diradano da sole (caldaia oltre 60 giorni, silo oltre 400). '
+                + 'In arancione: qualcosa da controllare, vedi LEGGIMI → Manutenzione nel tempo. Oltre l’80% arriva anche una notifica.';
+        },
         notaNotifiche() {
             if (!chiavePubblica()) return 'Le notifiche non sono ancora configurate' + (puoModificare() ? ': tocca “Prepara le notifiche” e segui il LEGGIMI.' : ': chiedi a chi gestisce l’app.');
             return {
@@ -91,6 +118,14 @@ export const Impostazioni = {
         }
     },
     methods: {
+        mb: b => new Intl.NumberFormat('it-IT', { maximumFractionDigits: b < 10 * 1048576 ? 1 : 0 }).format((Number(b) || 0) / 1048576) + ' MB',
+        coloreSpazio: (b, limiteMb) => (Number(b) || 0) / 1048576 > limiteMb * 0.8 ? 'var(--rosso)' : (Number(b) || 0) / 1048576 > limiteMb * 0.6 ? 'var(--arancione)' : 'var(--verde)',
+        vecchio: (momento, ore) => !momento || Date.now() - new Date(momento) > ore * 3600000,
+        quando(momento) {
+            if (!momento) return 'mai';
+            const min = Math.round((Date.now() - new Date(momento)) / 60000);
+            return min < 60 ? min + ' min fa' : min < 48 * 60 ? Math.round(min / 60) + ' h fa' : f.dataBreve(momento);
+        },
         puoModificare, apriDaElenco, stessaPagina, pila, cambiaScheda, chiavePubblica, attivaNotifiche, disattivaNotifiche, provaNotifica,
         async esegui(azione, fatto = '') {
             this.lavoro = 'Un momento…';

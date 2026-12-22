@@ -116,6 +116,41 @@ Se Supabase non funzionasse più: **Apri un backup** (in Impostazioni o nella sc
 | Email di accesso (Gmail) | 500 al giorno | Si entra una volta per dispositivo |
 | GitHub Pages | 1 GB, 100 GB di traffico al mese | Ampiamente sufficiente |
 
+Le letture automatiche (caldaia ogni 10 minuti, silo, fotovoltaico, luci) sono la parte che cresce. Dall'aggiornamento 47 ogni notte alle 3:30 la pulizia le dirada da sola: caldaia una all'ora oltre i 60 giorni, silo una al giorno oltre i 400 giorni, eventi delle luci tolti oltre i 400 giorni. I dati inseriti a mano non vengono mai toccati. Lo spazio usato si vede in **Impostazioni → Stato del sistema**.
+
+## Manutenzione nel tempo (senza assistente)
+
+L'app è fatta per andare avanti da sola: niente da aggiornare, niente abbonamenti. Gli impianti sono letti e basta, nessun comando.
+
+**Una volta al mese (2 minuti):** apri **Impostazioni → Stato del sistema**. Tutto verde: a posto. Una riga arancione o rossa dice cosa guardare:
+
+| Riga | Se è arancione o rossa | Cosa fare |
+|---|---|---|
+| Database | oltre 300 MB (rosso oltre 400) | Controlla che la pulizia notturna giri: Supabase → **Integrations → Cron → Jobs**, `pulizia` deve risultare *succeeded*. Le tabelle più pesanti sono scritte sotto. Se serve, nel SQL Editor `select pulizia_storici();` |
+| Foto e PDF | oltre 600 MB | Elimina allegati o foto doppi o molto grandi dalle guide e dai documenti |
+| Backup automatico | ultimo più vecchio di 20 giorni | Supabase → Cron → Jobs, `backup` deve risultare *succeeded*. Intanto fai un backup a mano (sotto) |
+| Caldaia | nessun dato da più di 2 ore | La scheda ESP32 allo chalet è spenta o senza Wi-Fi (o è saltata la corrente): staccala e riattaccala |
+| Fotovoltaico | nessun dato da un giorno | Supabase → Cron → Jobs, `fotovoltaico`. Se il link kiosk di FusionSolar è cambiato o scaduto, crealo di nuovo e aggiornalo in Supabase → **Vault** (`fusionsolar_kiosk`) |
+| Luci esterne | nessun dato da più di 2 ore | Come per la caldaia: scheda ESP32 o centralina allo chalet |
+
+Con le notifiche attive arrivano anche da sole: spazio quasi pieno, backup fermo, raccoglitore fermo.
+
+**Ogni 2–3 mesi:** **Impostazioni → Backup → Crea il backup** e metti il file ZIP in iCloud Drive. È l'unica copia fuori da Supabase.
+
+**Se qualcosa smette di funzionare:**
+
+- **L'app non carica i dati / "progetto in pausa":** Supabase sospende i progetti gratuiti dopo una settimana senza attività (non dovrebbe succedere: il raccoglitore scrive ogni 10 minuti e l'azione *Risveglio* bussa due volte a settimana). Entra in supabase.com → progetto → **Restore project**. I dati restano.
+- **GitHub disattiva l'azione "Risveglio Supabase"** se il repository non riceve modifiche per 60 giorni (arriva un'email da GitHub). Su github.com → repository → **Actions → Risveglio Supabase → Enable workflow**.
+- **Non arriva più l'email per entrare:** di solito è cambiata la password del Gmail o è stata revocata la *password per le app*. Creane una nuova (Account Google → Sicurezza → Password per le app) e incollala in Supabase → **Authentication → Emails → SMTP Settings**. Chi è già dentro su un dispositivo resta dentro.
+- **Le notifiche non arrivano più:** Impostazioni → Notifiche → *Invia una notifica di prova*. Se dà errore, guarda Supabase → **Edge Functions → notifiche → Logs**. Se il telefono è stato cambiato, va riattivato su quel telefono.
+- **Il meteo non compare:** viene da Open-Meteo (gratuito, senza chiave). Di solito torna da solo; il resto dell'app funziona comunque.
+- **Supabase non c'è più del tutto:** Impostazioni → **Apri un backup** mostra tutto in sola lettura, anche offline. Per ripartire: nuovo progetto Supabase, `supabase/schema.sql` nel SQL Editor, poi i dati del backup vanno ricaricati.
+
+**Se modifichi l'app** (a mano o con un assistente): dopo ogni modifica ai file di `web/` aumenta di uno i numeri di versione, altrimenti i telefoni continuano a usare la copia vecchia salvata:
+`?v=` di `css/app.css` e di `js/main.js` in `index.html`, e `VERSIONE` in `sw.js`. Se cambi `logic.js`, `format.js` o `icone.js`, lancia `supabase/functions/notifiche/prepara.command` e ricopia quei file nella funzione `notifiche` su Supabase (Edge Functions → notifiche → Code → Deploy).
+
+**Cosa non va mai su GitHub:** password, chiavi, i file `*-privato.sql`, la cartella `web/seed/` e la configurazione del raccoglitore (`~/.casa-dolonne`). Il repository è pubblico come il sito.
+
 ## Struttura
 
 ```

@@ -74,8 +74,7 @@ async function gelo(): Promise<Notifica | null> {
 /// COP della pompa di calore in calo ieri rispetto ai giorni prima (dallo storico delle letture).
 async function copInCalo(): Promise<Notifica | null> {
     const da = new Date(Date.now() - 16 * 86400000).toISOString();
-    const data = await tutte(() => admin.from('caldaia_letture').select('id, momento, valori').gte('momento', da).order('momento').order('id'));
-    const c = caloCop(copGiornalieri(data));
+    const c = caloCop(copGiornalieri(await storico(da, 60)));
     if (!c) return null;
     const n = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',');
     return { chiave: 'cop-calo-' + c.giorno, titolo: 'Pompa di calore: COP in calo',
@@ -95,8 +94,38 @@ async function tutte(costruisci: () => any): Promise<any[]> {
     }
 }
 
+// Si scarica solo quello che serve agli avvisi: ogni 15 minuti, tutto l'anno, il traffico conta (piano gratuito).
+const COLONNE_FV = 'giorno, kwh, autoconsumo, immessa, prelevata, consumo, carica, scarica, picco_kw, aggiornato';
+const giorniFa = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 async function caricaTutto() {
-    for (const t of TABELLE) db[t] = await tutte(() => admin.from(t).select('*').order(CHIAVE_PRIMARIA[t] ?? 'id'));
+    for (const t of TABELLE) {
+        db[t] = await tutte(() => {
+            if (t === 'letture_deposito') return admin.from(t).select('*').gte('momento', giorniFa(60)).order('momento').order('id');
+            if (t === 'fotovoltaico_giorni') return admin.from(t).select(COLONNE_FV).gte('giorno', giorniFa(400).slice(0, 10)).order('giorno');
+            return admin.from(t).select('*').order(CHIAVE_PRIMARIA[t] ?? 'id');
+        });
+    }
+}
+
+/// Ora di Roma (0–23): i controlli pesanti si fanno una volta al giorno.
+const oraRoma = () => Number(new Intl.DateTimeFormat('it-IT', { hour: 'numeric', hour12: false, timeZone: 'Europe/Rome' }).format(new Date()));
+
+/// Storico della caldaia diradato dal server (aggiornamento 47); senza, tutte le letture del periodo.
+async function storico(da: string, minuti: number) {
+    try { return await tutte(() => admin.rpc('caldaia_storico', { da, minuti }).order('momento').order('id')); }
+    catch { return await tutte(() => admin.from('caldaia_letture').select('id, momento, valori').gte('momento', da).order('momento').order('id')); }
+}
+
+/// Spazio del piano gratuito (500 MB di database, 1 GB di file) e backup automatico: avviso una volta al giorno se serve.
+async function spazio(): Promise<Notifica[]> {
+    const { data: s, error } = await admin.rpc('stato_sistema');
+    if (error || !s) return [];
+    const mb = (b: number) => Math.round(b / 1048576);
+    const r: Notifica[] = [];
+    if (s.database > 400 * 1048576) r.push({ chiave: 'spazio-database', titolo: 'Database quasi pieno', corpo: `${mb(s.database)} MB su 500 MB · vedi LEGGIMI, Manutenzione nel tempo` });
+    if (s.file > 800 * 1048576) r.push({ chiave: 'spazio-file', titolo: 'Spazio dei file quasi pieno', corpo: `${mb(s.file)} MB su 1 GB di foto e PDF` });
+    if (!s.ultimo_backup || Date.now() - new Date(s.ultimo_backup).getTime() > 20 * 86400000) r.push({ chiave: 'backup-fermo', titolo: 'Backup automatico fermo', corpo: 'Nessun backup automatico da oltre 20 giorni: controlla pg_cron su Supabase' });
+    return r;
 }
 
 /// Riepilogo per il widget della schermata Home (app Scriptable): numeri principali, serie brevi per i mini grafici
@@ -127,7 +156,7 @@ async function riepilogo() {
     const alGiorno = calo7 !== null && calo7 > 0 ? calo7 / 7 : null;
 
     // Esterno: ultime 24 ore dallo storico della caldaia.
-    const ultime = await tutte(() => admin.from('caldaia_letture').select('id, momento, valori').gte('momento', new Date(Date.now() - 86400000).toISOString()).order('momento').order('id'));
+    const ultime = await storico(giorniFa(1), 30);
     const esterne = (ultime ?? []).map((l: any) => ({ t: l.momento, v: num(l.valori?.esterna) })).filter(x => x.v !== null);
     const passo = Math.max(1, Math.floor(esterne.length / 48));
     const valoriEsterni = esterne.map(x => x.v as number);
@@ -200,9 +229,14 @@ async function gestisci(req: Request): Promise<Response> {
                             corpo: [nomeSezione(a.sezione_id), a.dettaglio].filter(Boolean).join(' · ') }));
     const g = await gelo();
     if (g) attuali.push(g);
-    const cop = await copInCalo();
-    if (cop) attuali.push(cop);
+    // Controlli pesanti una volta al giorno (giro delle 7 di mattina); negli altri giri restano "noti" senza rifarli.
     const { data: giaInviate } = await admin.from('notifiche_inviate').select('chiave, inviata');
+    const quotidiani = (giaInviate ?? []).filter(r => /^(cop-calo-|spazio-|backup-fermo)/.test(r.chiave));
+    if (oraRoma() === 7) {
+        const cop = await copInCalo();
+        if (cop) attuali.push(cop);
+        attuali.push(...await spazio());
+    } else attuali.push(...quotidiani.map(r => ({ chiave: r.chiave, titolo: '', corpo: '' })));
     const inviate = new Set((giaInviate ?? []).map(r => r.chiave));
     const nuove = attuali.filter(n => !inviate.has(n.chiave));
     // Primo giro in assoluto: gli avvisi già aperti si segnano come noti senza notificarli (niente raffica iniziale).

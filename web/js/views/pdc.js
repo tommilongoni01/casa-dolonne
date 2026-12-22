@@ -10,7 +10,7 @@ import { apri } from '../nav.js';
 import * as f from '../format.js';
 import { statoCaldaia, quandoLettura, TestaStato } from './caldaia.js';
 import { prezzoKwhAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO, copGiornalieri, caloCop, CALO_COP, sessioniSauna } from '../logic.js';
-import { backend } from '../backend.js';
+import { storicoCaldaia } from '../backend.js';
 
 export const ORE_AVVISO_SAUNA = 3;
 
@@ -43,7 +43,7 @@ const gradi = v => v === null ? '–' : f.numero(Math.round(v * 10) / 10) + ' °
 const kwh = v => v === null ? '–' : f.numero(Math.round(v * 10) / 10) + ' kWh';
 const prezzoLuce = () => prezzoKwhAl(f.oggiISO()) ?? prezzoEffettivoKwh(PREZZO_KWH_PREDEFINITO);
 /// Storico delle ultime 30 giorni (caldaia_letture): lo stesso usato dalla pagina della caldaia.
-const lettureRecenti = async () => { try { return await backend.leggiDal('caldaia_letture', 'momento', new Date(Date.now() - 30 * 86400000).toISOString()); } catch { return []; } };
+const lettureRecenti = async () => { try { return await storicoCaldaia(new Date(Date.now() - 30 * 86400000).toISOString()); } catch { return []; } };
 
 /// Avviso finché i dati non arrivano: la pagina mostra comunque come sarà.
 const InAttesa = {

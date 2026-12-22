@@ -1,7 +1,7 @@
 // Panoramica della piscina nella pagina dell'impianto: valori principali e grafici (non un'operazione).
 // Acqua e riscaldamento dal pannello della caldaia, pH dalle misure, ossigeno dalla scorta del magazzino.
 import { db } from '../store.js';
-import { backend } from '../backend.js';
+import { storicoCaldaia } from '../backend.js';
 import * as f from '../format.js';
 import { operazioniDi, prodottiOperazione, analisiScorta, quantitaScorta } from '../logic.js';
 import { statoCaldaia, quandoLettura, campiona } from './caldaia.js';
@@ -103,7 +103,7 @@ export const PanoramicaPiscina = {
     async mounted() {
         if (!this.acqua) { if (this.misure.length) this.serie = 'ph'; return; }
         this.caricamento = true;
-        try { this.letture = await backend.leggiDal('caldaia_letture', 'momento', new Date(Date.now() - 30 * 86400000).toISOString()); }
+        try { this.letture = await storicoCaldaia(new Date(Date.now() - 30 * 86400000).toISOString()); }
         catch { this.letture = []; }
         finally { this.caricamento = false; }
     },

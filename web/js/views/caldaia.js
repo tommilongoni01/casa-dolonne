@@ -4,7 +4,7 @@
 import { db, salva, puoModificare } from '../store.js';
 import { apri } from '../nav.js';
 import { DepositoPellet } from './operazione.js';
-import { backend } from '../backend.js';
+import { storicoCaldaia } from '../backend.js';
 import * as f from '../format.js';
 import { lettureDeposito, analisiScorta } from '../logic.js';
 
@@ -161,7 +161,7 @@ function consumoGiornaliero(letture) {
 }
 
 /// Ore di riscaldamento di ogni stanza (e della piscina) giorno per giorno, divise tra in uso e antigelo, dalle letture della caldaia
-/// (una ogni 10 minuti): ogni lettura conta fino a quella dopo, al massimo 30 minuti (se mancano letture non si inventa).
+/// (una ogni 20 minuti nello storico diradato): ogni lettura conta fino a quella dopo, al massimo 30 minuti (se mancano letture non si inventa).
 /// Restituisce Map(giorno → { chiave stanza: { uso, antigelo } }).
 function oreStanze(letture, stanze) {
     const giorni = new Map();
@@ -649,7 +649,7 @@ export const CaldaiaPagina = {
         etichettaX(d) { return this.giorni === 1 ? f.ora(d) : f.giornoMese(d); },
         async carica() {
             this.caricamento = true;
-            try { this.letture = await backend.leggiDal('caldaia_letture', 'momento', new Date(Date.now() - 30 * 86400000).toISOString()); }
+            try { this.letture = await storicoCaldaia(new Date(Date.now() - 30 * 86400000).toISOString()); }
             catch { this.letture = []; }
             finally { this.caricamento = false; }
         }
