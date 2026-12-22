@@ -3,6 +3,7 @@
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import * as f from '../format.js';
 import { apriAllegato } from '../components.js';
+import { COLORE_SEZIONE } from '../icone.js';
 
 /// Categorie delle guide: [id, nome al plurale, nome al singolare].
 export const CATEGORIE_GUIDE = [['manuale', 'Manuali', 'Manuale'], ['scheda', 'Schede tecniche', 'Scheda tecnica']];
@@ -139,48 +140,125 @@ export const GuidaFoglio = {
 };
 
 // ---------------------------------------------------------------------
-// Menu Guide: tutte le guide divise per impianto, con filtro per categoria e ricerca.
+// Menu Guide: copertine come in Libri e File, filtro per tipo e per impianto, ricerca, aperte di recente.
 // ---------------------------------------------------------------------
+const CHIAVE_RECENTI = 'casaDolonne.guideRecenti';
+const leggiRecenti = () => { try { return JSON.parse(localStorage.getItem(CHIAVE_RECENTI) ?? '[]'); } catch { return []; } };
+
+/// Copertina di una guida: colore e icona dell'impianto, tipo, titolo e dimensione. In modifica il tocco apre il modulo.
+const CopertinaGuida = {
+    props: { documento: Object, modifica: Boolean },
+    emits: ['apri'],
+    template: `
+      <button type="button" class="copertina-guida" :class="{ modifica }" :style="{ '--c': colore }" @click="$emit('apri', documento)">
+        <span class="copertina-alto">
+          <span class="copertina-icona"><Icona :nome="icona" :dimensione="26"/></span>
+          <span class="copertina-tipo">{{ tipo }}</span>
+          <span v-if="modifica" class="copertina-matita" aria-hidden="true"><Icona nome="matita" :dimensione="14"/></span>
+        </span>
+        <span class="copertina-testi">
+          <b>{{ documento.titolo }}</b>
+          <small>{{ dettaglio }}</small>
+        </span>
+      </button>`,
+    computed: {
+        sezione() { return this.documento.generale ? null : db.sezioni.find(s => impiantiGuida(this.documento).includes(s.id)) ?? null; },
+        colore() { return this.sezione ? (COLORE_SEZIONE[this.sezione.icona] ?? 'var(--accento)') : '#8E8E93'; },
+        icona() { return /\.(jpe?g|png|heic|gif)$/i.test(this.documento.nome_file) ? 'foto' : this.sezione?.icona || 'libro'; },
+        tipo() { return categoriaGuida(this.documento) === 'scheda' ? 'Scheda tecnica' : 'Manuale'; },
+        dettaglio() { return [this.documento.generale ? 'Generale' : nomiImpiantiGuida(this.documento), f.dimensioneFile(this.documento.dimensione)].filter(Boolean).join(' · '); }
+    }
+};
+
 export const GuideElenco = {
+    components: { CopertinaGuida },
     template: `
       <Pagina titolo="Guide" grande :con-indietro="false">
         <template #azioni>
+          <button v-if="puoModificare() && tutte.length" class="pulsante-barra" :style="{ fontWeight: modifica ? 600 : null }" @click="modifica = !modifica">{{ modifica ? 'Fine' : 'Modifica' }}</button>
           <button v-if="puoModificare()" class="pulsante-barra" @click="foglio = {}" aria-label="Nuova guida"><Icona nome="piu"/></button>
         </template>
         <Vuoto v-if="!tutte.length" icona="libro" colore="var(--blu)" titolo="Nessuna guida"
                testo="Carica manuali e schede tecniche in PDF: li ritrovi qui e nella pagina di ogni impianto."
                :azione="puoModificare() ? 'Nuova guida' : ''" @azione="foglio = {}"/>
         <template v-else>
-          <div class="segmenti segmenti-guide">
+          <label class="campo-ricerca"><Icona nome="ricerca" :dimensione="18"/><input v-model="cerca" type="search" placeholder="Cerca una guida"></label>
+          <div class="segmenti">
             <button v-for="[id, nome] in filtri" :key="id" :class="{ attivo: filtro === id }" @click="filtro = id">{{ nome }}</button>
           </div>
-          <div class="ricerca-guide"><Icona nome="ricerca" :dimensione="16"/><input v-model="cerca" type="search" placeholder="Cerca una guida"></div>
-          <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
-            <RigaDocumento v-for="d in g.guide" :key="d.id" :documento="d" con-categoria con-modifica :altri-impianti="g.id" @modifica="d => foglio = { guida: d }"/>
-          </Gruppo>
+          <!-- Pillole degli impianti, come i filtri di Libri -->
+          <div class="pillole-filtro">
+            <button v-for="p in pillole" :key="p.id" type="button" :class="{ attiva: impianto === p.id }" :style="{ '--c': p.colore }" @click="impianto = p.id">
+              <i v-if="p.id !== 'tutti'"></i>{{ p.nome }}
+            </button>
+          </div>
+          <p v-if="modifica" class="gruppo-nota nota-modifica">Tocca una guida per modificarla o eliminarla.</p>
+
+          <section v-if="recenti.length" class="sezione-guide">
+            <h2 class="gruppo-titolo">Aperte di recente</h2>
+            <div class="griglia-guide">
+              <CopertinaGuida v-for="d in recenti" :key="'r' + d.id" :documento="d" :modifica="modifica" @apri="tocca"/>
+            </div>
+          </section>
+          <section v-for="g in gruppi" :key="g.id" class="sezione-guide">
+            <h2 v-if="gruppi.length > 1 || recenti.length" class="gruppo-titolo"><span class="titolo-impianto"><i :style="{ background: g.colore }"></i>{{ g.nome }}</span></h2>
+            <div class="griglia-guide">
+              <CopertinaGuida v-for="d in g.guide" :key="d.id" :documento="d" :modifica="modifica" @apri="tocca"/>
+            </div>
+          </section>
           <Vuoto v-if="!gruppi.length" compatto icona="ricerca" titolo="Nessuna guida trovata"/>
         </template>
         <GuidaFoglio v-if="foglio" :guida="foglio.guida" @chiudi="foglio = null"/>
       </Pagina>`,
-    data() { return { foglio: null, filtro: 'tutte', cerca: '', filtri: [['tutte', 'Tutte'], ...CATEGORIE_GUIDE.map(([id, nome]) => [id, nome])] }; },
+    data() {
+        return { foglio: null, filtro: 'tutte', impianto: 'tutti', cerca: '', modifica: false, idRecenti: leggiRecenti(),
+                 filtri: [['tutte', 'Tutte'], ...CATEGORIE_GUIDE.map(([id, nome]) => [id, nome])] };
+    },
     computed: {
         /// Le guide degli impianti (le schede tecniche dei prodotti restano nel Magazzino).
         tutte() { return db.documenti.filter(d => !d.prodotto_id); },
-        gruppi() {
+        orfana() { return d => !d.generale && !impiantiGuida(d).some(id => db.sezioni.some(s => s.id === id)); },
+        /// Solo gli impianti che hanno almeno una guida.
+        pillole() {
+            const p = [{ id: 'tutti', nome: 'Tutti' }];
+            if (this.tutte.some(d => d.generale)) p.push({ id: 'generale', nome: 'Generale', colore: '#8E8E93' });
+            for (const s of db.sezioni.slice().sort((a, b) => a.ordine - b.ordine))
+                if (this.tutte.some(d => !d.generale && impiantiGuida(d).includes(s.id))) p.push({ id: s.id, nome: s.nome, colore: COLORE_SEZIONE[s.icona] ?? 'var(--accento)' });
+            if (this.tutte.some(this.orfana)) p.push({ id: 'nessuno', nome: 'Senza impianto', colore: 'var(--terziario)' });
+            return p;
+        },
+        scelte() {
             const testo = this.cerca.trim().toLowerCase();
-            const scelte = this.tutte
+            return this.tutte
                 .filter(d => this.filtro === 'tutte' || categoriaGuida(d) === this.filtro)
-                .filter(d => !testo || [d.titolo, d.versione, d.note].some(t => (t ?? '').toLowerCase().includes(testo)))
+                .filter(d => !testo || [d.titolo, d.versione, d.note, d.nome_file].some(t => (t ?? '').toLowerCase().includes(testo)))
                 .sort(ordinaTitoli);
+        },
+        /// Le ultime 4 aperte su questo dispositivo, solo nella vista completa.
+        recenti() {
+            if (this.cerca.trim() || this.impianto !== 'tutti' || this.filtro !== 'tutte') return [];
+            return this.idRecenti.map(id => this.tutte.find(d => d.id === id)).filter(Boolean).slice(0, 4);
+        },
+        gruppi() {
+            const scelte = this.scelte;
             // Prima le guide generali, poi un gruppo per impianto (una guida di più impianti compare in ognuno).
-            const gruppi = [{ id: 'generale', nome: 'Generale', guide: scelte.filter(d => d.generale) },
+            const gruppi = [{ id: 'generale', nome: 'Generale', colore: '#8E8E93', guide: scelte.filter(d => d.generale) },
                 ...db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
-                    .map(s => ({ id: s.id, nome: s.nome, guide: scelte.filter(d => !d.generale && impiantiGuida(d).includes(s.id)) }))];
-            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', guide: scelte.filter(d => !d.generale && !impiantiGuida(d).some(id => db.sezioni.some(s => s.id === id))) });
-            return gruppi.filter(g => g.guide.length);
+                    .map(s => ({ id: s.id, nome: s.nome, colore: COLORE_SEZIONE[s.icona] ?? 'var(--accento)', guide: scelte.filter(d => !d.generale && impiantiGuida(d).includes(s.id)) }))];
+            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', colore: 'var(--terziario)', guide: scelte.filter(this.orfana) });
+            return gruppi.filter(g => g.guide.length && (this.impianto === 'tutti' || g.id === this.impianto));
         }
     },
-    methods: { puoModificare }
+    watch: { tutte() { if (!this.tutte.length) this.modifica = false; } },
+    methods: {
+        puoModificare,
+        tocca(d) {
+            if (this.modifica) { this.foglio = { guida: d }; return; }
+            this.idRecenti = [d.id, ...this.idRecenti.filter(id => id !== d.id)].slice(0, 8);
+            localStorage.setItem(CHIAVE_RECENTI, JSON.stringify(this.idRecenti));
+            apriFile(d.percorso, d.nome_file || d.titolo);
+        }
+    }
 };
 
 /// Riduce le foto a un lato massimo di 2000 px in JPEG, per contenere lo spazio occupato.
