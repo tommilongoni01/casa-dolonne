@@ -1362,3 +1362,12 @@ button.stanza-eta:active { transform: scale(.97); }
 .riga-spazio small { color: var(--secondario); font-size: min(12rem / 17, 16.2px); }
 .pallino-stato { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); flex: none; }
 .pallino-stato.fermo { background: var(--arancione); }
+
+/* Magazzino: giacenza sulle righe, titoli dei gruppi col pallino dell'impianto, intestazione del prodotto */
+.giacenza-riga { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.giacenza-riga.bassa { color: var(--arancione); font-weight: 600; }
+.titolo-impianto { display: inline-flex; align-items: center; gap: 7px; }
+.titolo-impianto i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.segmenti-magazzino { margin: 4px 0 6px; }
+.eroe-prodotto .eroe-numero b.arancione-t { color: var(--arancione); }
+.nota-sola { margin: 0 16px 18px; }

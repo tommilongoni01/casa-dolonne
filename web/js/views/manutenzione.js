@@ -1,10 +1,10 @@
 // Manutenzione: stato della casa, sistemi, contratti e prodotti a scorta.
 import { computed } from 'vue';
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
-import { nav, pila, apriDaElenco, indietro, stessaPagina } from '../nav.js';
+import { nav, pila, apri, apriDaElenco, indietro, stessaPagina } from '../nav.js';
 import * as f from '../format.js';
 import {
-    avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia,
+    avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia, lettureDeposito, ultimoCaricoSilo,
     mostraPrevisioni, movimentiDi, nomeMovimento, statoScadenza, sezioneDi,
     ultimoRiempimento, interventiDi, tipologieDi, contatoriDi, lettureContatore, bolletteAcqua, carichiOrdinati, svuotamentiOrdinati, pelletDallUltimoSvuotamento, formatiDi, nomeConfezione, descriviConfezioni,
     prodottiOperazione, operazioneDiProdotto, categoriaPerOperazione, STATI_PRODOTTO, UNITA_MISURA, allarmi, coloreImpianto,
@@ -536,56 +536,115 @@ export const ContrattoFoglio = {
 // ---------------------------------------------------------------------
 // Prodotti a scorta
 // ---------------------------------------------------------------------
-/// Riga di catalogo: nome, codice, stato e confezioni (le scorte si gestiscono nelle operazioni).
+/// Scorta di un prodotto per il magazzino: giacenza (il pellet dal silo), se è sotto la scorta minima, ultimo acquisto e spesa.
+export function scortaProdotto(p) {
+    if (p.categoria === 'pellet') {
+        const kg = kgSiloDallaCaldaia() ?? (lettureDeposito(p)[0] ? Number(lettureDeposito(p)[0].kg) : null);
+        const acquisti = movimentiDi(p).filter(m => m.tipo === 'acquisto');
+        return { giacenza: kg, testo: kg == null ? '' : f.numero(Math.round(kg)) + ' kg', basso: false, pellet: true,
+                 ultimoAcquisto: ultimoCaricoSilo(p)?.momento ?? acquisti[0]?.data ?? null, spesaAnno: spesaAnno(acquisti) };
+    }
+    const a = analisiScorta(p), movimenti = movimentiDi(p);
+    if (!movimenti.length) return { giacenza: null, testo: '', basso: false, ultimoAcquisto: null, spesaAnno: 0 };
+    const acquisti = movimenti.filter(m => m.tipo === 'acquisto');
+    return { giacenza: a.giacenza, testo: f.quantita(a.giacenza, p.unita), basso: sottoScorta(p),
+             ultimoAcquisto: acquisti[0]?.data ?? null, spesaAnno: spesaAnno(acquisti), costoTotale: a.costo };
+}
+const spesaAnno = acquisti => {
+    const anno = String(new Date().getFullYear());
+    return acquisti.filter(m => (m.data ?? '').startsWith(anno)).reduce((t, m) => t + (Number(m.costo) || 0), 0);
+};
+
+/// Riga di catalogo: nome, operazione e confezioni; a destra la giacenza (arancione sotto la scorta minima).
 export const RigaProdotto = {
     props: { prodotto: Object, conOperazione: Boolean },
-    template: `<Riga :icona="prodotto.icona || 'scatola'" quadrata :colore="colore" :titolo="prodotto.nome" :sottotitolo="sottotitolo" freccia/>`,
+    template: `
+      <Riga :icona="prodotto.icona || 'scatola'" quadrata :colore="colore" :titolo="prodotto.nome" :sottotitolo="sottotitolo" freccia>
+        <template #fine>
+          <span v-if="scorta.testo" class="riga-valore giacenza-riga" :class="{ bassa: scorta.basso }">
+            <Icona v-if="scorta.basso" nome="avviso" :dimensione="14"/>{{ scorta.testo }}</span>
+        </template>
+      </Riga>`,
     computed: {
         colore() { return coloreImpianto(operazioneDiProdotto(this.prodotto)?.sezione_id); },
+        scorta() { return scortaProdotto(this.prodotto); },
         sottotitolo() {
             const p = this.prodotto;
-            return [p.codice, this.conOperazione && operazioneDiProdotto(p)?.titolo, p.stato, descriviFormati(p)].filter(Boolean).join(' · ');
+            return [this.conOperazione && operazioneDiProdotto(p)?.titolo, formatiDi(p).length ? descriviFormati(p) : '']
+                .filter(Boolean).join(' · ') || p.codice || '';
         }
     }
 };
 
-/// Magazzino: archivio dei prodotti (dati, fornitore, schede tecniche), diviso per impianto.
+/// Magazzino: prodotti divisi per impianto, con giacenza, cosa riordinare e spesa dell'anno.
 export const Magazzino = {
     template: `
       <Pagina titolo="Magazzino" grande :con-indietro="false">
         <template #azioni>
           <button v-if="puoModificare()" class="pulsante-barra" @click="nuovo = true" aria-label="Nuovo prodotto"><Icona nome="piu"/></button>
         </template>
-        <label v-if="db.prodotti.length > 4" class="campo-ricerca"><Icona nome="ricerca" :dimensione="18"/>
-          <input v-model="ricerca" placeholder="Cerca nome, codice, fornitore" type="search"></label>
         <Vuoto v-if="!db.prodotti.length" icona="scatola" colore="var(--arancione)" azione="Nuovo prodotto" @azione="nuovo = true" titolo="Magazzino vuoto"
-               testo="Aggiungi i prodotti che usate (ossigeno, correttori pH…) e collegali all'operazione in cui si usano: acquisti e consumi si registrano lì."/>
-        <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
-          <RigaProdotto v-for="p in g.prodotti" :key="p.id" :prodotto="p" con-operazione
-                        :selezionata="selezionata(p)" @click="apriDaElenco({ nome: 'prodotto', id: p.id })"/>
-        </Gruppo>
+               testo="Aggiungi i prodotti che usate (ossigeno, correttori pH…) e collegali all'operazione in cui si usano."/>
+        <template v-else>
+          <!-- Capsule come nella Home: quanti prodotti, cosa riordinare, spesa dell'anno -->
+          <div class="capsule-stato">
+            <button type="button" class="capsula-stato" style="--c: var(--accento)" @click="filtro = 'tutti'">
+              <span class="capsula-icona piena"><Icona nome="scatola" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Prodotti</small><b>{{ db.prodotti.length }}</b></span>
+            </button>
+            <button type="button" class="capsula-stato" :class="{ attenzione: daRiordinare.length }" style="--c: var(--arancione)"
+                    @click="filtro = daRiordinare.length ? 'riordinare' : 'tutti'">
+              <span class="capsula-icona" :class="{ piena: daRiordinare.length }"><Icona nome="carrello" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Da riordinare</small><b>{{ daRiordinare.length || 'Nessuno' }}</b></span>
+            </button>
+            <button v-if="spesa" type="button" class="capsula-stato" style="--c: var(--verde)">
+              <span class="capsula-icona piena"><Icona nome="andamento" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Spesa {{ anno }}</small><b v-conta="f.euro(spesa)">{{ f.euro(spesa) }}</b></span>
+            </button>
+          </div>
+          <label v-if="db.prodotti.length > 4" class="campo-ricerca"><Icona nome="ricerca" :dimensione="18"/>
+            <input v-model="ricerca" placeholder="Cerca nome, codice, fornitore" type="search"></label>
+          <div class="segmenti segmenti-magazzino">
+            <button :class="{ attivo: filtro === 'tutti' }" @click="filtro = 'tutti'">Tutti</button>
+            <button :class="{ attivo: filtro === 'riordinare' }" @click="filtro = 'riordinare'">Da riordinare<template v-if="daRiordinare.length"> ({{ daRiordinare.length }})</template></button>
+          </div>
+          <Vuoto v-if="!gruppi.length" icona="spuntaCerchio" colore="var(--verde)"
+                 :titolo="ricerca ? 'Nessun risultato' : 'Niente da riordinare'"
+                 :testo="ricerca ? 'Prova con un altro nome, codice o fornitore.' : 'Tutti i prodotti sono sopra la scorta minima.'"/>
+          <Gruppo v-for="g in gruppi" :key="g.id">
+            <template #intestazione><span class="titolo-impianto"><i :style="{ background: g.colore }"></i>{{ g.nome }}</span></template>
+            <RigaProdotto v-for="p in g.prodotti" :key="p.id" :prodotto="p" con-operazione
+                          :selezionata="selezionata(p)" @click="apriDaElenco({ nome: 'prodotto', id: p.id })"/>
+          </Gruppo>
+        </template>
         <ProdottoFoglio v-if="nuovo" @chiudi="nuovo = false"/>
       </Pagina>`,
-    data() { return { nuovo: false, ricerca: '' }; },
+    data() { return { nuovo: false, ricerca: '', filtro: 'tutti', anno: new Date().getFullYear() }; },
     computed: {
         db() { return db; },
+        daRiordinare() { return db.prodotti.filter(p => scortaProdotto(p).basso); },
+        spesa() { return db.prodotti.reduce((t, p) => t + scortaProdotto(p).spesaAnno, 0); },
         gruppi() {
             const testo = this.ricerca.trim().toLowerCase();
-            const prodotti = db.prodotti.filter(p => !testo || [p.nome, p.codice, ...fornitoriDi(p).map(x => x.nome)].some(v => (v ?? '').toLowerCase().includes(testo)))
+            const prodotti = db.prodotti
+                .filter(p => this.filtro === 'tutti' || scortaProdotto(p).basso)
+                .filter(p => !testo || [p.nome, p.codice, ...fornitoriDi(p).map(x => x.nome)].some(v => (v ?? '').toLowerCase().includes(testo)))
                 .sort((a, b) => a.ordine - b.ordine || a.nome.localeCompare(b.nome));
             const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine).map(s => ({
-                id: s.id, nome: s.nome, prodotti: prodotti.filter(p => operazioneDiProdotto(p)?.sezione_id === s.id)
+                id: s.id, nome: s.nome, colore: coloreImpianto(s.id), prodotti: prodotti.filter(p => operazioneDiProdotto(p)?.sezione_id === s.id)
             }));
-            gruppi.push({ id: 'nessuno', nome: 'Da collegare a un impianto', prodotti: prodotti.filter(p => !operazioneDiProdotto(p)) });
+            gruppi.push({ id: 'nessuno', nome: 'Da collegare a un impianto', colore: 'var(--terziario)', prodotti: prodotti.filter(p => !operazioneDiProdotto(p)) });
             return gruppi.filter(g => g.prodotti.length);
         }
     },
     methods: {
         apriDaElenco, puoModificare,
         selezionata(p) { return nav.largo && stessaPagina(pila()[0], { nome: 'prodotto', id: p.id }); }
-    }
+    },
+    setup() { return { f }; }
 };
 
+/// Pagina del prodotto: intestazione con la giacenza, scorta completa (come nell'operazione), scheda e schede tecniche.
 export const ProdottoPagina = {
     props: { id: String },
     template: `
@@ -593,12 +652,35 @@ export const ProdottoPagina = {
         <template #azioni>
           <button v-if="puoModificare()" class="pulsante-barra" @click="impostazioni = true">Modifica</button>
         </template>
+
+        <div class="eroe-impianto eroe-prodotto" :style="{ '--colore-impianto': colore, '--colore-stato': coloreStato }">
+          <IconaQuadrata :nome="prodotto.icona || 'scatola'" :colore="colore" :dimensione="60"/>
+          <h2>{{ prodotto.nome }}</h2>
+          <span class="ti-stato"><i></i>{{ etichettaStato }}</span>
+          <div class="eroe-numeri">
+            <div class="eroe-numero">
+              <b :class="{ 'arancione-t': scorta.basso }" v-conta="scorta.testo || '–'">{{ scorta.testo || '–' }}</b>
+              <small>{{ scorta.pellet ? 'Nel silo' : 'Giacenza' }}</small>
+            </div>
+            <div class="eroe-numero"><b>{{ scorta.ultimoAcquisto ? f.dataBreve(scorta.ultimoAcquisto) : '–' }}</b><small>{{ scorta.pellet ? 'Ultimo carico' : 'Ultimo acquisto' }}</small></div>
+            <div class="eroe-numero"><b>{{ scorta.spesaAnno ? f.euro(scorta.spesaAnno) : '–' }}</b><small>Spesa {{ anno }}</small></div>
+          </div>
+        </div>
+
+        <!-- Pellet: carichi e silo hanno le loro pagine -->
+        <Gruppo v-if="scorta.pellet && operazione">
+          <Riga quadrata icona="carrello" colore="var(--verde)" titolo="Registro carichi" sottotitolo="Acquisti di pellet e nuovi carichi" freccia @click="apri({ nome: 'operazione', id: operazione.id })"/>
+          <Riga quadrata icona="fiamma" colore="var(--arancione)" titolo="Silo e caldaia" sottotitolo="Livello del silo, consumi e riscaldamento" freccia @click="apri({ nome: 'caldaia', id: operazione.sezione_id })"/>
+        </Gruppo>
+        <SezioniScorta v-else-if="operazione" :prodotto="prodotto" con-grafici senza-giacenza :key="prodotto.id"/>
+        <p v-else class="gruppo-nota nota-sola">Collega il prodotto a un’operazione (Modifica) per registrare acquisti e consumi.</p>
+
         <Gruppo titolo="Scheda prodotto">
-          <Riga titolo="Codice" :valore="prodotto.codice || '–'"/>
-          <Riga titolo="Impianto" :valore="impianto || 'Non collegato'"/>
-          <Riga titolo="Stato" :valore="prodotto.stato || '–'"/>
+          <Riga v-if="operazione" titolo="Usato in" :valore="impianto" freccia @click="apri({ nome: 'operazione', id: operazione.id })"/>
+          <Riga v-if="prodotto.codice" titolo="Codice" :valore="prodotto.codice"/>
+          <Riga v-if="prodotto.stato" titolo="Stato" :valore="prodotto.stato"/>
           <Riga titolo="Confezioni" :valore="confezioni"/>
-          <Riga v-if="!fornitori.length" titolo="Fornitore" valore="–"/>
+          <Riga v-if="Number(prodotto.scorta_minima) > 0" titolo="Scorta minima" :valore="f.quantita(prodotto.scorta_minima, prodotto.unita)"/>
           <Riga v-for="(x, i) in fornitori" :key="i" :titolo="fornitori.length > 1 ? 'Fornitore ' + (i + 1) : 'Fornitore'" :valore="x.nome"
                 :sottotitolo="x.link" :freccia="!!x.link" @click="x.link && apriSito(x.link)"/>
           <div v-if="prodotto.note" class="riga testo-descrizione">{{ prodotto.note }}</div>
@@ -607,23 +689,32 @@ export const ProdottoPagina = {
         <ProdottoFoglio v-if="impostazioni" :prodotto="prodotto" @chiudi="impostazioni = false"/>
       </Pagina>
       <PaginaMancante v-else/>`,
-    data() { return { impostazioni: false }; },
+    data() { return { impostazioni: false, anno: new Date().getFullYear() }; },
     computed: {
         prodotto() { return db.prodotti.find(p => p.id === this.id); },
         operazione() { return operazioneDiProdotto(this.prodotto); },
+        colore() { return coloreImpianto(this.operazione?.sezione_id); },
+        scorta() { return scortaProdotto(this.prodotto); },
+        coloreStato() { return this.scorta.basso ? 'var(--arancione)' : this.scorta.testo && Number(this.prodotto.scorta_minima) > 0 ? 'var(--verde)' : 'var(--secondario)'; },
+        etichettaStato() {
+            if (this.scorta.basso) return 'Da riordinare';
+            if (this.scorta.testo && Number(this.prodotto.scorta_minima) > 0) return 'Scorta sufficiente';
+            return this.impianto || 'Non collegato a un impianto';
+        },
         impianto() {
             if (!this.operazione) return '';
             return [sezioneDi(this.operazione.sezione_id)?.nome, this.operazione.titolo].filter(Boolean).join(' · ');
         },
-        confezioni() { return descriviFormati(this.prodotto); },
+        confezioni() { return formatiDi(this.prodotto).length ? descriviFormati(this.prodotto) : 'Sfuso, in ' + nomeUnita(this.prodotto.unita).toLowerCase(); },
         fornitori() { return fornitoriDi(this.prodotto); }
     },
     methods: {
-        puoModificare,
+        puoModificare, apri,
         apriSito(link) {
             window.open(/^https?:\/\//i.test(link) ? link : 'https://' + link, '_blank', 'noopener');
         }
-    }
+    },
+    setup() { return { f }; }
 };
 
 /// "Taniche da 5 l e 1 l", oppure solo l'unità di misura.
@@ -637,11 +728,12 @@ export function descriviFormati(p) {
 /// Giacenza, pulsanti movimento, grafico e storico di un prodotto.
 export const SezioniScorta = {
     props: { prodotto: Object, conGrafici: Boolean,
-             senzaAndamenti: Boolean },   // senza i grafici di giacenza e consumi (es. il dosatore ha il suo grafico del livello)
+             senzaAndamenti: Boolean,     // senza i grafici di giacenza e consumi (es. il dosatore ha il suo grafico del livello)
+             senzaGiacenza: Boolean },    // la giacenza è già nell'intestazione della pagina (pagina del prodotto)
     template: `
       <!-- Il titolo serve solo dove la pagina non ha già "Gestione scorte" sopra -->
       <Gruppo :titolo="senzaAndamenti ? 'Scorta del prodotto' : ''">
-        <div class="valore-grande">
+        <div v-if="!senzaGiacenza" class="valore-grande">
           <div class="etichetta">Giacenza attuale</div>
           <div class="numero" :class="{ rosso: basso }">{{ f.quantita(a.giacenza, prodotto.unita) }}</div>
           <div v-if="basso" class="arancione-t" style="font-size:14px">Sotto la scorta minima ({{ f.quantita(prodotto.scorta_minima, prodotto.unita) }})</div>
