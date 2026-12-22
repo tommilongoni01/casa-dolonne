@@ -5,7 +5,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { db } from './store.js';
-import { avvisi, kgSiloDallaCaldaia, copGiornalieri, caloCop } from './logic.js';
+import { avvisi, kgSiloDallaCaldaia, copGiornalieri, caloCop, lettureDeposito, caloSilo } from './logic.js';
 
 const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
@@ -84,25 +84,65 @@ async function copInCalo(): Promise<Notifica | null> {
 
 async function caricaTutto() {
     for (const t of TABELLE) {
-        const { data } = await admin.from(t).select('*').limit(10000);
+        // Le letture del silo crescono di continuo: si prendono le più recenti.
+        const q = admin.from(t).select('*');
+        const { data } = await (t === 'letture_deposito' ? q.order('momento', { ascending: false }) : q).limit(10000);
         db[t] = data ?? [];
     }
 }
 
-/// Riepilogo per il widget della schermata Home (app Scriptable): pochi numeri e gli avvisi principali.
+/// Riepilogo per il widget della schermata Home (app Scriptable): numeri principali, serie brevi per i mini grafici
+/// (silo 14 giorni, sole 7 giorni, esterno 24 ore) e gli avvisi principali. Sola lettura.
+const SILO_KG = 3600;
 async function riepilogo() {
     await caricaTutto();
     const st = db.caldaia_stato[0], fv = db.fotovoltaico_stato[0];
-    const lista = avvisi().filter((a: any) => a.gravita === 'scaduto' || a.gravita === 'inScadenza');
     const num = (v: any) => v === null || v === undefined || !isFinite(Number(v)) ? null : Number(v);
+    const ordine: Record<string, number> = { scaduto: 0, inCorso: 1, inScadenza: 2 };
+    const lista = avvisi().filter((a: any) => a.gravita in ordine).sort((a: any, b: any) => ordine[a.gravita] - ordine[b.gravita]);
+
+    // Silo: letture del deposito degli ultimi 14 giorni (una ogni 3 ore al massimo) e i carichi (risalite oltre 50 kg).
+    const pellet = db.prodotti.find((p: any) => p.categoria === 'pellet');
+    const da14 = Date.now() - 14 * 86400000;
+    const letture = (pellet ? lettureDeposito(pellet) : []).slice().reverse()
+        .filter((l: any) => new Date(l.momento).getTime() >= da14 && num(l.kg) !== null);
+    const serie: { t: string; kg: number }[] = [];
+    for (const l of letture) {
+        const ultima = serie.at(-1);
+        if (!ultima || new Date(l.momento).getTime() - new Date(ultima.t).getTime() >= 3 * 3600000 || Math.abs(Number(l.kg) - ultima.kg) > 50) serie.push({ t: l.momento, kg: Number(l.kg) });
+    }
+    const carichi = serie.filter((x, i) => i > 0 && x.kg - serie[i - 1].kg > 50).map(x => x.t);
+    const kg = kgSiloDallaCaldaia() ?? num(st?.valori?.deposito_scorta) ?? serie.at(-1)?.kg ?? null;
+    if (kg !== null && serie.length) serie.push({ t: st?.momento ?? new Date().toISOString(), kg });
+    // Consumo medio degli ultimi 7 giorni (cali del silo, carichi esclusi) → giorni di pellet rimasti.
+    const calo7 = pellet ? caloSilo(pellet, new Date(Date.now() - 7 * 86400000)) : null;
+    const alGiorno = calo7 !== null && calo7 > 0 ? calo7 / 7 : null;
+
+    // Esterno: ultime 24 ore dallo storico della caldaia.
+    const { data: ultime } = await admin.from('caldaia_letture').select('momento, valori').gte('momento', new Date(Date.now() - 86400000).toISOString()).order('momento').limit(2000);
+    const esterne = (ultime ?? []).map((l: any) => ({ t: l.momento, v: num(l.valori?.esterna) })).filter(x => x.v !== null);
+    const passo = Math.max(1, Math.floor(esterne.length / 48));
+    const valoriEsterni = esterne.map(x => x.v as number);
+
+    // Sole: ultimi 7 giorni.
+    const giorniSole = [...db.fotovoltaico_giorni].sort((a: any, b: any) => String(a.giorno).localeCompare(String(b.giorno))).slice(-7)
+        .map((g: any) => ({ giorno: g.giorno, kwh: num(g.kwh) ?? 0 }));
+
     return {
         aggiornato: new Date().toISOString(),
         caldaia: st ? { stato: st.testi?.caldaia_stato ?? '', momento: st.momento, esterna: num(st.valori?.esterna) } : null,
-        pellet_kg: kgSiloDallaCaldaia() ?? num(st?.valori?.deposito_scorta),
-        sole_kw: num(fv?.potenza_kw), sole_oggi_kwh: num(fv?.oggi_kwh),
+        // Campi della versione precedente del widget (restano per compatibilità).
+        pellet_kg: kg, sole_kw: num(fv?.potenza_kw), sole_oggi_kwh: num(fv?.oggi_kwh),
+        silo: { kg, capienza: SILO_KG, percento: kg !== null ? Math.max(0, Math.min(100, kg / SILO_KG * 100)) : null,
+                al_giorno: alGiorno, giorni: kg !== null && alGiorno ? kg / alGiorno : null, serie, carichi,
+                riserva: pellet ? (Number(pellet.scorta_minima) || 0) * 100 : 0 },
+        esterna: { ora: num(st?.valori?.esterna) ?? valoriEsterni.at(-1) ?? null,
+                   min: valoriEsterni.length ? Math.min(...valoriEsterni) : null, max: valoriEsterni.length ? Math.max(...valoriEsterni) : null,
+                   serie: esterne.filter((_, i) => i % passo === 0).map(x => x.v) },
+        sole: { kw: num(fv?.potenza_kw), oggi_kwh: num(fv?.oggi_kwh), giorni: giorniSole, settimana_kwh: giorniSole.reduce((t, g) => t + g.kwh, 0) },
         luci_accese: db.luci.filter((l: any) => l.acceso).length,
         da_fare: lista.filter((a: any) => a.gravita === 'scaduto').length,
-        avvisi: lista.slice(0, 3).map((a: any) => ({ titolo: a.titolo, urgente: a.gravita === 'scaduto' }))
+        avvisi: lista.slice(0, 4).map((a: any) => ({ titolo: a.titolo, dettaglio: a.dettaglio ?? '', urgente: a.gravita === 'scaduto' }))
     };
 }
 
