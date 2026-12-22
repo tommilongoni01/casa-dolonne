@@ -1373,3 +1373,15 @@ button.stanza-eta:active { transform: scale(.97); }
 .nota-sola { margin: 0 16px 18px; }
 .riga-sottotitolo .finisce { font-weight: 500; }
 .riga-sottotitolo .finisce.presto { color: var(--arancione); font-weight: 600; }
+
+/* Contratti: pillole degli impianti, intestazione, pallini degli interventi */
+.pillole-impianti { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 2px; }
+.pillola-impianto { font-size: min(11rem / 17, 14.9px); font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 99px;
+    color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); white-space: nowrap; }
+.riga-contratto-dettaglio { display: block; }
+.eroe-contratto .eroe-sottotitolo { font-size: min(15rem / 17, 20.2px); color: var(--secondario); }
+.eroe-contratto .pillole-impianti { justify-content: center; margin: 2px 0 0; }
+.azioni-contratto { grid-template-columns: repeat(3, 1fr); margin-top: 14px; width: 100%; max-width: 360px; }
+.pallini-interventi { display: inline-flex; gap: 5px; flex: none; }
+.pallini-interventi i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--terziario); box-sizing: border-box; }
+.pallini-interventi i.fatto { background: var(--verde); border-color: var(--verde); }

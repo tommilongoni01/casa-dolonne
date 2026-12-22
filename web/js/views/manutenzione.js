@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { db, salva, elimina, caricaFile, puoModificare } from '../store.js';
 import { nav, pila, apri, apriDaElenco, indietro, stessaPagina } from '../nav.js';
+import { nomeContatto } from '../logic.js';
 import * as f from '../format.js';
 import {
     avvisi, operazioniDi, analisiScorta, sottoScorta, kgSiloDallaCaldaia, lettureDeposito, ultimoCaricoSilo, caloSilo,
@@ -235,25 +236,50 @@ export const PaginaMancante = {
 // ---------------------------------------------------------------------
 // Contratti
 // ---------------------------------------------------------------------
-export const RigaContratto = {
+/// Stato della scadenza di un contratto e testo breve: "Si rinnova il 30 giu 2027", "Scade il …", "Scaduto il …".
+export function scadenzaInfo(c) {
+    const fine = scadenzaContratto(c);
+    if (!fine) return { fine: null, stato: 'ok', testo: '' };
+    const stato = conAvviso(c) ? statoScadenza(fine, c.preavviso_giorni) : 'ok';
+    const verbo = stato === 'scaduta' ? 'Scaduto il' : c.rinnovo_automatico ? 'Si rinnova il' : 'Scade il';
+    return { fine, stato, testo: `${verbo} ${f.dataBreve(fine)}` };
+}
+
+/// Pillole colorate degli impianti coperti da un contratto.
+export const PilloleImpianti = {
     props: { contratto: Object },
     template: `
-      <Riga icona="documento" :titolo="contratto.titolo" :sottotitolo="dettaglio" freccia>
-        <template #fine><BadgeScadenza v-if="fine && conAvviso(contratto)" :data="fine" :stato="stato"/></template>
-      </Riga>`,
-    computed: {
-        fine() { return scadenzaContratto(this.contratto); },
-        dettaglio() {
-            const c = this.contratto;
-            return [fornitoreContratto(c), c.obbligo_legge ? 'obbligo di legge' : '', costoContratto(c) ? f.euro(costoAnnuoContratto(c)) + '/anno' : '']
-                .filter(Boolean).join(' · ');
-        },
-        stato() { return statoScadenza(this.fine, this.contratto.preavviso_giorni); }
-    },
-    methods: { conAvviso }
+      <span v-if="impianti.length" class="pillole-impianti">
+        <span v-for="s in impianti" :key="s.id" class="pillola-impianto" :style="{ '--c': coloreImpianto(s.id) }">{{ s.nome }}</span>
+      </span>`,
+    computed: { impianti() { return impiantiContratto(this.contratto).map(id => sezioneDi(id)).filter(Boolean).sort((a, b) => a.ordine - b.ordine); } },
+    methods: { coloreImpianto }
 };
 
-/// Scheda Contratti: tutti i contratti, divisi per impianto.
+/// Riga di un contratto: titolo, impianti coperti, fornitore e costo; la scadenza come badge solo quando si avvicina.
+export const RigaContratto = {
+    components: { PilloleImpianti },
+    props: { contratto: Object },
+    template: `
+      <Riga quadrata icona="documento" :colore="coloreIcona" :titolo="contratto.titolo" freccia>
+        <template #sottotitolo>
+          <PilloleImpianti :contratto="contratto"/>
+          <span class="riga-contratto-dettaglio">{{ dettaglio }}</span>
+        </template>
+        <template #fine><BadgeScadenza v-if="s.fine && s.stato !== 'ok'" :data="s.fine" :stato="s.stato"/></template>
+      </Riga>`,
+    computed: {
+        s() { return scadenzaInfo(this.contratto); },
+        coloreIcona() { return { scaduta: 'var(--rosso)', inScadenza: 'var(--arancione)' }[this.s.stato] ?? 'var(--blu)'; },
+        dettaglio() {
+            const c = this.contratto;
+            return [fornitoreContratto(c), costoContratto(c) ? f.euro(costoAnnuoContratto(c)) + '/anno' : '', c.obbligo_legge ? 'obbligo di legge' : '',
+                    this.s.stato === 'ok' ? this.s.testo.toLowerCase() : ''].filter(Boolean).join(' · ');
+        }
+    }
+};
+
+/// Scheda Contratti: ogni contratto una volta, dal più vicino alla scadenza; in cima costo, prossima scadenza e interventi.
 export const Contratti = {
     components: { RigaContratto },
     template: `
@@ -263,22 +289,44 @@ export const Contratti = {
         </template>
         <Vuoto v-if="!db.contratti.length" icona="documento" colore="var(--blu)" azione="Nuovo contratto" @azione="nuovo = true" titolo="Nessun contratto" testo="Aggiungi i contratti di manutenzione, assistenza e verifica degli impianti."/>
         <template v-else>
-          <Gruppo v-for="g in gruppi" :key="g.id" :titolo="g.nome">
-            <RigaContratto v-for="c in g.contratti" :key="c.id" :contratto="c" :selezionata="selezionata(c)" @click="apriDaElenco({ nome: 'contratto', id: c.id })"/>
+          <div class="capsule-stato">
+            <div class="capsula-stato" style="--c: var(--verde)">
+              <span class="capsula-icona piena"><Icona nome="andamento" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Costo annuo</small><b v-conta="f.euro(totale)">{{ f.euro(totale) }}</b></span>
+            </div>
+            <button v-if="prossimo" type="button" class="capsula-stato" :class="{ attenzione: prossimo.s.stato === 'inScadenza', urgente: prossimo.s.stato === 'scaduta' }"
+                    style="--c: var(--blu)" @click="apriDaElenco({ nome: 'contratto', id: prossimo.c.id })">
+              <span class="capsula-icona" :class="{ piena: prossimo.s.stato !== 'ok' }"><Icona nome="calendario" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Prossima scadenza</small><b>{{ f.dataBreve(prossimo.s.fine) }}</b></span>
+            </button>
+            <div v-if="interventi.previsti" class="capsula-stato" :class="{ attenzione: interventi.fatti < interventi.previsti }" style="--c: var(--arancione)">
+              <span class="capsula-icona"><Icona nome="spuntaCerchio" :dimensione="17"/></span>
+              <span class="capsula-testi"><small>Interventi {{ anno }}</small><b>{{ interventi.fatti }} di {{ interventi.previsti }}</b></span>
+            </div>
+          </div>
+          <Gruppo>
+            <RigaContratto v-for="c in ordinati" :key="c.id" :contratto="c" :selezionata="selezionata(c)" @click="apriDaElenco({ nome: 'contratto', id: c.id })"/>
           </Gruppo>
-          <Gruppo><Riga titolo="Costo annuo di tutti i contratti" :valore="f.euro(totale)" style="font-weight:600"/></Gruppo>
         </template>
         <ContrattoFoglio v-if="nuovo" @chiudi="nuovo = false"/>
       </Pagina>`,
-    data() { return { nuovo: false }; },
+    data() { return { nuovo: false, anno: new Date().getFullYear() }; },
     computed: {
         db() { return db; },
-        gruppi() {
-            const ordinati = db.contratti.slice().sort((a, b) => a.titolo.localeCompare(b.titolo));
-            const gruppi = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine)
-                .map(s => ({ id: s.id, nome: s.nome, contratti: ordinati.filter(c => contrattoDiImpianto(c, s.id)) }));
-            gruppi.push({ id: 'nessuno', nome: 'Senza impianto', contratti: ordinati.filter(c => !impiantiContratto(c).some(id => sezioneDi(id))) });
-            return gruppi.filter(g => g.contratti.length);
+        /// Dal più vicino alla scadenza; quelli senza scadenza in fondo, per titolo.
+        ordinati() {
+            const fine = c => scadenzaContratto(c)?.getTime?.() ?? Infinity;
+            return db.contratti.slice().sort((a, b) => fine(a) - fine(b) || a.titolo.localeCompare(b.titolo));
+        },
+        prossimo() {
+            const c = this.ordinati.find(c => scadenzaContratto(c));
+            return c ? { c, s: scadenzaInfo(c) } : null;
+        },
+        interventi() {
+            return db.contratti.filter(c => Number(c.interventi_anno) > 0).reduce((t, c) => ({
+                previsti: t.previsti + Number(c.interventi_anno),
+                fatti: t.fatti + Math.min(Number(c.interventi_anno), interventiContrattoNellAnno(c, this.anno).length)
+            }), { previsti: 0, fatti: 0 });
         },
         totale() { return db.contratti.reduce((t, c) => t + costoAnnuoContratto(c), 0); }
     },
@@ -290,33 +338,49 @@ export const Contratti = {
 };
 
 export const ContrattoPagina = {
+    components: { PilloleImpianti },
     props: { id: String },
     template: `
       <Pagina v-if="contratto" :titolo="contratto.titolo">
         <template #azioni>
           <button v-if="puoModificare()" class="pulsante-barra" @click="modifica = true">Modifica</button>
         </template>
-        <Gruppo titolo="Contratto">
-          <Riga titolo="Fornitore" :valore="fornitore || '–'"/>
-          <Riga :titolo="impianti.length > 1 ? 'Impianti' : 'Impianto'" :valore="impianti.map(s => s.nome).join(', ') || '–'"/>
-          <Riga v-if="contratto.numero" titolo="Numero" :valore="contratto.numero"/>
-          <Riga titolo="Obbligo di legge" :valore="contratto.obbligo_legge ? 'Sì' : 'No'"/>
+        <!-- Intestazione come impianti e prodotti: fornitore, impianti, numeri chiave e contatto del fornitore -->
+        <div class="eroe-impianto eroe-contratto" :style="{ '--colore-impianto': coloreIcona, '--colore-stato': coloreIcona }">
+          <IconaQuadrata nome="documento" :colore="coloreIcona" :dimensione="60"/>
+          <h2>{{ contratto.titolo }}</h2>
+          <span v-if="fornitore" class="eroe-sottotitolo">{{ fornitore }}<template v-if="contratto.obbligo_legge"> · obbligo di legge</template></span>
+          <PilloleImpianti :contratto="contratto"/>
+          <div class="eroe-numeri">
+            <div class="eroe-numero"><b>{{ costoContratto(contratto) ? f.euro(costoAnnuoContratto(contratto)) : '–' }}</b><small>All’anno</small></div>
+            <div class="eroe-numero"><b :style="{ color: s.stato !== 'ok' ? coloreIcona : null }">{{ s.fine ? f.dataBreve(s.fine) : '–' }}</b>
+              <small>{{ s.stato === 'scaduta' ? 'Scaduto' : contratto.rinnovo_automatico ? 'Rinnovo' : 'Scadenza' }}</small></div>
+            <div v-if="contratto.interventi_anno > 0" class="eroe-numero"><b>{{ interventiAnno.length }} di {{ contratto.interventi_anno }}</b><small>Interventi {{ annoCorrente }}</small></div>
+          </div>
+          <div v-if="contatto" class="azioni-contatto azioni-contratto">
+            <component :is="tel ? 'a' : 'span'" :href="tel ? 'tel:' + tel : null"><Icona nome="telefono"/>chiama</component>
+            <component :is="contatto.email ? 'a' : 'span'" :href="contatto.email ? 'mailto:' + contatto.email : null"><Icona nome="posta"/>email</component>
+            <a href="#" @click.prevent="apri({ nome: 'contatto', id: contatto.id })"><Icona nome="persona"/>contatto</a>
+          </div>
+        </div>
+
+        <!-- Periodo in corso: quanto ne è passato e quanto manca al rinnovo o alla scadenza -->
+        <Gruppo v-if="periodo" :nota="periodo.nota" nota-sempre>
+          <div class="riga riga-spazio">
+            <div class="spazio-testa"><span>{{ periodo.titolo }}</span><span class="spazio-valore">{{ periodo.mancano }}</span></div>
+            <div class="spazio-barra"><span :style="{ width: periodo.percento + '%', background: coloreIcona }"></span></div>
+          </div>
         </Gruppo>
-        <Gruppo titolo="Durata">
-          <Riga titolo="Durata" :valore="durata"/>
-          <Riga v-if="contratto.inizio" titolo="Inizio" :valore="f.data(contratto.inizio)"/>
-          <Riga v-if="fine" :titolo="contratto.rinnovo_automatico ? 'Prossimo rinnovo' : 'Fine'">
-            <template #fine><BadgeScadenza :data="fine" :stato="stato"/></template>
-          </Riga>
-          <Riga titolo="Tacito rinnovo" :valore="contratto.rinnovo_automatico ? 'Sì' : 'No'"/>
-          <Riga titolo="Avviso di scadenza" :valore="conAvviso(contratto) ? (contratto.preavviso_giorni ?? 30) + ' giorni prima' : 'No'"/>
-        </Gruppo>
+
         <!-- Interventi previsti dal contratto e quelli registrati quest'anno (nelle Manutenzioni dell'impianto) -->
         <Gruppo v-if="contratto.interventi_anno > 0" titolo="Interventi"
                 nota="Registra qui ogni intervento fatto: finisce anche nelle Manutenzioni dell'impianto, legato a questo contratto." nota-sempre>
-          <Riga titolo="Previsti" :valore="testoPrevisti"/>
-          <Riga :titolo="'Fatti nel ' + annoCorrente" :valore="interventiAnno.length + ' di ' + contratto.interventi_anno">
-            <template #fine><span class="pallino" :class="interventiAnno.length >= contratto.interventi_anno ? 'verde' : 'arancione'" style="margin-left:8px"></span></template>
+          <Riga :titolo="'Fatti nel ' + annoCorrente" :sottotitolo="testoPrevisti">
+            <template #fine>
+              <span class="pallini-interventi" :aria-label="interventiAnno.length + ' di ' + contratto.interventi_anno">
+                <i v-for="n in Number(contratto.interventi_anno)" :key="n" :class="{ fatto: n <= interventiAnno.length }"></i>
+              </span>
+            </template>
           </Riga>
           <Riga v-for="i in interventiAnno" :key="i.id" icona="spunta" colore="var(--verde)" :titolo="i.titolo || 'Intervento'"
                 :sottotitolo="[f.dataBreve(i.data), i.esecutore].filter(Boolean).join(' · ')" @click="puoModificare() && (intervento = { voce: i })"/>
@@ -332,6 +396,12 @@ export const ContrattoPagina = {
           <Riga v-if="!righeAnni.length" titolo="Nessun costo indicato" class="secondario"/>
           <Riga v-for="r in righeAnni" :key="r.anno" :titolo="String(r.anno)" :sottotitolo="r.dettaglio" :valore="f.euro(r.costo)"/>
           <Riga v-if="righeAnni.length > 1" titolo="Totale" :valore="f.euro(costoContratto(contratto))" style="font-weight:600"/>
+        </Gruppo>
+        <Gruppo titolo="Dettagli">
+          <Riga v-if="contratto.numero" titolo="Numero" :valore="contratto.numero"/>
+          <Riga titolo="Durata" :valore="durata + (contratto.rinnovo_automatico ? ', tacito rinnovo' : '')"/>
+          <Riga v-if="contratto.inizio" titolo="Inizio" :valore="f.data(contratto.inizio)"/>
+          <Riga titolo="Avviso di scadenza" :valore="conAvviso(contratto) ? (contratto.preavviso_giorni ?? 30) + ' giorni prima' : 'No'"/>
         </Gruppo>
         <Gruppo v-if="contratto.allegato" titolo="Documento">
           <Riga icona="documento" :titolo="contratto.nome_allegato || 'Apri contratto'" freccia @click="apriAllegato"/>
@@ -353,7 +423,32 @@ export const ContrattoPagina = {
         },
         impianti() { return impiantiContratto(this.contratto).map(id => sezioneDi(id)).filter(Boolean); },
         annoCorrente() { return new Date().getFullYear(); },
-        testoPrevisti() { return `${this.contratto.interventi_anno} all'anno`; },
+        testoPrevisti() { return `${this.contratto.interventi_anno} previsti all’anno`; },
+        s() { return scadenzaInfo(this.contratto); },
+        coloreIcona() { return { scaduta: 'var(--rosso)', inScadenza: 'var(--arancione)' }[this.s.stato] ?? 'var(--blu)'; },
+        /// Fornitore nei Contatti: stessa azienda o stesso nome (senza maiuscole e spazi in più).
+        contatto() {
+            const n = this.fornitore.toLowerCase().trim();
+            if (!n) return null;
+            return db.contatti.find(c => [c.azienda, nomeContatto(c)].some(x => (x ?? '').toLowerCase().trim() === n))
+                ?? db.contatti.find(c => (c.azienda ?? '').trim() && ((c.azienda.toLowerCase().includes(n)) || n.includes(c.azienda.toLowerCase().trim()))) ?? null;
+        },
+        tel() { return (this.contatto?.cellulare || this.contatto?.telefono || '').replace(/[^\d+]/g, ''); },
+        /// Periodo in corso: dall'ultimo rinnovo (o dall'inizio) alla prossima scadenza.
+        periodo() {
+            const fine = this.s.fine;
+            if (!fine || this.s.stato === 'scaduta') return null;
+            const inizio = f.aggiungiMesi(fine, -this.mesi);
+            const tot = fine - inizio, passato = Date.now() - inizio;
+            const giorni = Math.max(0, Math.ceil((fine - Date.now()) / 86400000));
+            const mesi = Math.round(giorni / 30.44);
+            const mancano = giorni <= 45 ? (giorni === 1 ? 'manca 1 giorno' : `mancano ${giorni} giorni`) : mesi === 1 ? 'manca 1 mese' : `mancano ${mesi} mesi`;
+            return {
+                titolo: this.contratto.rinnovo_automatico ? 'Al prossimo rinnovo' : 'Alla scadenza',
+                mancano, percento: Math.min(100, Math.max(2, passato / tot * 100)),
+                nota: `Periodo dal ${f.dataBreve(inizio)} al ${f.dataBreve(fine)}.` + (conAvviso(this.contratto) ? ` Avviso ${this.contratto.preavviso_giorni ?? 30} giorni prima.` : '')
+            };
+        },
         interventiAnno() { return interventiContrattoNellAnno(this.contratto, this.annoCorrente).sort((a, b) => a.data.localeCompare(b.data)); },
         piano() { return pianoContratto(this.contratto); },
         notaVoci() {
@@ -377,7 +472,7 @@ export const ContrattoPagina = {
         stato() { return statoScadenza(this.fine, this.contratto.preavviso_giorni); }
     },
     methods: {
-        puoModificare, conAvviso, costoContratto, costoAnnuoContratto,
+        puoModificare, conAvviso, costoContratto, costoAnnuoContratto, apri,
         operazioneDi(i) { return (i && db.operazioni.find(o => o.id === i.operazione_id)) || this.operazioneManutenzioni; },
         apriAllegato() { apriAllegato(this.contratto.allegato, this.contratto.nome_allegato || 'Contratto.pdf'); }
     },
