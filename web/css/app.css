@@ -456,7 +456,7 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: min(14rem / 1
 /* Casa a tutta larghezza (schermo largo): home centrata, impianti che si aprono sopra */
 .pieno .colonna-elenco .contenuto { padding: 8px 40px 48px; }
 .pieno .colonna-elenco .contenuto > * { max-width: 1180px; margin-left: auto; margin-right: auto; }
-.pieno .barra.grande .barra-riga { max-width: 1260px; margin-left: auto; margin-right: auto; }
+.pieno .barra.grande .barra-riga { max-width: 1260px; margin-left: auto; margin-right: auto; padding: 0 40px; }   /* stessi bordi del contenuto: 1180 + 2 × 40 */
 .pieno .griglia-impianti { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 .pieno .sovrapposta .contenuto { padding: 20px 32px 48px; }
 .pieno .sovrapposta .contenuto > * { max-width: 860px; margin-left: auto; margin-right: auto; }
@@ -503,7 +503,7 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 .cruscotto { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 4px; }
 .cruscotto-stato { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* Due colonne: a sinistra stato, impianti e costi; a destra meteo, da fare e calendario, allineati in alto */
-.pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr; grid-template-areas: "stato calendario" "impianti calendario"; align-items: start; gap: 22px 26px; }
+.pieno .cruscotto { grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: auto 1fr; grid-template-areas: "stato stato" "impianti calendario"; align-items: start; gap: 22px 26px; }
 /* Le due colonne hanno la stessa altezza: in fondo si allungano la scheda dei costi e l'ultimo elenco di In programma */
 .pieno .cruscotto-impianti, .pieno .cruscotto-calendario { align-self: stretch; }
 .pieno .cruscotto-stato { grid-area: stato; }
@@ -770,6 +770,10 @@ button.barre-colonna.scelta { background: var(--riempimento); }
 
 /* Colonna di destra: meteo, da fare, in programma */
 .cruscotto-calendario .scheda-meteo { margin-bottom: 0; }
+/* Su schermo largo il meteo ha il suo titolo, alla stessa altezza di "Impianti" */
+.intestazione-meteo { display: none; }
+.pieno .intestazione-meteo { display: flex; margin-top: 6px; }
+.pieno .cruscotto-calendario > .intestazione-meteo + * { margin-top: 0; }
 .cruscotto-calendario > * + * { margin-top: 22px; }
 .da-fare .riga-programma.gravita-scaduto::after { background: var(--rosso); }
 .da-fare .riga-programma.gravita-scaduto .programma-quando { color: var(--rosso); font-weight: 600; }
@@ -1140,16 +1144,17 @@ button.stanza-eta:active { transform: scale(.97); }
 .azione-silo small { font-size: min(13rem / 17, 17.6px); color: var(--secondario); line-height: 1.25; }
 .silo-grafici { container-type: inline-size; margin-bottom: 22px; }
 .silo-selettore { margin: 0 0 10px; }
-.silo-titolo-grafico { display: none; margin: 2px 16px 0; font-size: 15px; font-weight: 600; }
+.silo-titolo-grafico { display: none; margin: 2px 16px 0; font-size: min(17rem / 17, 22.9px); font-weight: 600; letter-spacing: -0.2px; }
 .con-consumo.vista-scorta .grafico-consumo, .con-consumo.vista-consumo .grafico-scorta { display: none; }
 @container (min-width: 700px) {
-    .silo-grafici-interno.con-consumo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    /* Le due schede affiancate hanno la stessa altezza e il grafico in basso alla stessa linea */
+    .silo-grafici-interno.con-consumo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
     .con-consumo .silo-selettore { display: none; }
     .con-consumo .grafico-scorta, .con-consumo .grafico-consumo { display: block !important; }
     .con-consumo .silo-titolo-grafico { display: block; }
 }
 /* Consumo con le stanze: barre e griglia nelle stesse colonne */
-.consumo-griglia { display: grid; grid-template-columns: minmax(78px, 112px) repeat(var(--n), minmax(0, 1fr)); gap: 3px; align-items: center; padding: 6px 12px 0; }
+.consumo-griglia { display: grid; grid-template-columns: minmax(84px, 128px) repeat(var(--n), minmax(0, 1fr)); gap: 3px; align-items: center; padding: 18px 12px 0; }
 .consumo-colonna { height: 110px; display: flex; align-items: flex-end; justify-content: center; padding: 0; border-radius: 4px; }
 .consumo-colonna i { display: block; width: 100%; max-width: 18px; border-radius: 4px 4px 2px 2px; background: #FF9500; transition: height .3s, opacity .2s; }
 .consumo-colonna.attenuata i { opacity: .35; }
@@ -1163,7 +1168,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .consumo-cella.mano { background: repeating-linear-gradient(135deg, #FF9500 0 3px, color-mix(in srgb, #FF9500 35%, var(--riempimento)) 3px 6px); }
 .consumo-legenda { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; padding: 10px 16px 0; font-size: min(11rem / 17, 14.9px); color: var(--secondario); }
 .consumo-legenda .consumo-cella { width: 13px; }
-.consumo-legenda-mano { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.consumo-legenda-mano { display: inline-flex; align-items: center; gap: 4px; }
 .consumo-dettaglio { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
 .consumo-dettaglio span { display: inline-flex; gap: 5px; padding: 4px 10px; border-radius: 99px; font-size: min(13rem / 17, 17.6px); color: var(--secondario);
     background: color-mix(in srgb, #FF9500 12%, var(--riempimento)); }
@@ -1237,7 +1242,7 @@ button.stanza-eta:active { transform: scale(.97); }
 .titolo-stanze .pulsante-soglie-icona { color: inherit; overflow: visible; font-size: inherit; }
 
 /* Silo: pellet bruciato dall'ultimo carico, sotto il grafico della scorta */
-.silo-evidenza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0 4px; padding: 12px 14px; border-radius: 14px; background: var(--riempimento); }
+.silo-evidenza { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 12px 12px 6px; padding: 12px 14px; border-radius: 14px; background: var(--riempimento); }
 .silo-evidenza small { flex-basis: 100%; font-size: min(13rem / 17, 17.6px); font-weight: 600; color: var(--arancione); }
 .silo-evidenza b { font-size: min(22rem / 17, 29.7px); font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
 .silo-evidenza span { font-size: min(13rem / 17, 17.6px); color: var(--secondario); }

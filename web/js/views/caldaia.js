@@ -272,6 +272,9 @@ const ConsumoStanze = {
     setup() { return { f }; }
 };
 
+/// Nome del valore della caldaia per una stanza ("stanza_sala_temp") o per l'acqua della piscina ("piscina_temp").
+const chiaveStanza = (k, cosa) => k === 'piscina' ? 'piscina_' + cosa : 'stanza_' + k + '_' + cosa;
+
 /// Intestazione delle pagine con dati in tempo reale (caldaia, pompa di calore, sauna): lo stesso modello per tutte.
 /// Icona nel colore dell'impianto (accesa o spenta), "Adesso", lo stato e quando è arrivata l'ultima lettura.
 export const TestaStato = {
@@ -352,11 +355,12 @@ export const CaldaiaPagina = {
           <template v-if="s.valori.piscina_temp !== undefined">
             <h3 class="caldaia-piano">Piscina</h3>
             <div class="griglia-stanze">
-              <div class="stanza-eta" :class="'stato-' + piscina.stato">
+              <!-- Come le stanze: toccandola si apre lo storico della temperatura dell'acqua -->
+              <button type="button" class="stanza-eta" :class="'stato-' + piscina.stato" @click="stanzaScelta = { k: 'piscina', nome: 'Acqua piscina' }">
                 <small>Acqua</small>
                 <b>{{ mostra(s, 'piscina_temp', 1) }}</b>
                 <span>{{ testoStanza(piscina) }}</span><span class="stanza-richiesta">richiesti {{ mostra(s, 'piscina_richiesta', 0) }}</span>
-              </div>
+              </button>
             </div>
           </template>
         </template>
@@ -485,6 +489,8 @@ export const CaldaiaPagina = {
             <p v-else class="borsa-nota">Il grafico si riempie con le prossime letture.</p>
             <div v-if="puntiStanza.length > 1" class="borsa-legenda"><span><i style="border-color: #FF9500"></i>Temperatura</span><span><i class="tratteggiata"></i>Richiesta</span></div>
             <p class="borsa-nota">Ultimi 7 giorni, media di ogni ora.</p>
+            <!-- Da quale sonda del pannello ETA arriva il valore (nome e indirizzo nell'elenco dei valori letti) -->
+            <p v-if="sondaStanza" class="borsa-nota">Sonda: {{ sondaStanza.nome || sondaStanza.chiave }}<template v-if="sondaStanza.uri"> · ETA {{ sondaStanza.uri }}</template></p>
           </div>
         </Foglio>
       </Pagina>`,
@@ -584,16 +590,19 @@ export const CaldaiaPagina = {
             return { etichetta: 'Adesso', valore: mostra(this.s, this.serieScelta.chiave, d),
                      dettaglio: v.length > 1 ? `min ${gradi(Math.min(...v), 0)} · max ${gradi(Math.max(...v), 0)} in ${this.periodo.nome}` : '' };
         },
-        puntiStanza() { return campiona(this.lettureDi(7), 'stanza_' + this.stanzaScelta.k + '_temp', 60); },
-        richiestaStanza() { return campiona(this.lettureDi(7), 'stanza_' + this.stanzaScelta.k + '_richiesta', 60); },
+        puntiStanza() { return campiona(this.lettureDi(7), chiaveStanza(this.stanzaScelta.k, 'temp'), 60); },
+        richiestaStanza() { return campiona(this.lettureDi(7), chiaveStanza(this.stanzaScelta.k, 'richiesta'), 60); },
+        /// La variabile del pannello letta per la stanza (o per l'acqua della piscina).
+        sondaStanza() { const k = chiaveStanza(this.stanzaScelta.k, 'temp'); return (db.caldaia_variabili ?? []).find(v => v.chiave === k) ?? null; },
         testaStanza() {
             const k = this.stanzaScelta.k, p = this.sceltoStanza !== null ? this.puntiStanza[this.sceltoStanza] : null;
             if (p) {
                 const r = this.richiestaStanza.find(x => +x.x === +p.x);
                 return { etichetta: quandoPunto(p.x), valore: gradi(p.y), dettaglio: r ? 'richiesti ' + gradi(r.y, 0) : '' };
             }
-            return { etichetta: 'Adesso · ' + this.testoStanza(this.stanzaScelta), valore: mostra(this.s, 'stanza_' + k + '_temp', 1),
-                     dettaglio: 'richiesti ' + mostra(this.s, 'stanza_' + k + '_richiesta', 0) };
+            const stato = k === 'piscina' ? this.piscina : this.stanzaScelta;
+            return { etichetta: 'Adesso · ' + this.testoStanza(stato), valore: mostra(this.s, chiaveStanza(k, 'temp'), 1),
+                     dettaglio: 'richiesti ' + mostra(this.s, chiaveStanza(k, 'richiesta'), 0) };
         }
     },
     // Si caricano una volta gli ultimi 30 giorni: bastano per grafici, stanze e consumo.

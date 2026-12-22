@@ -664,6 +664,7 @@ export const CasaHome = {
 
               <!-- Calendario degli interventi -->
               <div class="cruscotto-calendario">
+                <h3 class="gruppo-titolo intestazione-cruscotto intestazione-meteo">Meteo</h3>
                 <SchedaMeteo @apri="meteoAperto = true"/>
                 <!-- Da fare: solo ciò che è urgente (ritardi, operazioni in corso, scorte basse, gelo). Le scadenze future sono in "In programma". -->
                 <section v-if="urgenti.length" class="gruppo da-fare">
