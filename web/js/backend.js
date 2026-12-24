@@ -6,12 +6,12 @@ export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci',
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'pdc_stato',
     'contatori', 'letture_contatori', 'bollette_acqua'
 ];
 
 /// Tabelle con lo storico lungo: non si caricano all'avvio ma per periodo (leggiDal) e vanno nel backup.
-export const TABELLE_STORICO = ['caldaia_letture', 'luci_eventi'];
+export const TABELLE_STORICO = ['caldaia_letture', 'luci_eventi', 'pdc_letture'];
 
 const BUCKET = 'file';
 

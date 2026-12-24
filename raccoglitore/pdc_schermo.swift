@@ -11,8 +11,8 @@
 //  - la connessione è "condivisa": non butta fuori chi sta già guardando il pannello;
 //  - la password VNC si digita ogni volta, non viene salvata né scritta su file.
 //
-// Uso: pdc_schermo <indirizzo del pannello>
-//      pdc_schermo <foto.png>     (rilegge una foto già salvata, senza collegarsi)
+// Uso: pdc_schermo <indirizzo del pannello> [valori.json]
+//      pdc_schermo <foto.png> [valori.json]     (rilegge una foto già salvata, senza collegarsi)
 
 import Foundation
 import CommonCrypto
@@ -267,11 +267,17 @@ guard immagine.width == 800, immagine.height == 480,
 }
 
 print("\nPagina PANORAMICA, valori letti:")
+var letti: [String: Double] = [:]
 for (chiave, nome, unita, zona) in campi {
     let testo = immagine.cropping(to: zona).map { testi($0).joined(separator: " ") } ?? ""
     let valore = numero(testo)
     let mostrato = valore.map { String(format: chiave == "kw_in" ? "%.3f" : "%.1f", $0) } ?? "—"
     print("  " + nome.padding(toLength: 28, withPad: " ", startingAt: 0) + mostrato + " " + unita
           + (valore == nil && !testo.isEmpty ? "   (letto: «\(testo)»)" : ""))
-    _ = chiave
+    if let valore { letti[chiave] = valore }
+}
+
+// Se richiesto, i valori vanno in un file JSON (lo legge chi li invia a Supabase).
+if CommandLine.arguments.count > 2, let json = try? JSONSerialization.data(withJSONObject: letti, options: [.sortedKeys]) {
+    try? json.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
 }

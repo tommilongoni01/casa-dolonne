@@ -903,15 +903,15 @@ export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
     const colore = COLORE_SEZIONE[sezione.icona] ?? 'var(--accento)';
 
-    // Pompa di calore: stato e COP (dati da collegare: finché mancano il riquadro lo dice e apre la pagina pronta).
+    // Pompa di calore: stato e COP del momento (dallo schermo del pannello; finché mancano il riquadro lo dice).
     if (sezione.icona === 'pdc') {
         const d = datiPdc();
         return {
             etichetta: 'Pompa di calore', icona: 'pdc', colore, copre: [], soloTesto: !d || d.cop === null,
-            valore: d ? (d.cop !== null ? f.numero(Math.round(d.cop * 10) / 10) : d.stato) : 'Non collegata', unita: d?.cop != null ? 'COP oggi' : '',
+            valore: d ? (d.cop !== null ? f.numero(Math.round(d.cop * 10) / 10) : d.stato) : 'Non collegata', unita: d?.cop != null ? 'COP adesso' : '',
             quando: d ? quandoLettura(d.momento) : '', stato: d && vecchio(d.momento, 120) ? 'vecchio' : '',
             dettagli: d ? [{ etichetta: 'Stato', valore: d.stato }, d.mandata !== null ? { etichetta: 'Mandata', valore: f.numero(Math.round(d.mandata)) + ' °C' } : null,
-                           d.acs !== null ? { etichetta: 'Acqua calda', valore: f.numero(Math.round(d.acs)) + ' °C' } : null].filter(Boolean) : [],
+                           d.esterna !== null ? { etichetta: 'Esterno', valore: f.numero(Math.round(d.esterna)) + ' °C' } : null].filter(Boolean) : [],
             pagina: { nome: 'pdc', id: sezione.id }
         };
     }
