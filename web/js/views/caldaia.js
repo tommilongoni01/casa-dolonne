@@ -7,7 +7,7 @@ import { DepositoPellet } from './operazione.js';
 import { storicoCaldaia } from '../backend.js';
 import * as f from '../format.js';
 import { lettureDeposito, analisiScorta } from '../logic.js';
-import { datiPdc, PdcDettaglio } from './pompa.js';
+import { datiPdc, letturePdc, PdcDettaglio } from './pompa.js';
 
 const maiuscola = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 
@@ -114,13 +114,26 @@ export function motivoAntigelo(richieste) {
 const BLU_ANTIGELO = '#0A84FF';
 const TESTO_STATO = { uso: 'In uso', antigelo: 'Antigelo', spenta: 'Spenta' };
 
-/// Grafici degli ultimi giorni: una serie alla volta.
-const SERIE = [
-    { id: 'caldaia', nome: 'Caldaia', chiave: 'caldaia_temp', unita: '°C', colore: ARANCIONE },
-    { id: 'puffer', nome: 'Puffer', chiave: 'puffer_1', unita: '°C', colore: '#FF3B30' },
-    { id: 'acs', nome: 'Acqua', chiave: 'acs_sopra', unita: '°C', colore: '#FF2D55' },
-    { id: 'esterno', nome: 'Esterno', chiave: 'esterna', unita: '°C', colore: '#0A84FF', decimali: 1 }
+/// Grafici degli ultimi giorni: prima l'impianto, poi una sua serie alla volta. Le serie con "secondaria" hanno una seconda
+/// linea tratteggiata (nomi: [linea piena, tratteggiata]). Caldaia: letture ETA; pompa di calore: letture della PANORAMICA.
+/// asse: decimali delle etichette dell'asse; zero: l'asse parte da 0 (potenze).
+const IMPIANTI_GRAFICO = [
+    { id: 'caldaia', nome: 'Caldaia', serie: [
+        { id: 'caldaia', nome: 'Caldaia', chiave: 'caldaia_temp', unita: '°C', colore: ARANCIONE },
+        { id: 'puffer', nome: 'Puffer', chiave: 'puffer_1', unita: '°C', colore: '#FF3B30' },
+        { id: 'acs', nome: 'Acqua', chiave: 'acs_sopra', unita: '°C', colore: '#FF2D55' },
+        { id: 'esterno', nome: 'Esterno', chiave: 'esterna', unita: '°C', colore: '#0A84FF', decimali: 1 }
+    ] },
+    { id: 'pdc', nome: 'Pompa di calore', serie: [
+        { id: 'temp', nome: 'Temperature', chiave: 'mandata', secondaria: 'ritorno', nomi: ['Mandata', 'Ritorno'], unita: '°C', colore: '#0A84FF', decimali: 1 },
+        { id: 'kw', nome: 'Potenza', chiave: 'kw_out', secondaria: 'kw_in', nomi: ['Calore', 'Luce'], unita: 'kW', colore: '#FF3B30', decimali: 2, asse: 1, zero: true }
+    ] }
 ];
+/// Un valore di una serie: "21,5 °C" o "3,25 kW".
+function valoreSerie(v, serie, decimali = serie.decimali ?? 0) {
+    if (v === null || v === undefined || !isFinite(v)) return '–';
+    return new Intl.NumberFormat('it-IT', { minimumFractionDigits: decimali, maximumFractionDigits: decimali }).format(v) + ' ' + serie.unita;
+}
 /// Periodi del grafico: giorni, nome e ogni quanti minuti si fa la media delle letture (una ogni 10 minuti).
 const PERIODI = [{ giorni: 1, nome: '24 ore', minuti: 20 }, { giorni: 7, nome: '7 giorni', minuti: 120 }, { giorni: 30, nome: '30 giorni', minuti: 360 }];
 
@@ -314,12 +327,17 @@ export const CaldaiaPagina = {
           </div>
         </div>
 
-        <!-- Quattro riquadri, come i widget di Salute -->
+        <!-- Quattro riquadri, come i widget di Salute: Silo e Pompa di calore portano alla loro sezione -->
         <div v-if="s" class="caldaia-widget">
-          <button type="button" class="cw toccabile" style="--cw: #A2845E" @click="vaiAlSilo">
+          <button type="button" class="cw toccabile" style="--cw: #A2845E" @click="vaiA('silo')">
             <small><Icona nome="sacco" :dimensione="14"/>Silo<Icona nome="avanti" :dimensione="12" class="cw-freccia"/></small>
             <b>{{ s.valori.deposito_scorta != null ? f.numero(Math.round(s.valori.deposito_scorta)) + ' kg' : '–' }}</b>
             <i class="cw-barra"><i :style="{ width: silo + '%' }"></i></i>
+          </button>
+          <button type="button" class="cw toccabile" style="--cw: #0A84FF" @click="vaiA('pdc')">
+            <small><Icona nome="pdc" :dimensione="14"/>Pompa di calore<Icona nome="avanti" :dimensione="12" class="cw-freccia"/></small>
+            <b class="cw-testo">{{ !pdc ? 'Nessun dato' : pdc.inMoto ? 'In funzione' : 'Ferma' }}</b>
+            <span v-if="pdc">{{ pdc.inMoto && pdc.potenza != null ? f.numero(Math.round(pdc.potenza * 10) / 10) + ' kW di luce' : 'mandata ' + gradi(pdc.mandata, 0) }}</span>
           </button>
           <div class="cw" style="--cw: #FF3B30">
             <small><Icona nome="termometro" :dimensione="14"/>Puffer</small>
@@ -330,11 +348,6 @@ export const CaldaiaPagina = {
             <small><Icona nome="goccia" :dimensione="14"/>Acqua calda</small>
             <b>{{ mostra(s, 'acs_sopra') }}</b>
             <span>sotto {{ mostra(s, 'acs_sotto') }}</span>
-          </div>
-          <div class="cw" style="--cw: #0A84FF">
-            <small><Icona nome="neve" :dimensione="14"/>Esterno</small>
-            <b>{{ mostra(s, 'esterna', 1) }}</b>
-            <span v-if="esterna24">min {{ esterna24.min }} · max {{ esterna24.max }}</span>
           </div>
         </div>
 
@@ -366,27 +379,6 @@ export const CaldaiaPagina = {
           </template>
         </template>
 
-        <!-- Impianti collegati al pannello: acceso o spento (UTA, VMC, pompa di calore, acqua calda…) -->
-        <template v-if="s && impianti.length">
-          <div class="titolo-sezione"><h2>Impianti</h2><span>{{ testoImpiantiAccesi }}</span></div>
-          <div class="griglia-impianti-eta">
-            <template v-for="i in impianti" :key="i.k">
-              <!-- Pompa di calore: toccandola si apre qui sotto, a tutta larghezza (stato, temperature, energia) -->
-              <button v-if="i.k === 'pdc_abilitata'" type="button" class="impianto-eta impianto-apribile" :class="{ acceso: i.acceso, aperto: pdcAperta }"
-                      :aria-expanded="pdcAperta" @click="pdcAperta = !pdcAperta">
-                <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
-                <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.testo }}</small></span>
-                <Icona nome="avanti" :dimensione="14" class="impianto-freccia"/>
-              </button>
-              <div v-else class="impianto-eta" :class="{ acceso: i.acceso }">
-                <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
-                <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.testo }}</small></span>
-              </div>
-              <PdcDettaglio v-if="i.k === 'pdc_abilitata' && pdcAperta" class="impianto-esteso" :quando-lettura="quandoLettura"/>
-            </template>
-          </div>
-        </template>
-
         <!-- Silo: scorta, azioni, grafici (scorta e consumo con le stanze accese) e letture -->
         <template v-if="pellet">
           <div ref="silo" class="titolo-sezione silo-titolo"><h2>Silo</h2></div>
@@ -397,6 +389,12 @@ export const CaldaiaPagina = {
           </DepositoPellet>
         </template>
 
+        <!-- Pompa di calore (sempre aperta, come il Silo): stato dai giri del compressore, temperature ed energia -->
+        <template v-if="s || pdc">
+          <div ref="pdc" class="titolo-sezione silo-titolo"><h2>Pompa di calore</h2></div>
+          <PdcDettaglio :quando-lettura="quandoLettura"/>
+        </template>
+
         <template v-if="s">
           <!-- Dettagli tecnici: chiusi di default -->
           <button type="button" class="caldaia-dettagli-apri" @click="dettagli = !dettagli">
@@ -405,18 +403,23 @@ export const CaldaiaPagina = {
           <template v-if="dettagli">
           <h3 class="caldaia-piano">Andamento</h3>
           <div class="scheda-borsa">
-            <div class="segmenti"><button v-for="x in SERIE" :key="x.id" :class="{ attivo: serie === x.id }" @click="serie = x.id">{{ x.nome }}</button></div>
+            <!-- Prima l'impianto, poi la sua serie -->
+            <div class="segmenti"><button v-for="x in IMPIANTI_GRAFICO" :key="x.id" :class="{ attivo: impiantoGrafico === x.id }" @click="impiantoGrafico = x.id">{{ x.nome }}</button></div>
+            <div class="segmenti segmenti-intervallo segmenti-serie"><button v-for="x in serieImpianto" :key="x.id" :class="{ attivo: serieScelta.id === x.id }" @click="scegliSerie(x.id)">{{ x.nome }}</button></div>
             <div class="borsa-testa">
               <small>{{ testa.etichetta }}</small>
               <b>{{ testa.valore }}</b>
               <span v-if="testa.dettaglio" class="borsa-variazione">{{ testa.dettaglio }}</span>
             </div>
-            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :colore="serieScelta.colore" :zero="false" tempo :pausa="periodo.minuti * 180000"
-                          :formato="v => f.numero(Math.round(v))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4" @scorri="i => scelto = i"/>
+            <GraficoBorsa v-if="punti.length > 1" :punti="punti" :secondaria="puntiSecondari" :colore="serieScelta.colore" :zero="!!serieScelta.zero" tempo :pausa="minutiPunti * 180000"
+                          :formato="v => f.numero(Math.round(v * 10 ** (serieScelta.asse ?? 0)) / 10 ** (serieScelta.asse ?? 0))" :unita="serieScelta.unita" :formato-x="etichettaX" :quante-x="4" @scorri="i => scelto = i"/>
             <Segnaposto v-else-if="caricamento" :altezza="160"/>
             <p v-else class="borsa-nota">Servono almeno due letture in questo periodo.</p>
+            <div v-if="serieScelta.secondaria && punti.length > 1" class="borsa-legenda">
+              <span><i :style="{ borderColor: serieScelta.colore }"></i>{{ serieScelta.nomi[0] }}</span><span><i class="tratteggiata"></i>{{ serieScelta.nomi[1] }}</span>
+            </div>
             <div class="segmenti segmenti-intervallo"><button v-for="p in PERIODI" :key="p.giorni" :class="{ attivo: giorni === p.giorni }" @click="giorni = p.giorni">{{ p.nome }}</button></div>
-            <p class="borsa-nota">{{ periodo.giorni === 1 ? 'Media ogni 20 minuti' : periodo.giorni === 7 ? 'Media ogni 2 ore' : 'Media ogni 6 ore' }}; la linea si interrompe quando non arrivano letture. Tocca il grafico per leggere un momento.</p>
+            <p class="borsa-nota">{{ notaMedia }}; la linea si interrompe quando non arrivano letture. Tocca il grafico per leggere un momento.</p>
           </div>
 
             <h3 class="caldaia-piano">Caldaia</h3>
@@ -447,6 +450,16 @@ export const CaldaiaPagina = {
               <Riga titolo="Ore dalla manutenzione" :valore="mostra(s, 'ore_manutenzione')"/>
               <Riga titolo="Accensioni" :valore="mostra(s, 'accensioni')"/>
             </Gruppo>
+            <!-- Altri impianti collegati al pannello: acceso o spento (UTA, VMC, acqua calda…) -->
+            <template v-if="impianti.length">
+              <h3 class="caldaia-piano">Impianti · {{ testoImpiantiAccesi }}</h3>
+              <div class="griglia-impianti-eta">
+                <div v-for="i in impianti" :key="i.k" class="impianto-eta" :class="{ acceso: i.acceso }">
+                  <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
+                  <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.acceso ? 'Acceso' : 'Spento' }}</small></span>
+                </div>
+              </div>
+            </template>
           </template>
           <p class="nota-caldaia">Valori letti dal pannello della caldaia in sola lettura{{ s.fonte ? ' (da ' + s.fonte + ')' : '' }}.</p>
         </template>
@@ -506,8 +519,9 @@ export const CaldaiaPagina = {
         </Foglio>
       </Pagina>`,
     data() {
-        return { colore: ARANCIONE, BLU_ANTIGELO, SERIE, PERIODI, serie: 'caldaia', giorni: 7, letture: [], caricamento: false, dettagli: false,
-                 stanzaScelta: null, scelto: null, sceltoStanza: null, soglie: null, pdcAperta: false };
+        return { colore: ARANCIONE, BLU_ANTIGELO, IMPIANTI_GRAFICO, PERIODI, impiantoGrafico: 'caldaia', serie: { caldaia: 'caldaia', pdc: 'temp' },
+                 giorni: 7, letture: [], letturePdc: [], caricamento: false, dettagli: false,
+                 stanzaScelta: null, scelto: null, sceltoStanza: null, soglie: null };
     },
     computed: {
         s() { return statoCaldaia(); },
@@ -524,19 +538,15 @@ export const CaldaiaPagina = {
                     .map(v => { const k = v.chiave.slice('stanza_'.length, -'_temp'.length); return { k, nome: v.nome, ...statoStanza(this.s.testi, this.s.valori, k, id) }; })
             })).filter(p => p.stanze.length);
         },
-        /// Impianti del gruppo "impianti" nell'elenco dei valori, con il loro simbolo.
+        pdc() { return datiPdc(); },
+        /// Impianti del gruppo "impianti" nell'elenco dei valori, con il loro simbolo. La pompa di calore ha la sua sezione
+        /// (lo stato del pannello ETA per lei non è affidabile: conta se il compressore gira).
         impianti() {
             if (!this.s) return [];
-            const ICONE = { uta_stato: 'ventola', vmc_stato: 'vento', pdc_abilitata: 'pdc', acs_circolazione: 'ciclo', acs_carico: 'goccia', caldaia_pompa: 'fiamma' };
-            const elenco = (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'impianti' && this.s.testi[v.chiave] !== undefined)
+            const ICONE = { uta_stato: 'ventola', vmc_stato: 'vento', acs_circolazione: 'ciclo', acs_carico: 'goccia', caldaia_pompa: 'fiamma' };
+            return (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'impianti' && v.chiave !== 'pdc_abilitata' && this.s.testi[v.chiave] !== undefined)
                 .sort((a, b) => a.ordine - b.ordine)
                 .map(v => ({ k: v.chiave, nome: v.nome, icona: ICONE[v.chiave] ?? 'accensione', acceso: acceso(this.s.testi[v.chiave]) }));
-            // Pompa di calore: lo stato del pannello ETA non è affidabile; conta se il compressore gira (giri > 0),
-            // letto dallo schermo del suo pannello. Senza letture: "Nessun dato".
-            const pdc = datiPdc(), voce = elenco.find(i => i.k === 'pdc_abilitata');
-            if (voce) Object.assign(voce, { nome: 'Pompa di calore', acceso: !!pdc?.inMoto, testo: !pdc ? 'Nessun dato' : pdc.inMoto ? 'In funzione' : 'Ferma' });
-            else if (pdc) elenco.push({ k: 'pdc_abilitata', nome: 'Pompa di calore', icona: 'pdc', acceso: pdc.inMoto, testo: pdc.inMoto ? 'In funzione' : 'Ferma' });
-            return elenco.map(i => ({ ...i, testo: i.testo ?? (i.acceso ? 'Acceso' : 'Spento') }));
         },
         testoImpiantiAccesi() {
             const n = this.impianti.filter(i => i.acceso).length;
@@ -554,13 +564,6 @@ export const CaldaiaPagina = {
         piscina() { return statoPiscina(this.s?.testi, this.s?.valori); },
         /// La piscina compare (pagina e soglie) solo se la caldaia la legge.
         conPiscina() { return this.s?.valori?.piscina_temp !== undefined; },
-        /// Temperatura esterna minima e massima delle ultime 24 ore.
-        esterna24() {
-            const da = Date.now() - 86400000;
-            const t = this.letture.filter(l => new Date(l.momento) >= da).map(l => Number(l.valori?.esterna)).filter(v => isFinite(v));
-            const g = v => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0 }).format(v) + '°';
-            return t.length > 1 ? { min: g(Math.min(...t)), max: g(Math.max(...t)) } : null;
-        },
         circuiti() { return [{ k: 'pt', nome: 'Piano Terra' }, { k: 'p1', nome: 'Piano Primo' }, { k: 'pi', nome: 'Piano Interrato' }]; },
         /// Ultimi 14 giorni di consumo (barre); i giorni senza letture restano vuoti.
         barreConsumo() {
@@ -595,17 +598,41 @@ export const CaldaiaPagina = {
             const valori = this.barreConsumo.slice(0, -1).map(b => b.valore).filter(v => v !== null);
             return valori.length ? Math.round(valori.reduce((t, v) => t + v, 0) / valori.length) : null;
         },
-        serieScelta() { return SERIE.find(x => x.id === this.serie); },
+        serieImpianto() { return IMPIANTI_GRAFICO.find(x => x.id === this.impiantoGrafico).serie; },
+        serieScelta() { return this.serieImpianto.find(x => x.id === this.serie[this.impiantoGrafico]) ?? this.serieImpianto[0]; },
         periodo() { return PERIODI.find(p => p.giorni === this.giorni); },
         lettureDi() { return giorni => { const da = Date.now() - giorni * 86400000; return this.letture.filter(l => new Date(l.momento) >= da); }; },
-        punti() { return campiona(this.lettureDi(this.giorni), this.serieScelta.chiave, this.periodo.minuti); },
+        /// Pompa di calore: letture rade (una all'ora, o a mano), quindi medie di almeno un'ora.
+        minutiPunti() { return this.impiantoGrafico === 'pdc' ? Math.max(60, this.periodo.minuti) : this.periodo.minuti; },
+        lettureGrafico() {
+            if (this.impiantoGrafico !== 'pdc') return this.lettureDi(this.giorni);
+            const da = Date.now() - this.giorni * 86400000;
+            return this.letturePdc.filter(l => new Date(l.momento) >= da);
+        },
+        punti() { return campiona(this.lettureGrafico, this.serieScelta.chiave, this.minutiPunti); },
+        puntiSecondari() { return this.serieScelta.secondaria ? campiona(this.lettureGrafico, this.serieScelta.secondaria, this.minutiPunti) : null; },
+        notaMedia() {
+            const m = this.minutiPunti;
+            return 'Media ogni ' + (m < 60 ? m + ' minuti' : m === 60 ? 'ora' : m / 60 + ' ore');
+        },
         /// Sopra il grafico: il valore di adesso (con minima e massima del periodo) o quello del punto toccato.
         testa() {
-            const d = this.serieScelta.decimali ?? 0, p = this.scelto !== null ? this.punti[this.scelto] : null;
-            if (p) return { etichetta: quandoPunto(p.x), valore: gradi(p.y, d), dettaglio: 'media di ' + (this.periodo.minuti < 60 ? this.periodo.minuti + ' minuti' : this.periodo.minuti / 60 + ' ore') };
-            const v = this.punti.map(x => x.y);
-            return { etichetta: 'Adesso', valore: mostra(this.s, this.serieScelta.chiave, d),
-                     dettaglio: v.length > 1 ? `min ${gradi(Math.min(...v), 0)} · max ${gradi(Math.max(...v), 0)} in ${this.periodo.nome}` : '' };
+            const x = this.serieScelta, v = n => valoreSerie(n, x), p = this.scelto !== null ? this.punti[this.scelto] : null;
+            const m = this.minutiPunti, durata = m < 60 ? m + ' minuti' : m === 60 ? 'un\u2019ora' : m / 60 + ' ore';
+            if (p) {
+                const q = this.puntiSecondari?.find(y => +y.x === +p.x);
+                return { etichetta: quandoPunto(p.x), valore: v(p.y),
+                         dettaglio: (q ? x.nomi[1].toLowerCase() + ' ' + v(q.y) + ' · ' : '') + 'media di ' + durata };
+            }
+            const valori = this.punti.map(y => y.y), r = y => valoreSerie(y, x, 0);
+            const minmax = valori.length > 1 ? `min ${r(Math.min(...valori))} · max ${r(Math.max(...valori))} in ${this.periodo.nome}` : '';
+            if (this.impiantoGrafico === 'pdc') {
+                const d = this.pdc, k = { mandata: 'mandata', kw_out: 'calore', kw_in: 'potenza', ritorno: 'ritorno' };
+                if (!d) return { etichetta: 'Nessuna lettura', valore: '–', dettaglio: '' };
+                return { etichetta: 'Ultima lettura · ' + quandoLettura(d.momento), valore: v(d[k[x.chiave]]),
+                         dettaglio: [x.nomi[1].toLowerCase() + ' ' + v(d[k[x.secondaria]]), minmax].filter(Boolean).join(' · ') };
+            }
+            return { etichetta: 'Adesso', valore: mostra(this.s, x.chiave, x.decimali ?? 0), dettaglio: minmax };
         },
         puntiStanza() { return campiona(this.lettureDi(7), chiaveStanza(this.stanzaScelta.k, 'temp'), 60); },
         richiestaStanza() { return campiona(this.lettureDi(7), chiaveStanza(this.stanzaScelta.k, 'richiesta'), 60); },
@@ -625,10 +652,12 @@ export const CaldaiaPagina = {
     // Si caricano una volta gli ultimi 30 giorni: bastano per grafici, stanze e consumo.
     watch: {
         's.momento': { immediate: true, handler(v) { if (v) this.carica(); } },
-        serie() { this.scelto = null; }, giorni() { this.scelto = null; }, stanzaScelta() { this.sceltoStanza = null; }
+        serie: { deep: true, handler() { this.scelto = null; } }, impiantoGrafico() { this.scelto = null; }, giorni() { this.scelto = null; },
+        // Nuova lettura della pompa di calore: si ricaricano le sue letture per il grafico.
+        'pdc.momento': { immediate: true, handler() { this.caricaPdc(); } }, stanzaScelta() { this.sceltoStanza = null; }
     },
     methods: {
-        mostra, acceso, quandoLettura, apri, pelletNelSilo, puoModificare, sogliaPiano, casaInAntigelo, motivoAntigelo,
+        mostra, acceso, quandoLettura, apri, gradi, pelletNelSilo, puoModificare, sogliaPiano, casaInAntigelo, motivoAntigelo,
         /// "In uso · scalda", "Antigelo · a temperatura", "Spenta"
         testoStanza(st) { return st.stato === 'spenta' ? TESTO_STATO.spenta : TESTO_STATO[st.stato] + ' · ' + (st.scalda ? 'scalda' : 'a temperatura'); },
         apriSoglie() {
@@ -654,7 +683,10 @@ export const CaldaiaPagina = {
             await salvaSoglie(valori);
             this.soglie = null;
         },
-        vaiAlSilo() { this.$refs.silo?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+        /// Scorciatoie dei riquadri: Silo e Pompa di calore.
+        vaiA(ref) { this.$refs[ref]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+        scegliSerie(id) { this.serie[this.impiantoGrafico] = id; },
+        async caricaPdc() { this.letturePdc = await letturePdc(30); },
         kw: w => w === undefined || w === null ? '–' : f.numero(Math.round(w / 100) / 10) + ' kW',
         /// Colore di una sonda del puffer: dal blu (freddo) al rosso (caldo).
         coloreTemp(t) {

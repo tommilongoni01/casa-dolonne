@@ -1,4 +1,4 @@
-// Pompa di calore (sola lettura), dentro la pagina Caldaia: si apre toccando il suo riquadro nella sezione Impianti.
+// Pompa di calore (sola lettura), dentro la pagina Caldaia: sezione sempre aperta, con il riquadro in alto che ci porta.
 // Dati dalla pagina PANORAMICA del pannello Weintek (Templari), letta dallo schermo senza cambiare pagina (aggiornamento 48):
 //   pdc_stato.valori = ultima lettura (giri_comp, mandata, ritorno, esterna, kw_in = luce, kw_out = calore, …);
 //   pdc_letture = storico. I kWh di ogni giorno sono STIMATI dalle letture: ogni lettura vale fino alla successiva (al massimo 90 min).
@@ -91,7 +91,7 @@ export const SchemaPdc = {
     methods: { breve: v => v === null || v === undefined ? '–' : f.numero(Math.round(v * 10) / 10) + '°' }
 };
 
-/// Riquadro aperto della pompa di calore nella pagina Caldaia: stato, temperature (schema) ed energia.
+/// Sezione della pompa di calore nella pagina Caldaia: stato, temperature (schema) ed energia.
 export const PdcDettaglio = {
     components: { SchemaPdc },
     props: { quandoLettura: Function },

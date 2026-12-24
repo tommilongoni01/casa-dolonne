@@ -1422,13 +1422,9 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .settimana-valori button { color: var(--accento); font-size: inherit; }
 .settimana-valori button b { color: var(--accento); }
 
-/* Pompa di calore (pagina Caldaia → Impianti): riquadro che si apre a tutta larghezza con stato, schema ed energia */
-.impianto-apribile { text-align: left; width: 100%; cursor: pointer; }
-.impianto-apribile .impianto-eta-testi { flex: 1; }
-.impianto-freccia { flex: none; color: var(--terziario); transition: transform .25s; }
-.impianto-apribile.aperto { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accento) 45%, transparent), var(--ombra); }
-.impianto-apribile.aperto .impianto-freccia { transform: rotate(90deg); }
-.impianto-esteso { grid-column: 1 / -1; }
+/* Pompa di calore (pagina Caldaia): sezione sempre aperta con stato, schema ed energia */
+/* Andamento: seconda fila di scelte (le serie dell'impianto scelto) */
+.segmenti-serie { margin: -2px 0 6px; }
 .pdc-dettaglio { padding: 14px 16px 16px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); animation: compare .25s ease-out; }
 .pdc-stato { display: flex; align-items: center; gap: 12px; }
 .pdc-stato h3 { margin: 0; font-size: min(20rem / 17, 27px); font-weight: 700; letter-spacing: -0.3px; }

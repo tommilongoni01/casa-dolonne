@@ -763,8 +763,14 @@ export const GraficoBorsa = {
         lineaSecondaria() {
             if (!this.tempo || !this.secondaria?.length) return '';
             const { da, a } = this.estremi;
+            // Come la linea principale: oltre la pausa senza dati la linea riparte (M) invece di unire i punti lontani.
+            let prima = null;
             return this.secondaria.filter(p => p.y !== null && p.y !== undefined && +p.x >= da && +p.x <= a)
-                .map((p, k) => `${k ? 'L' : 'M'}${this.xTempo(+p.x).toFixed(1)},${this.y(p.y).toFixed(1)}`).join(' ');
+                .map(p => {
+                    const nuovo = prima === null || (this.pausa && +p.x - prima > this.pausa);
+                    prima = +p.x;
+                    return `${nuovo ? 'M' : 'L'}${this.xTempo(+p.x).toFixed(1)},${this.y(p.y).toFixed(1)}`;
+                }).join(' ');
         },
         /// Larghezza del piano (a destra c'è l'asse dei valori).
         larghezzaPiano() { return this.L - 8 - Math.max(...this.tacche.map(t => this.formato(t).length)) * 6.4; },
