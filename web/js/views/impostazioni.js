@@ -127,7 +127,9 @@ export const Impostazioni = {
                 { nome: 'Backup automatico', icona: 'importa', colore: 'var(--verde)', momento: s.ultimo_backup, ore: 20 * 24, data: true },
                 { nome: 'Caldaia', icona: 'fiamma', colore: 'var(--arancione)', momento: s.ultima_caldaia, ore: 2 },
                 { nome: 'Fotovoltaico', icona: 'sole', colore: '#FFCC00', momento: s.ultimo_fotovoltaico, ore: 24 },
-                ...(s.ultime_luci ? [{ nome: 'Luci esterne', icona: 'lampadina', colore: '#5856D6', momento: s.ultime_luci, ore: 2 }] : [])
+                ...(s.ultime_luci ? [{ nome: 'Luci esterne', icona: 'lampadina', colore: '#5856D6', momento: s.ultime_luci, ore: 2 }] : []),
+                // Pompa di calore: ultima lettura dello schermo del suo pannello (dai dati già caricati, una all'ora quando è automatica).
+                ...(db.pdc_stato?.[0]?.momento ? [{ nome: 'Pompa di calore', icona: 'pdc', colore: 'var(--blu)', momento: db.pdc_stato[0].momento, ore: 2 }] : [])
             ].map(d => ({ ...d, fermo: this.vecchio(d.momento, d.ore), quando: d.data && d.momento ? f.dataBreve(d.momento) : this.quando(d.momento) }));
         },
         /// Le tre tabelle più pesanti, per capire cosa occupa spazio.
