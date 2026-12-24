@@ -92,60 +92,6 @@ export const TesseraImpianto = {
 };
 
 // ---------------------------------------------------------------------
-// Codici QR da stampare e attaccare sugli impianti
-// ---------------------------------------------------------------------
-/// Indirizzo che apre direttamente un impianto (anche da fotocamera).
-export const indirizzoImpianto = sezione => `${location.origin}${location.pathname}#casa/impianto:${sezione.id}`;
-
-/// SVG del codice QR (libreria qrcode-generator, in vendor/qrcode.js).
-function svgQR(testo) {
-    const qr = window.qrcode(0, 'M');
-    qr.addData(testo);
-    qr.make();
-    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-}
-
-export const CodiciQR = {
-    props: { id: String },
-    template: `
-      <Pagina :titolo="id ? 'Codice QR' : 'Codici QR degli impianti'">
-        <template #azioni>
-          <button class="pulsante-barra" @click="stampa"><Icona nome="stampa" :dimensione="20"/> Stampa</button>
-        </template>
-        <Gruppo nota="Stampa e attacca il codice vicino all'impianto (caldaia, locale piscina, quadro elettrico…): inquadrandolo con la fotocamera dell'iPhone si apre direttamente la sua pagina, con operazioni, guide e contatti. La prima volta, nel browser, chiede l'accesso con email e codice.">
-        </Gruppo>
-        <div ref="area" class="codici-qr">
-          <div v-for="s in impianti" :key="s.id" class="cartellino-qr">
-            <div class="cartellino-testa"><img src="icone/icona-180.png" alt=""><span>Casa Dolonne</span></div>
-            <div class="cartellino-nome"><IconaQuadrata :nome="s.icona" :dimensione="30"/>{{ s.nome }}</div>
-            <div class="cartellino-codice" v-html="qr(s)"></div>
-            <div class="cartellino-nota">Inquadra con la fotocamera per aprire istruzioni, operazioni e contatti</div>
-          </div>
-        </div>
-      </Pagina>`,
-    computed: {
-        impianti() {
-            const tutte = db.sezioni.slice().sort((a, b) => a.ordine - b.ordine);
-            return this.id ? tutte.filter(s => s.id === this.id) : tutte;
-        }
-    },
-    methods: {
-        qr: s => svgQR(indirizzoImpianto(s)),
-        /// Stampa solo i cartellini: copia temporanea fuori dall'app, nascosta sullo schermo.
-        stampa() {
-            const copia = document.createElement('div');
-            copia.id = 'stampa';
-            copia.innerHTML = this.$refs.area.outerHTML;
-            document.body.append(copia);
-            document.body.classList.add('in-stampa');
-            const fine = () => { copia.remove(); document.body.classList.remove('in-stampa'); window.removeEventListener('afterprint', fine); };
-            window.addEventListener('afterprint', fine);
-            setTimeout(() => window.print(), 100);
-        }
-    }
-};
-
-// ---------------------------------------------------------------------
 // Riepilogo delle operazioni (usato nella pagina dell'impianto)
 // ---------------------------------------------------------------------
 /// Riassunto dei dati live mostrato sotto il nome dell'operazione.

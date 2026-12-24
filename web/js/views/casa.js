@@ -18,7 +18,7 @@ import { PanoramicaPiscina } from './piscina.js';
 import { statoChiusura } from './chiusura.js';
 import { nomeBreve as nomeBreveContatore } from './acqua.js';
 import { statoLuci, testoLuci, GIALLO_LUCE } from './luci.js';
-import { datiPdc, datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
+import { datiSauna, ORE_AVVISO_SAUNA } from './pdc.js';
 import { guidePerCategoria, CopertinaGuida } from './manuale.js';
 import { CapsuleGrafici, SettimanaCasa } from './riquadri.js';
 import { meteo, aggiornaMeteo, descriviTempo, giorniGelo, periodiGelo, gradiGelo, SOGLIA_GELO, controlliGelo, spunteGelo, segnaControllo, salvaControlliGelo } from '../meteo.js';
@@ -903,18 +903,6 @@ export function datoPrincipale(sezione) {
     const operazioni = operazioniDi(sezione), op = tipo => operazioni.find(o => o.tipo === tipo);
     const colore = COLORE_SEZIONE[sezione.icona] ?? 'var(--accento)';
 
-    // Pompa di calore: stato e COP del momento (dallo schermo del pannello; finché mancano il riquadro lo dice).
-    if (sezione.icona === 'pdc') {
-        const d = datiPdc();
-        return {
-            etichetta: 'Pompa di calore', icona: 'pdc', colore, copre: [], soloTesto: !d || d.cop === null,
-            valore: d ? (d.cop !== null ? f.numero(Math.round(d.cop * 10) / 10) : d.stato) : 'Non collegata', unita: d?.cop != null ? 'COP adesso' : '',
-            quando: d ? quandoLettura(d.momento) : '', stato: d && vecchio(d.momento, 120) ? 'vecchio' : '',
-            dettagli: d ? [{ etichetta: 'Stato', valore: d.stato }, d.mandata !== null ? { etichetta: 'Mandata', valore: f.numero(Math.round(d.mandata)) + ' °C' } : null,
-                           d.esterna !== null ? { etichetta: 'Esterno', valore: f.numero(Math.round(d.esterna)) + ' °C' } : null].filter(Boolean) : [],
-            pagina: { nome: 'pdc', id: sezione.id }
-        };
-    }
     // Sauna (impianto con "sauna" nel nome): accesa o spenta, temperatura e da quanto.
     if (/sauna/i.test(sezione.nome)) {
         const d = datiSauna();
@@ -1061,7 +1049,6 @@ export const ImpiantoPagina = {
     template: `
       <Pagina v-if="sezione" :titolo="sezione.nome" titolo-sottile>
         <template #azioni>
-          <button class="pulsante-barra" @click="apri({ nome: 'codiciQR', id: sezione.id })" aria-label="Codice QR"><Icona nome="qr" :dimensione="20"/></button>
           <!-- Creare operazioni o categorie serve di rado: sta nel menu … -->
           <span v-if="puoModificare()" class="menu-contenitore">
             <button class="pulsante-barra" @click="menu = !menu" aria-label="Altro"><Icona nome="altro" :dimensione="20"/></button>
@@ -1109,19 +1096,6 @@ export const ImpiantoPagina = {
         <!-- Piscina: valori principali e grafici -->
         <PanoramicaPiscina v-if="sezione.icona === 'piscina'" :sezione="sezione"/>
 
-        <!-- Caldaia: pompa di calore, UTA e VMC fanno parte dello stesso impianto (il pannello ETA li gestisce) -->
-        <template v-if="sistemi.length">
-          <div class="titolo-sezione"><h2>Sistemi collegati</h2></div>
-          <div class="griglia-operazioni">
-            <button v-for="x in sistemi" :key="x.id" type="button" class="tessera-operazione tessera-sistema" :class="{ acceso: x.acceso }" @click="apri(x.pagina)">
-              <span class="tessera-operazione-icona" :style="{ background: x.acceso ? x.colore : 'var(--grigio-sistema, #8E8E93)' }"><Icona :nome="x.icona" :dimensione="20"/></span>
-              <i v-if="x.acceso" class="tessera-acceso" aria-hidden="true"></i>
-              <span class="tessera-operazione-titolo">{{ x.nome }}</span>
-              <span class="tessera-operazione-stato">{{ x.stato }}</span>
-            </button>
-          </div>
-        </template>
-
         <!-- Operazioni come riquadri, stile app Casa, nell'ordine scelto -->
         <template v-if="operazioni.length">
           <div class="titolo-sezione"><h2>{{ generale ? 'Categorie' : 'Operazioni' }}</h2></div>
@@ -1163,7 +1137,7 @@ export const ImpiantoPagina = {
           </div>
         </div>
 
-        <Gruppo v-if="['fulmine', 'sole', 'fiamma', 'pdc'].includes(sezione.icona)" class="gruppo-sezione">
+        <Gruppo v-if="['fulmine', 'sole', 'fiamma'].includes(sezione.icona)" class="gruppo-sezione">
           <Riga icona="andamento" colore="#FFCC00" titolo="Energia della casa" sottotitolo="Luce, pellet e sole insieme" freccia @click="apri({ nome: 'energia' })"/>
         </Gruppo>
 
@@ -1274,25 +1248,6 @@ export const ImpiantoPagina = {
             return [m ? m + (m === 1 ? ' manuale' : ' manuali') : '', s ? s + (s === 1 ? ' scheda tecnica' : ' schede tecniche') : ''].filter(Boolean).join(' · ');
         },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
-        /// Caldaia: pompa di calore (dallo schermo del suo pannello, altrimenti dal pannello ETA), UTA e VMC (acceso/spento
-        /// dal pannello ETA). La pompa di calore apre la sua pagina, UTA e VMC la pagina Caldaia con lo stato degli impianti.
-        sistemi() {
-            if (this.sezione?.icona !== 'fiamma') return [];
-            const eta = statoCaldaia(), testo = k => eta?.testi?.[k];
-            const acceso = k => /^(on\b|riscald)/i.test(String(testo(k) ?? '').trim());
-            const statoEta = (k, si, no) => testo(k) === undefined ? 'Nessun dato' : acceso(k) ? si : no;
-            const pdc = datiPdc(), caldaia = { nome: 'caldaia', id: this.sezione.id };
-            return [
-                { id: 'pdc', nome: 'Pompa di calore', icona: 'pdc', colore: '#0A84FF', pagina: { nome: 'pdc', id: this.sezione.id },
-                  acceso: pdc ? pdc.inMoto : acceso('pdc_abilitata'),
-                  stato: pdc ? (pdc.cop !== null ? pdc.stato + ' · COP ' + f.numero(Math.round(pdc.cop * 10) / 10) : pdc.stato)
-                             : statoEta('pdc_abilitata', 'Abilitata', 'Spenta') },
-                { id: 'uta', nome: 'UTA', icona: 'ventola', colore: '#30B0C7', pagina: caldaia, acceso: acceso('uta_stato'),
-                  stato: statoEta('uta_stato', 'Accesa', 'Spenta') + ' · trattamento aria' },
-                { id: 'vmc', nome: 'VMC', icona: 'vento', colore: '#5AC8FA', pagina: caldaia, acceso: acceso('vmc_stato'),
-                  stato: statoEta('vmc_stato', 'Accesa', 'Spenta') + ' · ricambio aria' }
-            ];
-        },
         contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); }
     },
     methods: {

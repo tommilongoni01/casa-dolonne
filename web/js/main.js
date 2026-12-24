@@ -47,7 +47,6 @@ const PAGINE = {
     processo: operazione.ProcessoPagina,
     contatto: contatti.ContattoPagina,
     famiglia: impostazioni.Famiglia,
-    codiciQR: manutenzione.CodiciQR,
     costi: casa.CostiPagina,
     produzione: casa.ProduzionePagina,
     backup: impostazioni.BackupPagina,
@@ -55,7 +54,6 @@ const PAGINE = {
     chiusura: chiusura.ChiusuraPagina,
     luci: luci.LuciPagina,
     energia: energia.EnergiaPagina,
-    pdc: pdc.PdcPagina,
     sauna: pdc.SaunaPagina
 };
 

@@ -7,6 +7,7 @@ import { DepositoPellet } from './operazione.js';
 import { storicoCaldaia } from '../backend.js';
 import * as f from '../format.js';
 import { lettureDeposito, analisiScorta } from '../logic.js';
+import { datiPdc, PdcDettaglio } from './pompa.js';
 
 const maiuscola = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 
@@ -298,7 +299,7 @@ export const TestaStato = {
 };
 
 export const CaldaiaPagina = {
-    components: { DepositoPellet, ConsumoStanze, TestaStato },
+    components: { DepositoPellet, ConsumoStanze, TestaStato, PdcDettaglio },
     props: { id: String },
     template: `
       <Pagina titolo="Caldaia">
@@ -369,10 +370,20 @@ export const CaldaiaPagina = {
         <template v-if="s && impianti.length">
           <div class="titolo-sezione"><h2>Impianti</h2><span>{{ testoImpiantiAccesi }}</span></div>
           <div class="griglia-impianti-eta">
-            <div v-for="i in impianti" :key="i.k" class="impianto-eta" :class="{ acceso: i.acceso }">
-              <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
-              <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.acceso ? 'Acceso' : 'Spento' }}</small></span>
-            </div>
+            <template v-for="i in impianti" :key="i.k">
+              <!-- Pompa di calore: toccandola si apre qui sotto, a tutta larghezza (stato, temperature, energia) -->
+              <button v-if="i.k === 'pdc_abilitata'" type="button" class="impianto-eta impianto-apribile" :class="{ acceso: i.acceso, aperto: pdcAperta }"
+                      :aria-expanded="pdcAperta" @click="pdcAperta = !pdcAperta">
+                <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
+                <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.testo }}</small></span>
+                <Icona nome="avanti" :dimensione="14" class="impianto-freccia"/>
+              </button>
+              <div v-else class="impianto-eta" :class="{ acceso: i.acceso }">
+                <span class="impianto-eta-icona"><Icona :nome="i.icona" :dimensione="18"/></span>
+                <span class="impianto-eta-testi"><b>{{ i.nome }}</b><small>{{ i.testo }}</small></span>
+              </div>
+              <PdcDettaglio v-if="i.k === 'pdc_abilitata' && pdcAperta" class="impianto-esteso" :quando-lettura="quandoLettura"/>
+            </template>
           </div>
         </template>
 
@@ -496,7 +507,7 @@ export const CaldaiaPagina = {
       </Pagina>`,
     data() {
         return { colore: ARANCIONE, BLU_ANTIGELO, SERIE, PERIODI, serie: 'caldaia', giorni: 7, letture: [], caricamento: false, dettagli: false,
-                 stanzaScelta: null, scelto: null, sceltoStanza: null, soglie: null };
+                 stanzaScelta: null, scelto: null, sceltoStanza: null, soglie: null, pdcAperta: false };
     },
     computed: {
         s() { return statoCaldaia(); },
@@ -517,9 +528,15 @@ export const CaldaiaPagina = {
         impianti() {
             if (!this.s) return [];
             const ICONE = { uta_stato: 'ventola', vmc_stato: 'vento', pdc_abilitata: 'pdc', acs_circolazione: 'ciclo', acs_carico: 'goccia', caldaia_pompa: 'fiamma' };
-            return (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'impianti' && this.s.testi[v.chiave] !== undefined)
+            const elenco = (db.caldaia_variabili ?? []).filter(v => v.gruppo === 'impianti' && this.s.testi[v.chiave] !== undefined)
                 .sort((a, b) => a.ordine - b.ordine)
                 .map(v => ({ k: v.chiave, nome: v.nome, icona: ICONE[v.chiave] ?? 'accensione', acceso: acceso(this.s.testi[v.chiave]) }));
+            // Pompa di calore: lo stato del pannello ETA non è affidabile; conta se il compressore gira (giri > 0),
+            // letto dallo schermo del suo pannello. Senza letture: "Nessun dato".
+            const pdc = datiPdc(), voce = elenco.find(i => i.k === 'pdc_abilitata');
+            if (voce) Object.assign(voce, { nome: 'Pompa di calore', acceso: !!pdc?.inMoto, testo: !pdc ? 'Nessun dato' : pdc.inMoto ? 'In funzione' : 'Ferma' });
+            else if (pdc) elenco.push({ k: 'pdc_abilitata', nome: 'Pompa di calore', icona: 'pdc', acceso: pdc.inMoto, testo: pdc.inMoto ? 'In funzione' : 'Ferma' });
+            return elenco.map(i => ({ ...i, testo: i.testo ?? (i.acceso ? 'Acceso' : 'Spento') }));
         },
         testoImpiantiAccesi() {
             const n = this.impianti.filter(i => i.acceso).length;

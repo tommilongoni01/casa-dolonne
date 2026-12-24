@@ -429,27 +429,6 @@ table.tabella { border-collapse: collapse; width: 100%; font-size: min(14rem / 1
     .tessera-impianto:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08), var(--ombra); }
 }
 
-/* Cartellini con codice QR */
-.codici-qr { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 14px; }
-.cartellino-qr { background: #fff; color: #000; border-radius: var(--raggio); box-shadow: var(--ombra); padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-.cartellino-testa { display: flex; align-items: center; gap: 8px; font-size: min(13rem / 17, 17.6px); font-weight: 600; color: #6e6e73; }
-.cartellino-testa img { width: 22px; height: 22px; border-radius: 6px; }
-.cartellino-nome { display: flex; align-items: center; gap: 8px; font-size: min(20rem / 17, 27px); font-weight: 700; letter-spacing: -0.3px; }
-.cartellino-codice { width: 100%; max-width: 220px; }
-.cartellino-codice svg { width: 100%; height: auto; display: block; }
-.cartellino-nota { font-size: min(12rem / 17, 16.2px); color: #6e6e73; max-width: 220px; }
-#stampa { display: none; }
-@media print {
-    @page { margin: 12mm; }
-    body.in-stampa { background: #fff; height: auto; }
-    body.in-stampa > *:not(#stampa) { display: none !important; }
-    #stampa { display: block; }
-    #stampa .codici-qr { grid-template-columns: repeat(2, 1fr); gap: 10mm; margin: 0; }
-    #stampa .cartellino-qr { box-shadow: none; border: 1px dashed #bbb; break-inside: avoid; padding: 8mm; }
-    #stampa .cartellino-codice { max-width: 60mm; }
-    #stampa .icona-quadrata { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-}
-
 /* Pagina dell'impianto */
 /* Dati in breve nella pagina dell'impianto */
 
@@ -1443,16 +1422,29 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .settimana-valori button { color: var(--accento); font-size: inherit; }
 .settimana-valori button b { color: var(--accento); }
 
-/* Pompa di calore: schema come il pannello (casa ← mandata, ritorno → macchina), ventilatore che gira col compressore in moto */
-.pdc-testa { margin-top: 6px; padding: 12px 16px 16px; border-radius: 22px; background: var(--cella); box-shadow: var(--ombra); }
-.pdc-schema svg { display: block; width: 100%; max-width: 460px; height: auto; margin: 0 auto; }
+/* Pompa di calore (pagina Caldaia → Impianti): riquadro che si apre a tutta larghezza con stato, schema ed energia */
+.impianto-apribile { text-align: left; width: 100%; cursor: pointer; }
+.impianto-apribile .impianto-eta-testi { flex: 1; }
+.impianto-freccia { flex: none; color: var(--terziario); transition: transform .25s; }
+.impianto-apribile.aperto { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accento) 45%, transparent), var(--ombra); }
+.impianto-apribile.aperto .impianto-freccia { transform: rotate(90deg); }
+.impianto-esteso { grid-column: 1 / -1; }
+.pdc-dettaglio { padding: 14px 16px 16px; border-radius: 18px; background: var(--cella); box-shadow: var(--ombra); animation: compare .25s ease-out; }
+.pdc-stato { display: flex; align-items: center; gap: 12px; }
+.pdc-stato h3 { margin: 0; font-size: min(20rem / 17, 27px); font-weight: 700; letter-spacing: -0.3px; }
+.pdc-stato h3 small { font-size: .72em; font-weight: 600; color: var(--secondario); }
+.pdc-stato p { margin: 2px 0 0; font-size: min(13rem / 17, 17.6px); color: var(--secondario); }
+.pdc-pallino { width: 12px; height: 12px; flex: none; border-radius: 50%; background: var(--riempimento); box-shadow: inset 0 0 0 1.5px var(--separatore); }
+.pdc-pallino.acceso { background: #34C759; box-shadow: 0 0 0 4px color-mix(in srgb, #34C759 25%, transparent); }
+.pdc-titoletto { margin: 16px 0 6px; font-size: min(13rem / 17, 17.6px); font-weight: 600; color: var(--secondario); text-transform: uppercase; letter-spacing: .3px; }
+.pdc-schema svg { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
 .pdc-tetto, .pdc-muri { fill: none; stroke: var(--testo); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 .pdc-serpentino { fill: none; stroke: #FF6B1A; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: .35; transition: opacity .4s; }
 .pdc-tubo { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .pdc-tubo.mandata { stroke: #FF3B30; }
 .pdc-tubo.ritorno { stroke: var(--secondario); stroke-dasharray: 2 7; opacity: .7; }
 .pdc-gradi { font-size: 22px; font-weight: 700; fill: var(--testo); letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
-.pdc-gradi.piccolo { font-size: 15px; font-weight: 600; fill: var(--secondario); }
+.pdc-gradi.piccolo { font-size: 14px; font-weight: 600; fill: var(--secondario); letter-spacing: 0; }
 .pdc-macchina { fill: #48484A; }
 .pdc-pannello { stroke: var(--cella); stroke-width: 3; opacity: .55; }
 .pdc-led { fill: #8E8E93; transition: fill .4s; }
@@ -1465,17 +1457,14 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .pdc-schema.in-moto .pdc-led { fill: #34C759; }
 .pdc-schema.in-moto .pdc-serpentino { opacity: 1; }
 @keyframes pdc-gira { to { transform: rotate(360deg); } }
-.pdc-stato { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.pdc-stato h2 { margin: 0; font-size: min(24rem / 17, 32.4px); font-weight: 700; letter-spacing: -0.4px; }
-.pdc-stato h2 small { font-size: .7em; font-weight: 600; color: var(--secondario); }
-.pdc-stato p { margin: 2px 0 0; font-size: min(14rem / 17, 18.9px); color: var(--secondario); }
-.pdc-pallino { width: 12px; height: 12px; flex: none; border-radius: 50%; background: var(--riempimento); box-shadow: inset 0 0 0 1.5px var(--separatore, rgba(0,0,0,.15)); }
-.pdc-pallino.acceso { background: #34C759; box-shadow: 0 0 0 4px color-mix(in srgb, #34C759 25%, transparent); }
-.segmenti.segmenti-periodo { margin: 10px 12px 2px; }
-.freccia-espandi { display: inline-block; color: var(--terziario, var(--secondario)); font-size: 20px; line-height: 1; transition: transform .2s; }
-.freccia-espandi.aperta { transform: rotate(90deg); }
-
-/* Caldaia: riquadri dei sistemi collegati (pompa di calore, UTA, VMC), con un pallino verde quando sono accesi */
-.tessera-sistema .tessera-operazione-icona { transition: background .3s; }
-.tessera-acceso { position: absolute; top: 14px; right: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--verde, #34C759);
-                  box-shadow: 0 0 0 3px color-mix(in srgb, var(--verde, #34C759) 25%, transparent); }
+.pdc-adesso { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pdc-adesso > div, .pdc-giorno { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; border-radius: 14px; background: var(--riempimento); }
+.pdc-adesso small, .pdc-giorno small { display: flex; align-items: center; gap: 4px; font-size: min(12rem / 17, 16.2px); font-weight: 600; color: var(--secondario); }
+.pdc-adesso b, .pdc-giorno b { font-size: min(20rem / 17, 27px); font-weight: 700; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pdc-giorni { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+.pdc-giorno span { font-size: min(12rem / 17, 16.2px); color: var(--secondario); }
+.pdc-giorno .pdc-costo { color: var(--testo); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pdc-dettaglio .barre { margin-top: 12px; }
+.pdc-voci { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: min(13rem / 17, 17.6px); color: var(--secondario); }
+.pdc-voci b { color: var(--testo); font-weight: 600; }
+.pdc-nota { margin: 10px 2px 0; font-size: min(12rem / 17, 16.2px); color: var(--secondario); }

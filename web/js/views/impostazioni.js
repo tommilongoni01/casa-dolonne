@@ -54,11 +54,9 @@ export const Impostazioni = {
           </Gruppo>
         </Foglio>
 
-        <Gruppo v-if="puoModificare() || stato.modo === 'backup' || db.sezioni.length" titolo="Dati e impianti">
+        <Gruppo v-if="puoModificare() || stato.modo === 'backup'" titolo="Dati">
           <Riga v-if="puoModificare() || stato.modo === 'backup'" quadrata icona="importa" colore="var(--verde)" titolo="Backup" :valore="testoUltimo" freccia
                 :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'backup' })" @click="apriDaElenco({ nome: 'backup' })"/>
-          <Riga v-if="db.sezioni.length" quadrata icona="qr" colore="#8E8E93" titolo="Codici QR degli impianti" freccia
-                :selezionata="nav.largo && stessaPagina(pila()[0], { nome: 'codiciQR' })" @click="apriDaElenco({ nome: 'codiciQR' })"/>
         </Gruppo>
 
         <!-- Stato del sistema: spazio del piano gratuito di Supabase e ultimi dati arrivati, per accorgersi da soli dei problemi -->
