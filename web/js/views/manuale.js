@@ -121,9 +121,10 @@ export const GuidaFoglio = {
         async salvaGuida() {
             this.caricamento = true;
             try {
-                // sezione_id: il primo impianto, per le parti dell'app che ne guardano uno solo.
+                // Gli impianti della guida stanno solo in "sezioni" (la vecchia colonna sezione_id non esiste più).
                 const sezioni = this.b.generale ? [] : this.impianti.map(s => s.id).filter(id => this.b.sezioni.includes(id));
-                const dati = { ...(this.guida ?? {}), generale: this.b.generale, sezioni, sezione_id: sezioni[0] ?? null,
+                const { sezione_id, ...guida } = this.guida ?? {};
+                const dati = { ...guida, generale: this.b.generale, sezioni,
                                titolo: this.b.titolo.trim(), categoria: this.b.categoria,
                                versione: this.b.versione.trim(), note: this.b.note.trim() };
                 if (this.file) Object.assign(dati, { percorso: await caricaFile(this.file, 'documenti'), nome_file: this.file.name, dimensione: this.file.size, aggiunto: new Date().toISOString() });
