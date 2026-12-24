@@ -5,7 +5,7 @@ import { db } from '../store.js';
 import * as f from '../format.js';
 import { serieEnergia, sommaEnergia, analisiScorta, caloSilo, prezzoKwhAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO } from '../logic.js';
 import { temperatureMedie, gradiGiorno } from '../meteo.js';
-import { resaMisurata } from './pompa.js';
+import { resaMisurata, letturePdc } from './pompa.js';
 
 /// Pellet: potere calorifico (kWh per kg) e rendimento della caldaia; pompa di calore: COP stagionale
 /// tipico finché non arrivano i dati veri della macchina.
@@ -57,7 +57,7 @@ export const EnergiaPagina = {
         <Gruppo :nota="notaCalore" nota-sempre>
           <Riga icona="fiamma" colore="var(--arancione)" titolo="Pellet" :sottotitolo="euroKg ? f.euro(euroKg * 100) + ' al quintale' : 'nessun acquisto'"
                 :valore="calorePellet ? euroKwh(calorePellet) : '–'"/>
-          <Riga icona="pdc" colore="var(--blu)" titolo="Pompa di calore" :sottotitolo="'COP ' + f.numero(Math.round(cop * 10) / 10) + (copVero ? ' misurato (30 giorni)' : ' stimato') + ' · luce ' + euroKwh(prezzoLuce)"
+          <Riga icona="pdc" colore="var(--blu)" titolo="Pompa di calore" :sottotitolo="'COP ' + f.numero(Math.round(cop * 10) / 10) + (copVero ? ' dalle letture (30 giorni)' : ' tipico') + ' · luce ' + euroKwh(prezzoLuce)"
                 :valore="euroKwh(prezzoLuce / cop)"/>
           <Riga icona="sole" colore="var(--verde)" titolo="Pompa di calore col sole" sottotitolo="quando i pannelli producono più di quanto usa la casa" valore="quasi gratis"/>
         </Gruppo>
@@ -77,8 +77,9 @@ export const EnergiaPagina = {
           <Riga v-else titolo="Servono le letture del silo di almeno un mese" class="secondario"/>
         </Gruppo>
       </Pagina>`,
-    data() { return { anno: new Date().getFullYear(), medie: {}, caricamento: true, COLORI, KWH_PER_KG_PELLET, RENDIMENTO_CALDAIA, COP_STIMATO, f }; },
+    data() { return { anno: new Date().getFullYear(), medie: {}, letturePdc: [], caricamento: true, COLORI, KWH_PER_KG_PELLET, RENDIMENTO_CALDAIA, COP_STIMATO, f }; },
     async mounted() {
+        letturePdc(30).then(l => { this.letturePdc = l; });
         // Temperature dal 1° gennaio di due anni fa: bastano per i mesi mostrati.
         try { this.medie = await temperatureMedie(new Date(new Date().getFullYear() - 1, 0, 1)); }
         finally { this.caricamento = false; }
@@ -122,8 +123,8 @@ export const EnergiaPagina = {
                 ] };
             });
         },
-        /// COP della pompa di calore: calore / luce degli ultimi 30 giorni dai kWh del pannello, altrimenti il valore tipico.
-        copVero() { return resaMisurata(30); },
+        /// COP della pompa di calore: calore / luce degli ultimi 30 giorni stimati dalle letture del pannello, altrimenti il valore tipico.
+        copVero() { return resaMisurata(this.letturePdc); },
         cop() { return this.copVero ?? COP_STIMATO; },
         /// €/kWh di calore dal pellet.
         calorePellet() { return this.euroKg ? this.euroKg / (KWH_PER_KG_PELLET * RENDIMENTO_CALDAIA) : null; },
@@ -131,7 +132,7 @@ export const EnergiaPagina = {
         prezzoLuce() { return prezzoKwhAl(f.oggiISO()) ?? prezzoEffettivoKwh(PREZZO_KWH_PREDEFINITO); },
         notaCalore() {
             const p = this.calorePellet, h = this.prezzoLuce / this.cop;
-            const conti = `Pellet: ${f.numero(KWH_PER_KG_PELLET)} kWh per kg con rendimento ${Math.round(RENDIMENTO_CALDAIA * 100)}%. Pompa di calore: prezzo della luce diviso il COP (${this.copVero ? 'kWh di calore diviso kWh di luce degli ultimi 30 giorni, dal pannello della macchina' : f.numero(COP_STIMATO) + ', valore tipico finché non arrivano i dati della macchina'}).`;
+            const conti = `Pellet: ${f.numero(KWH_PER_KG_PELLET)} kWh per kg con rendimento ${Math.round(RENDIMENTO_CALDAIA * 100)}%. Pompa di calore: prezzo della luce diviso il COP (${this.copVero ? 'calore diviso luce degli ultimi 30 giorni, stimati dalle letture del pannello della macchina' : f.numero(COP_STIMATO) + ', valore tipico finché non arrivano i dati della macchina'}).`;
             if (!p) return conti;
             const piu = p < h ? 'il pellet' : 'la pompa di calore';
             return `Oggi conviene ${piu} (${Math.round(Math.abs(p - h) / Math.max(p, h) * 100)}% in meno). ` + conti;

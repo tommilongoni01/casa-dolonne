@@ -6,7 +6,7 @@ export const TABELLE = [
     'membri', 'sezioni', 'contatti', 'documenti', 'contratti', 'prodotti', 'movimenti',
     'operazioni', 'tipologie', 'interventi', 'misure_ph', 'processi_acqua',
     'svuotamenti_cenere', 'letture_deposito', 'bollette', 'impostazioni', 'riscaldamento',
-    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'pdc_stato', 'pdc_giorni',
+    'fotovoltaico_giorni', 'fotovoltaico_stato', 'fotovoltaico_mesi', 'caldaia_variabili', 'caldaia_stato', 'chiusura_voci', 'luci', 'pdc_stato',
     'contatori', 'letture_contatori', 'bollette_acqua'
 ];
 
@@ -31,7 +31,7 @@ const chiave = tabella => tabella === 'membri' ? 'email' : 'id';
 const PAGINA = 1000;
 // Colonne del fotovoltaico senza la curva (se se ne aggiungono altre alla tabella, vanno aggiunte anche qui).
 const COLONNE_FV = 'giorno, kwh, autoconsumo, immessa, prelevata, consumo, carica, scarica, picco_kw, aggiornato';
-const CHIAVE_PRIMARIA = { membri: 'email', fotovoltaico_giorni: 'giorno', fotovoltaico_mesi: 'mese', caldaia_variabili: 'chiave', luci: 'act_id', pdc_giorni: 'giorno' };
+const CHIAVE_PRIMARIA = { membri: 'email', fotovoltaico_giorni: 'giorno', fotovoltaico_mesi: 'mese', caldaia_variabili: 'chiave', luci: 'act_id' };
 async function tuttaLaTabella(costruisci) {
     const righe = [];
     for (let da = 0; ; da += PAGINA) {

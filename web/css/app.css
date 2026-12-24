@@ -1468,3 +1468,4 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .pdc-voci { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: min(13rem / 17, 17.6px); color: var(--secondario); }
 .pdc-voci b { color: var(--testo); font-weight: 600; }
 .pdc-nota { margin: 10px 2px 0; font-size: min(12rem / 17, 16.2px); color: var(--secondario); }
+.pdc-giorno .pdc-costo em { font-style: normal; font-weight: 400; color: var(--secondario); }

@@ -1,9 +1,10 @@
 // Pompa di calore (sola lettura), dentro la pagina Caldaia: si apre toccando il suo riquadro nella sezione Impianti.
-// Dati dallo schermo del pannello Weintek (Templari):
-//   pdc_stato.valori = ultima lettura della PANORAMICA (giri_comp, mandata, ritorno, esterna, kw_in, kw_out, …; aggiornamento 48);
-//   pdc_giorni = kWh di luce (kwh_el) e di calore (kwh_th) di ogni giorno, dalla pagina CONSUMO (aggiornamento 50).
+// Dati dalla pagina PANORAMICA del pannello Weintek (Templari), letta dallo schermo senza cambiare pagina (aggiornamento 48):
+//   pdc_stato.valori = ultima lettura (giri_comp, mandata, ritorno, esterna, kw_in = luce, kw_out = calore, …);
+//   pdc_letture = storico. I kWh di ogni giorno sono STIMATI dalle letture: ogni lettura vale fino alla successiva (al massimo 90 min).
 // Lo stato (in funzione / ferma) viene dai giri del compressore, non dal pannello della caldaia.
 import { db } from '../store.js';
+import { backend } from '../backend.js';
 import * as f from '../format.js';
 import { prezzoKwhAl, prezzoEffettivoKwh, PREZZO_KWH_PREDEFINITO } from '../logic.js';
 
@@ -18,23 +19,41 @@ export function datiPdc() {
              potenza: v('kw_in'), calore: v('kw_out') };
 }
 
-/// Consumi giornalieri (dal più vecchio), con kWh di luce e di calore.
-export const giorniPdc = () => (db.pdc_giorni ?? []).map(g => ({ ...g, el: g.kwh_el === null ? null : Number(g.kwh_el), th: g.kwh_th === null ? null : Number(g.kwh_th) }))
-    .sort((a, b) => String(a.giorno).localeCompare(String(b.giorno)));
+/// Letture della pompa di calore degli ultimi "giorni" giorni (in ordine di tempo).
+export async function letturePdc(giorni = 31) {
+    try { return await backend.leggiDal('pdc_letture', 'momento', new Date(Date.now() - giorni * 86400000).toISOString()); }
+    catch { return []; }
+}
 
-/// Calore prodotto per kWh di luce negli ultimi giorni, dai kWh del pannello (serve per i confronti di costo con il pellet).
-/// null se la luce misurata è troppo poca per un valore affidabile.
-export function resaMisurata(giorni = 30) {
-    const da = f.isoGiorno(new Date(Date.now() - giorni * 86400000));
-    const ok = giorniPdc().filter(g => g.giorno >= da && g.el !== null && g.th !== null);
-    const el = ok.reduce((t, g) => t + g.el, 0), th = ok.reduce((t, g) => t + g.th, 0);
+/// Ogni lettura vale fino alla successiva, ma al massimo 90 minuti: un buco nei dati non diventa consumo inventato.
+const VALIDITA_MS = 90 * 60000;
+
+/// kWh di luce e di calore stimati giorno per giorno dalle letture (kW × ore), con il numero di letture usate.
+export function stimaGiorni(letture, adesso = Date.now()) {
+    const ordinate = [...(letture ?? [])].sort((a, b) => new Date(a.momento) - new Date(b.momento));
+    const giorni = new Map();
+    ordinate.forEach((l, i) => {
+        const t = new Date(l.momento).getTime(), dopo = i + 1 < ordinate.length ? new Date(ordinate[i + 1].momento).getTime() : adesso;
+        const ore = Math.max(0, Math.min(dopo - t, VALIDITA_MS)) / 3600000;
+        const g = f.isoGiorno(new Date(t)), d = giorni.get(g) ?? { giorno: g, el: 0, th: 0, letture: 0 };
+        d.el += (numero(l, 'kw_in') ?? 0) * ore;
+        d.th += (numero(l, 'kw_out') ?? 0) * ore;
+        d.letture += 1;
+        giorni.set(g, d);
+    });
+    return [...giorni.values()].sort((a, b) => a.giorno.localeCompare(b.giorno));
+}
+
+/// Calore prodotto per kWh di luce negli ultimi 30 giorni, dalle stime (serve per i confronti di costo con il pellet).
+/// null se la luce stimata è troppo poca per un valore affidabile.
+export function resaMisurata(letture) {
+    const giorni = stimaGiorni(letture), el = giorni.reduce((t, g) => t + g.el, 0), th = giorni.reduce((t, g) => t + g.th, 0);
     return el >= 5 ? th / el : null;
 }
 
 const prezzoLuce = giorno => prezzoKwhAl(giorno) ?? prezzoEffettivoKwh(PREZZO_KWH_PREDEFINITO);
 const kw = v => v === null || v === undefined ? '–' : f.numero(Math.round(v * 100) / 100) + ' kW';
 const kwh = v => v === null || v === undefined ? '–' : f.numero(Math.round(v * 10) / 10) + ' kWh';
-const NOMI_VOCI = { riscaldamento: 'Riscaldamento', acs: 'Acqua calda', raffrescamento: 'Raffrescamento' };
 
 /// Schema come la pagina principale del pannello: la macchina manda acqua calda alla casa (mandata) e la riceve
 /// indietro (ritorno). Il ventilatore gira quando il compressore è in moto.
@@ -98,8 +117,8 @@ export const PdcDettaglio = {
           <div v-for="g in recenti" :key="g.etichetta" class="pdc-giorno">
             <small>{{ g.etichetta }}</small>
             <b>{{ g.dato ? kwh(g.dato.el) : '–' }}</b>
-            <span>{{ g.dato ? 'di luce · ' + kwh(g.dato.th) + ' di calore' : 'nessun dato' }}</span>
-            <span v-if="g.dato?.el != null" class="pdc-costo">{{ f.euro(g.dato.el * prezzoLuce(g.dato.giorno)) }}</span>
+            <span>{{ g.dato ? 'di luce · ' + kwh(g.dato.th) + ' di calore' : 'nessuna lettura' }}</span>
+            <span v-if="g.dato" class="pdc-costo">{{ f.euro(g.dato.el * prezzoLuce(g.dato.giorno)) }}<em> · {{ g.dato.letture }} {{ g.dato.letture === 1 ? 'lettura' : 'letture' }}</em></span>
           </div>
           <div class="pdc-giorno">
             <small>Ultimi 30 giorni</small>
@@ -109,14 +128,15 @@ export const PdcDettaglio = {
           </div>
         </div>
         <Barre v-if="vociBarre.length > 1" :voci="vociBarre" colore="#FFCC00" :formato="v => f.numero(Math.round(v))" :altezza="110"/>
-        <div v-if="vociIeri.length" class="pdc-voci">
-          <span v-for="v in vociIeri" :key="v.nome"><b>{{ v.nome }}</b> {{ kwh(v.el) }} di luce · {{ kwh(v.th) }} di calore</span>
-        </div>
-        <p class="pdc-nota">{{ giorni.length ? 'kWh di luce consumata e di calore prodotto, dalla pagina CONSUMO del pannello; costo con il prezzo della luce delle bollette. Barre: luce degli ultimi 14 giorni.' : 'I kWh di ogni giorno (luce consumata e calore prodotto) arriveranno dalla pagina CONSUMO del pannello, letta una volta al giorno.' }}</p>
+        <p class="pdc-nota">{{ giorni.length
+            ? 'Stima dalle letture della PANORAMICA: la potenza letta vale fino alla lettura successiva (al massimo un\u2019ora e mezza). Con una lettura ogni ora è affidabile soprattutto su settimana e mese. Costo con il prezzo della luce delle bollette; barre: luce degli ultimi 14 giorni.'
+            : 'I kWh di luce e di calore di ogni giorno si stimano dalle letture della PANORAMICA, appena ce ne sono.' }}</p>
       </div>`,
     computed: {
         d() { return datiPdc(); },
-        giorni() { return giorniPdc(); },
+        /// Nuova lettura arrivata: si ricaricano le stime.
+        momento() { return this.d?.momento ?? null; },
+        giorni() { return stimaGiorni(this.letture); },
         recenti() {
             const oggi = f.oggiISO(), ieri = f.isoGiorno(new Date(Date.now() - 86400000));
             return [{ etichetta: 'Oggi', dato: this.giorni.find(g => g.giorno === oggi) }, { etichetta: 'Ieri', dato: this.giorni.find(g => g.giorno === ieri) }];
@@ -131,12 +151,10 @@ export const PdcDettaglio = {
             return this.giorni.filter(g => g.giorno >= da && g.el !== null)
                 .map(g => ({ chiave: g.giorno, etichetta: String(Number(String(g.giorno).slice(8, 10))), valore: g.el }));
         },
-        /// Divisione per voce (riscaldamento, acqua calda, raffrescamento) di ieri, se il pannello la dà.
-        vociIeri() {
-            const v = this.recenti[1].dato?.voci ?? {};
-            return Object.keys(NOMI_VOCI).filter(k => v[k] && (v[k].el || v[k].th)).map(k => ({ nome: NOMI_VOCI[k], el: v[k].el ?? null, th: v[k].th ?? null }));
-        }
     },
-    methods: { kw, kwh, prezzoLuce },
+    data() { return { letture: [] }; },
+    async mounted() { await this.carica(); },
+    watch: { momento() { this.carica(); } },
+    methods: { kw, kwh, prezzoLuce, async carica() { this.letture = await letturePdc(31); } },
     setup() { return { f }; }
 };
