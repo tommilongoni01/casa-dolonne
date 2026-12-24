@@ -1109,6 +1109,19 @@ export const ImpiantoPagina = {
         <!-- Piscina: valori principali e grafici -->
         <PanoramicaPiscina v-if="sezione.icona === 'piscina'" :sezione="sezione"/>
 
+        <!-- Caldaia: pompa di calore, UTA e VMC fanno parte dello stesso impianto (il pannello ETA li gestisce) -->
+        <template v-if="sistemi.length">
+          <div class="titolo-sezione"><h2>Sistemi collegati</h2></div>
+          <div class="griglia-operazioni">
+            <button v-for="x in sistemi" :key="x.id" type="button" class="tessera-operazione tessera-sistema" :class="{ acceso: x.acceso }" @click="apri(x.pagina)">
+              <span class="tessera-operazione-icona" :style="{ background: x.acceso ? x.colore : 'var(--grigio-sistema, #8E8E93)' }"><Icona :nome="x.icona" :dimensione="20"/></span>
+              <i v-if="x.acceso" class="tessera-acceso" aria-hidden="true"></i>
+              <span class="tessera-operazione-titolo">{{ x.nome }}</span>
+              <span class="tessera-operazione-stato">{{ x.stato }}</span>
+            </button>
+          </div>
+        </template>
+
         <!-- Operazioni come riquadri, stile app Casa, nell'ordine scelto -->
         <template v-if="operazioni.length">
           <div class="titolo-sezione"><h2>{{ generale ? 'Categorie' : 'Operazioni' }}</h2></div>
@@ -1261,6 +1274,25 @@ export const ImpiantoPagina = {
             return [m ? m + (m === 1 ? ' manuale' : ' manuali') : '', s ? s + (s === 1 ? ' scheda tecnica' : ' schede tecniche') : ''].filter(Boolean).join(' · ');
         },
         contatti() { return db.contatti.filter(c => (c.sezioni ?? []).includes(this.id)).sort((a, b) => nomeContatto(a).localeCompare(nomeContatto(b))); },
+        /// Caldaia: pompa di calore (dallo schermo del suo pannello, altrimenti dal pannello ETA), UTA e VMC (acceso/spento
+        /// dal pannello ETA). La pompa di calore apre la sua pagina, UTA e VMC la pagina Caldaia con lo stato degli impianti.
+        sistemi() {
+            if (this.sezione?.icona !== 'fiamma') return [];
+            const eta = statoCaldaia(), testo = k => eta?.testi?.[k];
+            const acceso = k => /^(on\b|riscald)/i.test(String(testo(k) ?? '').trim());
+            const statoEta = (k, si, no) => testo(k) === undefined ? 'Nessun dato' : acceso(k) ? si : no;
+            const pdc = datiPdc(), caldaia = { nome: 'caldaia', id: this.sezione.id };
+            return [
+                { id: 'pdc', nome: 'Pompa di calore', icona: 'pdc', colore: '#0A84FF', pagina: { nome: 'pdc', id: this.sezione.id },
+                  acceso: pdc ? pdc.inMoto : acceso('pdc_abilitata'),
+                  stato: pdc ? (pdc.cop !== null ? pdc.stato + ' · COP ' + f.numero(Math.round(pdc.cop * 10) / 10) : pdc.stato)
+                             : statoEta('pdc_abilitata', 'Abilitata', 'Spenta') },
+                { id: 'uta', nome: 'UTA', icona: 'ventola', colore: '#30B0C7', pagina: caldaia, acceso: acceso('uta_stato'),
+                  stato: statoEta('uta_stato', 'Accesa', 'Spenta') + ' · trattamento aria' },
+                { id: 'vmc', nome: 'VMC', icona: 'vento', colore: '#5AC8FA', pagina: caldaia, acceso: acceso('vmc_stato'),
+                  stato: statoEta('vmc_stato', 'Accesa', 'Spenta') + ' · ricambio aria' }
+            ];
+        },
         contratti() { return db.contratti.filter(c => contrattoDiImpianto(c, this.id)); }
     },
     methods: {

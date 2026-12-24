@@ -1474,3 +1474,8 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .segmenti.segmenti-periodo { margin: 10px 12px 2px; }
 .freccia-espandi { display: inline-block; color: var(--terziario, var(--secondario)); font-size: 20px; line-height: 1; transition: transform .2s; }
 .freccia-espandi.aperta { transform: rotate(90deg); }
+
+/* Caldaia: riquadri dei sistemi collegati (pompa di calore, UTA, VMC), con un pallino verde quando sono accesi */
+.tessera-sistema .tessera-operazione-icona { transition: background .3s; }
+.tessera-acceso { position: absolute; top: 14px; right: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--verde, #34C759);
+                  box-shadow: 0 0 0 3px color-mix(in srgb, var(--verde, #34C759) 25%, transparent); }
