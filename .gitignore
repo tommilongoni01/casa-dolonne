@@ -15,3 +15,6 @@ raccoglitore/esp32/**/segreti.h
 
 # File creati dalla compilazione della ESP32
 raccoglitore/esp32/**/build/
+
+# Foto del pannello della pompa di calore (dati della casa): solo in locale
+raccoglitore/pdc-foto/

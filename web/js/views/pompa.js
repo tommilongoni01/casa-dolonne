@@ -14,8 +14,11 @@ const numero = (s, k) => { const v = Number(s?.valori?.[k]); return s?.valori?.[
 export function datiPdc() {
     const s = db.pdc_stato?.[0];
     if (!s?.momento) return null;
-    const v = k => numero(s, k), giri = v('giri_comp');
-    return { momento: s.momento, giri, inMoto: giri > 0, mandata: v('mandata'), ritorno: v('ritorno'), esterna: v('esterna'),
+    const v = k => numero(s, k), giri = v('giri_comp'), luce = v('kw_in');
+    // Stato dai giri del compressore; se la lettura non li ha (es. cifre non ancora riconosciute dalla scheda ESP32),
+    // dalla potenza elettrica: ferma assorbe circa 0,2 kW, con il compressore acceso molto di più.
+    const inMoto = giri !== null ? giri > 0 : luce !== null && luce > 0.4;
+    return { momento: s.momento, giri, inMoto, mandata: v('mandata'), ritorno: v('ritorno'), esterna: v('esterna'),
              potenza: v('kw_in'), calore: v('kw_out') };
 }
 
@@ -100,7 +103,7 @@ export const PdcDettaglio = {
         <div class="pdc-stato">
           <span class="pdc-pallino" :class="{ acceso: d?.inMoto }"></span>
           <div>
-            <h3>{{ !d ? 'Nessuna lettura' : d.inMoto ? 'In funzione' : 'Ferma' }}<small v-if="d?.inMoto"> · {{ f.numero(Math.round(d.giri)) }} giri/s</small></h3>
+            <h3>{{ !d ? 'Nessuna lettura' : d.inMoto ? 'In funzione' : 'Ferma' }}<small v-if="d?.inMoto && d.giri !== null"> · {{ f.numero(Math.round(d.giri)) }} giri/s</small></h3>
             <p>{{ d ? 'Letta ' + quandoLettura(d.momento) + ' dal pannello della pompa di calore' : 'I dati arrivano dallo schermo del pannello della pompa di calore.' }}</p>
           </div>
         </div>

@@ -14,6 +14,14 @@
 //   La risposta va a Supabase (luci_ricevi) quando cambia qualcosa, e comunque ogni 30 minuti.
 //   Utente e password CAME restano nella memoria della scheda: non sono nel programma né su GitHub.
 //
+// Ogni ora, se nella scheda è stata salvata la password VNC del pannello della pompa di calore (pagina /pdc):
+//   si collega allo schermo remoto del pannello (connessione condivisa), riceve l'immagine dello schermo e legge i
+//   numeri della pagina PANORAMICA confrontandoli con i modelli delle cifre (pdc_lettura.h). Invia a Supabase (pdc_ricevi).
+//   Sicurezza (scelte della famiglia, dicembre 2026): MAI tasti; l'unico tocco è il risveglio dal salvaschermo,
+//   al massimo 2 per collegamento (nero → logo → pagina), ciascuno solo se l'immagine appena ricevuta mostra ancora
+//   il salvaschermo, sempre nello stesso punto vuoto in basso a sinistra (6, 474). Nessun cambio di pagina.
+//   Se il pannello rifiuta la password la scheda non riprova finché non se ne salva una nuova.
+//
 // Aggiornamento senza cavo: nella rete di casa, pagina /aggiorna (protetta dalla password della configurazione).
 //
 // Serve solo il pacchetto "esp32" di Espressif (nessuna libreria in più). I dati privati sono in segreti.h.
@@ -27,6 +35,8 @@
 #include <Update.h>
 #include "segreti.h"       // SUPABASE_URL, CHIAVE_PUBBLICA, CHIAVE_CALDAIA, IP_CALDAIA, PASSWORD_CONFIGURAZIONE
 #include "certificati.h"   // CERTIFICATI_RADICE
+#include "des_vnc.h"       // risposta alla password VNC
+#include "pdc_lettura.h"   // lettura dei numeri della PANORAMICA (con i modelli di pdc_modelli.h)
 
 const unsigned long INTERVALLO_MS = 10UL * 60 * 1000;          // una lettura ogni 10 minuti
 const unsigned long RIAVVIO_MS = 24UL * 60 * 60 * 1000;        // un riavvio al giorno, per stare sempre "freschi"
@@ -37,7 +47,12 @@ const char* RETE_CONFIGURAZIONE = "CasaDolonne-ESP32";
 #endif
 const unsigned long INTERVALLO_LUCI_MS = 2UL * 60 * 1000;      // stato delle luci ogni 2 minuti
 const unsigned long INVIO_LUCI_MS = 30UL * 60 * 1000;          // invio a Supabase anche senza cambi, ogni 30 minuti
-const char* VERSIONE = "2026-12-19 luci";
+#ifndef IP_PDC
+#define IP_PDC "192.168.1.12"                                   // pannello della pompa di calore (Weintek)
+#endif
+const unsigned long INTERVALLO_PDC_MS = 60UL * 60 * 1000;      // pompa di calore: una lettura all'ora
+const unsigned long PRIMA_PDC_MS = 3UL * 60 * 1000;            // la prima 3 minuti dopo l'accensione
+const char* VERSIONE = "2026-12-26 pompa di calore";
 
 Preferences preferenze;
 WebServer server(80);
@@ -53,6 +68,11 @@ bool primoGiroLuci = true;
 unsigned long ultimoInvioLuci = 0;
 String ultimaRispostaLuci = "";
 String esitoLuci = "Utente e password CAME non ancora salvati";
+unsigned long ultimoGiroPdc = 0;
+bool giroPdcSubito = false;
+String esitoPdc = "Password VNC del pannello non ancora salvata";
+String valoriPdc = "";        // ultimi valori letti, per la pagina /pdc
+pdc::Schermo schermoPdc;
 
 // ---------------------------------------------------------------------
 // Utilità
@@ -212,6 +232,130 @@ void giroLuci() {
 }
 
 // ---------------------------------------------------------------------
+// Pompa di calore: schermo remoto (VNC, protocollo RFB 3.8) in sola lettura
+// ---------------------------------------------------------------------
+WiFiClient vnc;
+
+bool vncLeggi(uint8_t* dati, size_t n) { return vnc.readBytes(dati, n) == n; }
+bool vncManda(const uint8_t* dati, size_t n) { return vnc.write(dati, n) == n; }
+uint16_t be16(const uint8_t* b) { return (uint16_t)(b[0] << 8 | b[1]); }
+uint32_t be32(const uint8_t* b) { return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]; }
+bool vncSalta(uint32_t n) { uint8_t b[64]; while (n) { size_t k = n > sizeof b ? sizeof b : n; if (!vncLeggi(b, k)) return false; n -= k; } return true; }
+
+/// Chiede l'immagine di tutto lo schermo e la passa, pixel per pixel, a schermoPdc (niente copia in memoria).
+bool vncFoto() {
+  uint8_t richiesta[10] = {3, 0, 0, 0, 0, 0, pdc::LARGHEZZA >> 8, pdc::LARGHEZZA & 0xFF, pdc::ALTEZZA >> 8, pdc::ALTEZZA & 0xFF};
+  if (!vncManda(richiesta, sizeof richiesta)) return false;
+  schermoPdc.azzera();
+  static uint8_t riga[pdc::LARGHEZZA * 4];
+  while (true) {
+    uint8_t tipo;
+    if (!vncLeggi(&tipo, 1)) return false;
+    if (tipo == 2) continue;                                       // Bell
+    if (tipo == 3) { uint8_t t[7]; if (!vncLeggi(t, 7) || !vncSalta(be32(t + 3))) return false; continue; }   // testo copiato
+    if (tipo == 1) { uint8_t t[5]; if (!vncLeggi(t, 5) || !vncSalta(6UL * be16(t + 3))) return false; continue; }  // colori
+    if (tipo != 0) return false;                                   // messaggio sconosciuto
+    uint8_t t[3];
+    if (!vncLeggi(t, 3)) return false;
+    for (uint16_t n = be16(t + 1); n > 0; n--) {
+      uint8_t r[12];
+      if (!vncLeggi(r, 12) || be32(r + 8) != 0) return false;      // solo immagini "Raw"
+      uint16_t x = be16(r), y = be16(r + 2), w = be16(r + 4), h = be16(r + 6);
+      if (w > pdc::LARGHEZZA) return false;
+      for (uint16_t j = 0; j < h; j++) {
+        if (!vncLeggi(riga, w * 4UL)) return false;
+        for (uint16_t i = 0; i < w; i++)
+          if (x + i < pdc::LARGHEZZA && y + j < pdc::ALTEZZA)
+            schermoPdc.pixel(x + i, y + j, riga[i * 4 + 2], riga[i * 4 + 1], riga[i * 4]);   // blu, verde, rosso, vuoto
+        if ((j & 15) == 0) yield();
+      }
+    }
+    return true;
+  }
+}
+
+/// Un tocco di risveglio nell'angolo in basso a sinistra: dito appoggiato 0,2 s, poi sollevato.
+bool vncTocco() {
+  const uint16_t x = 6, y = pdc::ALTEZZA - 6;
+  uint8_t giu[6] = {5, 1, x >> 8, x & 0xFF, y >> 8, y & 0xFF}, su[6] = {5, 0, x >> 8, x & 0xFF, y >> 8, y & 0xFF};
+  if (!vncManda(giu, 6)) return false;
+  delay(200);
+  return vncManda(su, 6);
+}
+
+/// Collegamento, password, eventuale risveglio, foto dello schermo. Lascia il risultato in schermoPdc.
+/// Restituisce "" se è andato tutto bene, altrimenti il motivo.
+String vncCollegaEFoto(const String& password) {
+  vnc.setTimeout(10000);
+  if (!vnc.connect(IP_PDC, 5900, 5000)) return "Pannello della pompa di calore non raggiungibile";
+  uint8_t b[24];
+  if (!vncLeggi(b, 12) || memcmp(b, "RFB 003.", 8) != 0) return "Il pannello non risponde come uno schermo remoto";
+  if (!vncManda((const uint8_t*)"RFB 003.008\n", 12)) return "Invio non riuscito";
+  uint8_t n;
+  if (!vncLeggi(&n, 1) || n == 0 || n > 16 || !vncLeggi(b, n)) return "Il pannello ha rifiutato il collegamento";
+  if (!memchr(b, 2, n)) return "Il pannello non chiede la password VNC classica";
+  uint8_t tipo = 2, sfida[16], risposta[16];
+  if (!vncManda(&tipo, 1) || !vncLeggi(sfida, 16)) return "Collegamento interrotto";
+  des_vnc::rispostaVnc(password.c_str(), sfida, risposta);
+  if (!vncManda(risposta, 16) || !vncLeggi(b, 4)) return "Collegamento interrotto";
+  if (be32(b) != 0) { preferenze.putBool("pdc_ko", true); return "Password VNC non accettata: salvane una nuova (la scheda non riprova da sola)"; }
+  uint8_t condivisa = 1;                                           // non butta fuori chi sta già guardando
+  if (!vncManda(&condivisa, 1) || !vncLeggi(b, 24)) return "Collegamento interrotto";
+  if (be16(b) != pdc::LARGHEZZA || be16(b + 2) != pdc::ALTEZZA) return "Schermo del pannello di misura inattesa";
+  if (!vncSalta(be32(b + 20))) return "Collegamento interrotto";
+  const uint8_t formato[20] = {0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0};   // 32 bit: blu, verde, rosso
+  const uint8_t codifiche[8] = {2, 0, 0, 1, 0, 0, 0, 0};                                              // solo "Raw"
+  if (!vncManda(formato, 20) || !vncManda(codifiche, 8)) return "Invio non riuscito";
+  if (!vncFoto()) return "Immagine dello schermo non ricevuta";
+
+  // Risveglio: al massimo 2 tocchi, ciascuno solo se l'immagine appena ricevuta è ancora il salvaschermo.
+  if (schermoPdc.salvaschermo()) {
+    if (!vncFoto()) return "Immagine dello schermo non ricevuta";   // ricontrollo prima di toccare
+    for (int tocco = 1; tocco <= 2 && schermoPdc.salvaschermo(); tocco++) {
+      if (!vncTocco()) return "Invio non riuscito";
+      delay(2500);
+      if (!vncFoto()) return "Immagine dello schermo non ricevuta";
+    }
+    for (int attesa = 0; attesa < 2 && schermoPdc.salvaschermo(); attesa++) {   // senza altri tocchi
+      delay(3000);
+      if (!vncFoto()) return "Immagine dello schermo non ricevuta";
+    }
+  }
+  return "";
+}
+
+/// Una lettura della pompa di calore: schermo → numeri → Supabase.
+void giroPdc() {
+  String password = preferenze.getString("pdc_password", "");
+  if (password.length() == 0) { esitoPdc = "Password VNC del pannello non ancora salvata (pagina Pompa di calore)"; return; }
+  if (preferenze.getBool("pdc_ko", false)) { esitoPdc = "Password VNC non accettata dal pannello: salvane una nuova"; return; }
+  String errore = vncCollegaEFoto(password);
+  vnc.stop();                                                      // scollegati prima di parlare con Supabase
+  if (errore.length()) { esitoPdc = errore; return; }
+  if (schermoPdc.salvaschermo()) { esitoPdc = "Sul pannello c'è ancora il salvaschermo: nessun valore letto"; return; }
+  if (!schermoPdc.panoramica()) { esitoPdc = "Sul pannello non è aperta la pagina PANORAMICA: nessun valore letto"; return; }
+
+  String valori, elenco, mancanti;
+  int letti = 0;
+  for (int c = 0; c < N_CAMPI_PDC; c++) {
+    char testo[16];
+    if (schermoPdc.leggiCampo(c, testo, sizeof testo)) {
+      if (letti++) valori += ',';
+      valori += String("\"") + CAMPI_PDC[c].chiave + "\":" + testo;
+      elenco += String(CAMPI_PDC[c].chiave) + " " + testo + "<br>";
+    } else {
+      mancanti += String(mancanti.length() ? ", " : "") + CAMPI_PDC[c].chiave;
+    }
+  }
+  valoriPdc = elenco + (mancanti.length() ? "<small>Non letti: " + mancanti + "</small>" : "");
+  if (letti < 10) { esitoPdc = "Letti solo " + String(letti) + " valori: non inviati"; return; }
+  int codice = 0;
+  String esito = chiamaSupabase("pdc_ricevi", String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\",\"fonte\":\"esp32\",\"valori\":{" + valori + "}}", codice);
+  esitoPdc = codice == 200 ? "Letti " + String(letti) + " valori, inviati: " + esito
+                           : "Supabase (pompa di calore): " + String(codice) + " " + esito.substring(0, 120);
+}
+
+// ---------------------------------------------------------------------
 // Un giro di lettura
 // ---------------------------------------------------------------------
 void giroDiLettura() {
@@ -281,6 +425,7 @@ String paginaStato() {
   return String("<!doctype html><html><head><meta charset='utf-8'><title>Casa Dolonne</title><meta http-equiv='refresh' content='60'>") + STILE +
     "</head><body><h1>Raccoglitore Casa Dolonne</h1><div class='c'><small>Caldaia</small><br><b>" + ultimoEsito + "</b><br><small>" + ultimoMomento + "</small></div>"
     "<div class='c'><small>Luci CAME</small><br><b>" + esitoLuci + "</b><br><a href='/luci'>Utente e password CAME</a></div>"
+    "<div class='c'><small>Pompa di calore</small><br><b>" + esitoPdc + "</b><br><a href='/pdc'>Password del pannello e prova</a></div>"
     "<div class='c'><small>Programma " + VERSIONE + "</small><br><a href='/aggiorna'>Aggiorna il programma</a></div>"
     "<div class='c'><small>Rete: " + WiFi.SSID() + " · segnale " + String(WiFi.RSSI()) + " dBm · indirizzo " + WiFi.localIP().toString() + "</small></div>"
     "<form method='post' action='/cambia-wifi' onsubmit=\"return confirm('Cancellare il Wi-Fi salvato? La scheda riaprirà la rete CasaDolonne-ESP32.')\">"
@@ -345,6 +490,38 @@ void setup() {
     server.sendHeader("Location", "/");
     server.send(303);
   });
+  // Pompa di calore: password VNC del pannello (resta solo nella scheda) e lettura di prova.
+  server.on("/pdc", HTTP_GET, []() {
+    if (!server.authenticate("casa", PASSWORD_CONFIGURAZIONE)) return server.requestAuthentication();
+    bool salvata = preferenze.getString("pdc_password", "").length() > 0;
+    server.send(200, "text/html; charset=utf-8", String("<!doctype html><html><head><meta charset='utf-8'><title>Pompa di calore</title>") + STILE +
+      "</head><body><h1>Pompa di calore</h1><div class='c'><small>Ultima lettura</small><br><b>" + esitoPdc + "</b><br><small>" + valoriPdc + "</small>"
+      "<form method='post' action='/pdc/prova'><button>Leggi adesso</button></form></div>"
+      "<div class='c'><form method='post' action='/pdc'><label>Password dello schermo remoto (VNC) del pannello</label>"
+      "<input name='password' type='password' autocomplete='off' placeholder='" + String(salvata ? "salvata (scrivi per cambiarla)" : "non ancora salvata") + "'>"
+      "<button>Salva</button></form></div>"
+      "<p><small>La scheda legge solo lo schermo della pagina PANORAMICA, una volta all'ora: nessun tasto. Se c'è il salvaschermo "
+      "lo toglie con al massimo 2 tocchi nell'angolo in basso a sinistra. La password resta solo nella scheda.</small></p>"
+      "<p><a href='/'>Indietro</a></p></body></html>");
+  });
+  server.on("/pdc", HTTP_POST, []() {
+    if (!server.authenticate("casa", PASSWORD_CONFIGURAZIONE)) return server.requestAuthentication();
+    if (server.arg("password").length()) {
+      preferenze.putString("pdc_password", server.arg("password"));
+      preferenze.putBool("pdc_ko", false);
+      esitoPdc = "Password salvata: lettura tra pochi secondi";
+      giroPdcSubito = true;
+    }
+    server.sendHeader("Location", "/pdc");
+    server.send(303);
+  });
+  server.on("/pdc/prova", HTTP_POST, []() {
+    if (!server.authenticate("casa", PASSWORD_CONFIGURAZIONE)) return server.requestAuthentication();
+    giroPdc();
+    ultimoGiroPdc = millis();
+    server.sendHeader("Location", "/pdc");
+    server.send(303);
+  });
   // Aggiornamento del programma senza cavo: si carica il file .bin preparato sul Mac.
   server.on("/aggiorna", HTTP_GET, []() {
     if (!server.authenticate("casa", PASSWORD_CONFIGURAZIONE)) return server.requestAuthentication();
@@ -400,6 +577,11 @@ void loop() {
     primoGiroLuci = false;
     ultimoGiroLuci = millis();
     giroLuci();
+  }
+  if (giroPdcSubito || (ultimoGiroPdc == 0 ? millis() >= PRIMA_PDC_MS : millis() - ultimoGiroPdc >= INTERVALLO_PDC_MS)) {
+    giroPdcSubito = false;
+    ultimoGiroPdc = millis();
+    giroPdc();
   }
   if (millis() > RIAVVIO_MS) ESP.restart();
   delay(20);
