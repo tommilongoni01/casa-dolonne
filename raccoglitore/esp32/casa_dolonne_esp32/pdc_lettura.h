@@ -56,6 +56,8 @@ class Schermo {
     }
   }
 
+  /// Pixel accesi nell'ultima immagine: serve a capire se dopo un tocco lo schermo è cambiato.
+  uint32_t pixelAccesi() const { return accesi; }
   /// Immagine completa ricevuta (tutti i pixel dello schermo).
   bool completo() const { return ricevuti >= (uint32_t)LARGHEZZA * ALTEZZA; }
   /// Salvaschermo (nero, oppure logo Templari su fondo nero): almeno il 95% dei pixel spenti e

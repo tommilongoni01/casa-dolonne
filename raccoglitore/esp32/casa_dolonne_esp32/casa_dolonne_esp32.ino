@@ -52,7 +52,7 @@ const unsigned long INVIO_LUCI_MS = 30UL * 60 * 1000;          // invio a Supaba
 #endif
 const unsigned long INTERVALLO_PDC_MS = 60UL * 60 * 1000;      // pompa di calore: una lettura all'ora
 const unsigned long PRIMA_PDC_MS = 3UL * 60 * 1000;            // la prima 3 minuti dopo l'accensione
-const char* VERSIONE = "2026-12-26 pompa di calore";
+const char* VERSIONE = "2026-12-26 pompa di calore 2";
 
 Preferences preferenze;
 WebServer server(80);
@@ -312,8 +312,17 @@ String vncCollegaEFoto(const String& password) {
   if (schermoPdc.salvaschermo()) {
     if (!vncFoto()) return "Immagine dello schermo non ricevuta";   // ricontrollo prima di toccare
     for (int tocco = 1; tocco <= 2 && schermoPdc.salvaschermo(); tocco++) {
+      uint32_t prima = schermoPdc.pixelAccesi();
       if (!vncTocco()) return "Invio non riuscito";
-      delay(2500);
+      // Si aspetta che lo schermo cambi davvero (nero → logo può richiedere qualche secondo) prima di decidere
+      // se serve il secondo tocco: un tocco durante il cambio il pannello lo ignora.
+      for (int attesa = 0; attesa < 7; attesa++) {
+        delay(1500);
+        if (!vncFoto()) return "Immagine dello schermo non ricevuta";
+        uint32_t ora = schermoPdc.pixelAccesi();
+        if (!schermoPdc.salvaschermo() || (ora > prima ? ora - prima : prima - ora) > 2000) break;
+      }
+      delay(500);
       if (!vncFoto()) return "Immagine dello schermo non ricevuta";
     }
     for (int attesa = 0; attesa < 2 && schermoPdc.salvaschermo(); attesa++) {   // senza altri tocchi
