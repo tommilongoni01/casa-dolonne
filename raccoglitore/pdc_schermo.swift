@@ -6,7 +6,7 @@
 // Sicurezza:
 //  - nessun tasto: il messaggio VNC "KeyEvent" non è scritto da nessuna parte;
 //  - un solo tipo di tocco, per togliere il salvaschermo: solo se c'è il salvaschermo,
-//    una volta per collegamento, sempre nello stesso punto vuoto in basso a sinistra
+//    al massimo 2 volte per collegamento (nero → logo → pagina), sempre nello stesso punto vuoto in basso a sinistra
 //    (vedi "Risveglio dal salvaschermo" più sotto);
 //  - la connessione è "condivisa": non butta fuori chi sta già guardando il pannello;
 //  - la password VNC si digita ogni volta, non viene salvata né scritta su file.
@@ -152,30 +152,32 @@ func fotoDalPannello(_ host: String) -> CGImage {
 
     var pixel = chiediFoto()
 
-    // Risveglio dal salvaschermo (scelta della famiglia, dicembre 2026):
-    // con il salvaschermo il pannello mostra il logo su fondo nero e il primo tocco serve solo a
-    // tornare alla pagina di prima. Regole: si tocca UNA sola volta per collegamento, solo se c'è
-    // il salvaschermo (ricontrollato subito prima del tocco), in un unico punto fisso nell'angolo
-    // in basso a sinistra, fuori da qualsiasi riquadro o pulsante. Non esistono altri tocchi né tasti.
+    // Risveglio dal salvaschermo (scelte della famiglia, dicembre 2026):
+    // il salvaschermo ha due livelli: schermo nero → logo Templari su fondo nero → pagina di prima.
+    // Ogni tocco serve solo a passare al livello successivo. Regole: AL MASSIMO 2 tocchi per collegamento,
+    // ciascuno solo se subito prima (foto appena chiesta) c'è ancora il salvaschermo — mai sulla pagina del
+    // pannello —, sempre nello stesso punto fisso nell'angolo in basso a sinistra, fuori da qualsiasi riquadro
+    // o pulsante. Non esistono altri tocchi né tasti.
+    let x = 6, y = altezza - 6
     if salvaschermo(pixel, larghezza, altezza) {
         print("Salvaschermo attivo: ricontrollo…")
         pixel = chiediFoto()
-        if salvaschermo(pixel, larghezza, altezza) {
-            let x = 6, y = altezza - 6
-            print("Tocco di risveglio nell'angolo in basso a sinistra (\(x), \(y)).")
+        for tocco in 1...2 {
+            guard salvaschermo(pixel, larghezza, altezza) else { break }
+            print("Tocco di risveglio \(tocco) di 2 al massimo, nell'angolo in basso a sinistra (\(x), \(y)).")
             // Il dito resta appoggiato 0,2 s: dalla rete locale i due messaggi arriverebbero nello stesso istante
             // e il pannello non vedrebbe il tocco (via EasyAccess li distanziava il ritardo di internet).
             manda([5, 1] + be16(x) + be16(y))   // PointerEvent: dito appoggiato
             Thread.sleep(forTimeInterval: 0.2)
             manda([5, 0] + be16(x) + be16(y))   // PointerEvent: dito sollevato
             Thread.sleep(forTimeInterval: 2.5)
+            pixel = chiediFoto()                // foto nuova: decide se serve il secondo tocco
+        }
+        // Lo schermo può metterci qualche secondo a mostrare la pagina: si aspetta ancora, SENZA altri tocchi.
+        for _ in 0..<2 where salvaschermo(pixel, larghezza, altezza) {
+            print("Schermo ancora sul salvaschermo, aspetto…")
+            Thread.sleep(forTimeInterval: 3)
             pixel = chiediFoto()
-            // Lo schermo può metterci qualche secondo a riaccendersi: si aspetta ancora, SENZA altri tocchi.
-            for _ in 0..<2 where salvaschermo(pixel, larghezza, altezza) {
-                print("Schermo ancora spento, aspetto…")
-                Thread.sleep(forTimeInterval: 3)
-                pixel = chiediFoto()
-            }
         }
     }
     print("Immagine ricevuta, scollegato.")

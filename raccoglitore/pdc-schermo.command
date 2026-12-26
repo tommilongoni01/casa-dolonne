@@ -3,8 +3,8 @@
 # Doppio clic (la prima volta: clic destro → Apri).
 #  - allo chalet usa il pannello in rete locale (192.168.1.12);
 #  - da fuori serve EasyAccess 2.0 collegato al pannello (indirizzo virtuale 10.7.4.245).
-# Il programma (pdc_schermo.swift) non preme tasti; tocca una sola volta l'angolo vuoto in basso
-# a sinistra solo se c'è il salvaschermo, poi salva pdc-schermo.png sulla Scrivania, legge i valori e si scollega.
+# Il programma (pdc_schermo.swift) non preme tasti; tocca al massimo 2 volte l'angolo vuoto in basso
+# a sinistra, ogni volta solo se c'è ancora il salvaschermo (nero, poi logo), poi salva pdc-schermo.png sulla Scrivania, legge i valori e si scollega.
 # La password VNC si digita ogni volta e non viene salvata. I valori letti vanno all'app (pdc_ricevi su Supabase).
 
 cd "$(dirname "$0")"
