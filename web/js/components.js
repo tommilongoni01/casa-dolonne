@@ -4,6 +4,7 @@ import { svg, COLORE_SEZIONE, ICONE_SIMBOLI } from './icone.js';
 import { leggiNumero, numeroCampo, dataBreve } from './format.js';
 import { indietro, nav, pila, diviso } from './nav.js';
 import { puoModificare, elimina, urlFile } from './store.js';
+import { aggiornamento, aggiornaTutto } from './aggiorna.js';
 
 export const Icona = {
     props: { nome: String, dimensione: { type: Number, default: 22 } },
@@ -25,11 +26,20 @@ export const IconaQuadrata = {
 };
 
 /// Pagina con barra di navigazione (titolo grande nelle pagine principali, piccolo nei dettagli).
-export const Pagina = {
+/// Tasto Aggiorna: letture nuove da tutti gli impianti e nuova versione dell'app. Mentre lavora l'icona gira.
+export const TastoAggiorna = {
     components: { Icona },
+    template: `<button type="button" :class="{ 'aggiorna-in-corso': a.inCorso }" :disabled="a.inCorso" @click="aggiornaTutto"
+                       aria-label="Aggiorna le letture" title="Aggiorna le letture"><Icona nome="aggiorna" :dimensione="19"/></button>`,
+    setup() { return { a: aggiornamento, aggiornaTutto }; }
+};
+
+export const Pagina = {
+    components: { Icona, TastoAggiorna },
     // titoloSottile: il titolo è già grande nella pagina e compare nella barra solo scorrendo (come nelle app Apple).
     // grande: titolo grande in cima al contenuto, che scorrendo lascia il posto al titolo piccolo nella barra.
-    props: { titolo: String, grande: Boolean, conIndietro: { type: Boolean, default: true }, titoloSottile: Boolean, sottotitolo: String },
+    // aggiorna: tasto Aggiorna nella barra (pagine con letture degli impianti): rilegge tutto, vedi aggiorna.js.
+    props: { titolo: String, grande: Boolean, conIndietro: { type: Boolean, default: true }, titoloSottile: Boolean, sottotitolo: String, aggiorna: Boolean },
     template: `
       <div class="pagina">
         <header class="barra" :class="{ grande, scorsa }">
@@ -38,7 +48,10 @@ export const Pagina = {
               <Icona nome="indietro"/>
             </button>
             <div class="barra-titolo" :class="{ nascosto: (titoloSottile || grande) && !scorsa }">{{ titolo }}</div>
-            <div class="barra-azioni"><slot name="azioni"/></div>
+            <div class="barra-azioni">
+              <TastoAggiorna v-if="aggiorna" class="pulsante-barra"/>
+              <slot name="azioni"/>
+            </div>
           </div>
         </header>
         <main class="contenuto" @scroll.passive="e => scorsa = e.target.scrollTop > (grande ? 30 : 56)">
@@ -1125,6 +1138,6 @@ export const Grafico = {
 
 /// Immagine caricata da Supabase Storage (URL firmato) o dalla cartella seed.
 export const componenti = {
-    Icona, IconaQuadrata, Pagina, Gruppo, Riga, BadgeScadenza, Vuoto, Foglio, CampoTesto, CampoNumero,
+    Icona, IconaQuadrata, Pagina, TastoAggiorna, Gruppo, Riga, BadgeScadenza, Vuoto, Foglio, CampoTesto, CampoNumero,
     CampoData, CampoScelta, Interruttore, Passo, Azioni, Cronometro, RigaScorrevole, Grafico, GraficoBorsa, Barre, BarreAnni, BarreImpilate, RigaEspandi, SceltaIcona
 };

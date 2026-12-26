@@ -1,7 +1,7 @@
 // Pompa di calore (sola lettura), dentro la pagina Caldaia: sezione sempre aperta, con il riquadro in alto che ci porta.
 // Dati dalla pagina PANORAMICA del pannello Weintek (Templari), letta dallo schermo senza cambiare pagina (aggiornamento 48):
 //   pdc_stato.valori = ultima lettura (giri_comp, mandata, ritorno, esterna, kw_in = luce, kw_out = calore, …);
-//   pdc_letture = storico. I kWh di ogni giorno sono STIMATI dalle letture: ogni lettura vale fino alla successiva (al massimo 90 min).
+//   pdc_letture = storico. I kWh di ogni giorno sono STIMATI dalle letture: ogni lettura vale fino alla successiva (al massimo 30 min).
 // Lo stato (in funzione / ferma) viene dai giri del compressore, non dal pannello della caldaia.
 import { db } from '../store.js';
 import { backend } from '../backend.js';
@@ -28,8 +28,9 @@ export async function letturePdc(giorni = 31) {
     catch { return []; }
 }
 
-/// Ogni lettura vale fino alla successiva, ma al massimo 90 minuti: un buco nei dati non diventa consumo inventato.
-const VALIDITA_MS = 90 * 60000;
+/// Ogni lettura vale fino alla successiva, ma al massimo 30 minuti (la scheda legge ogni 10): un buco nei dati
+/// non diventa consumo inventato.
+const VALIDITA_MS = 30 * 60000;
 
 /// kWh di luce e di calore stimati giorno per giorno dalle letture (kW × ore), con il numero di letture usate.
 export function stimaGiorni(letture, adesso = Date.now()) {
@@ -132,7 +133,7 @@ export const PdcDettaglio = {
         </div>
         <Barre v-if="vociBarre.length > 1" :voci="vociBarre" colore="#FFCC00" :formato="v => f.numero(Math.round(v))" :altezza="110"/>
         <p class="pdc-nota">{{ giorni.length
-            ? 'Stima dalle letture della PANORAMICA: la potenza letta vale fino alla lettura successiva (al massimo un\u2019ora e mezza). Con una lettura ogni ora è affidabile soprattutto su settimana e mese. Costo con il prezzo della luce delle bollette; barre: luce degli ultimi 14 giorni.'
+            ? 'Stima dalle letture della PANORAMICA: la potenza letta vale fino alla lettura successiva (al massimo mezz\u2019ora). Con una lettura ogni 10 minuti anche i singoli giorni sono abbastanza affidabili. Costo con il prezzo della luce delle bollette; barre: luce degli ultimi 14 giorni.'
             : 'I kWh di luce e di calore di ogni giorno si stimano dalle letture della PANORAMICA, appena ce ne sono.' }}</p>
       </div>`,
     computed: {

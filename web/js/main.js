@@ -4,6 +4,7 @@ import { componenti, vConta, VisoreAllegato } from './components.js';
 import { db, stato, avvia, puoModificare, caricaTutto } from './store.js';
 import { nav, pila, cambiaScheda, SCHEDE, diviso } from './nav.js';
 import { avvisi } from './logic.js';
+import { aggiornamento, registraServizio } from './aggiorna.js';
 import { Accesso, NonAutorizzato } from './views/accesso.js';
 import * as manutenzione from './views/manutenzione.js';
 import * as operazione from './views/operazione.js';
@@ -80,6 +81,7 @@ const App = {
       <NonAutorizzato v-else-if="!stato.membro"/>
       <div v-else class="app" :class="{ largo: nav.largo, diviso: diviso(), pieno: nav.largo && !diviso() }">
         <div v-if="!inLinea" class="striscia-prova striscia-offline" role="status">Sei offline · vedi i dati dell’ultimo caricamento</div>
+        <div v-if="aggiornamento.inCorso" class="striscia-prova striscia-aggiorna" role="status">Aggiornamento · le letture dello chalet arrivano entro un minuto</div>
         <div v-if="stato.modo === 'prova'" class="striscia-prova">Modalità prova · i dati restano solo su questo dispositivo</div>
         <div v-else-if="stato.modo === 'backup'" class="striscia-prova striscia-backup">
           Backup del {{ dataBackup }} · sola lettura <button type="button" onclick="location.reload()">Chiudi</button>
@@ -135,7 +137,7 @@ const App = {
             contatti: 'Nessun contatto selezionato', impostazioni: ''
         };
         return {
-            stato, nav, cima, inLinea, cambiaScheda, diviso, schede: SCHEDE.filter(s => s !== 'impostazioni'), etichette: ETICHETTE, puoModificare,
+            stato, nav, cima, inLinea, aggiornamento, cambiaScheda, diviso, schede: SCHEDE.filter(s => s !== 'impostazioni'), etichette: ETICHETTE, puoModificare,
             radice: computed(() => RADICI[nav.scheda]),
             chiaveCima: computed(() => `${nav.scheda}-${pila().length}-${cima.value?.nome}-${cima.value?.id ?? ''}`),
             segnaposto: computed(() => segnaposti[nav.scheda]),
@@ -181,6 +183,5 @@ function apriPercorsoDiProva() {
     });
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+// Servizio offline e nuove versioni dell'app (si caricano da sole tornando nell'app, oppure con il tasto Aggiorna).
+registraServizio();

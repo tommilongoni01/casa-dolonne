@@ -536,6 +536,7 @@ export const CasaHome = {
           <!-- Pulsanti raggruppati in una capsula, come nelle barre degli strumenti di iOS; "Riordina" sta nel menu … -->
           <button v-if="modificaImpianti" class="pulsante-barra pulsante-fine" @click="modificaImpianti = false">Fine</button>
           <span v-else class="capsula-strumenti">
+            <TastoAggiorna/>
             <button v-if="sezioni.length" @click="apriRicerca" aria-label="Cerca" title="Cerca"><Icona nome="ricerca" :dimensione="19"/></button>
             <button @click="cambiaScheda('impostazioni')" aria-label="Impostazioni" title="Impostazioni"><Icona nome="ingranaggio" :dimensione="19"/></button>
             <button v-if="puoModificare()" @click="nuova = { nome: '', icona: 'chiave' }" aria-label="Nuovo impianto" title="Nuovo impianto"><Icona nome="piu" :dimensione="19"/></button>

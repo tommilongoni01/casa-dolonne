@@ -40,7 +40,7 @@ export const SaunaPagina = {
     components: { InAttesa, TestaStato },
     props: { id: String },
     template: `
-      <Pagina titolo="Sauna">
+      <Pagina titolo="Sauna" aggiorna>
         <InAttesa v-if="!d" cosa="della sauna"/>
         <TestaStato icona="fiamma" colore="#FF9500" :acceso="!!d?.accesa" :stato="d ? (d.accesa ? 'Accesa' : 'Spenta') : ''" :momento="d?.momento"
                     titolo="Sauna" vuoto="Stato e temperatura appena arrivano i dati.">

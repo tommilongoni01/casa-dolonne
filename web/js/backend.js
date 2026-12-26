@@ -98,6 +98,9 @@ function creaSupabase() {
         },
         /// Spazio usato e ultimi dati arrivati (Impostazioni → Stato del sistema).
         async statoSistema() { return controlla(await client.rpc('stato_sistema')); },
+        /// Tasto Aggiorna (aggiornamento 50): fase 1 chiede alla scheda dello chalet di rileggere tutto e rilegge il
+        /// fotovoltaico; fase 2, qualche secondo dopo, salva la risposta di FusionSolar appena arrivata.
+        async aggiornaLetture(fase = 1) { return controlla(await client.rpc('letture_aggiorna', { fase })); },
         /// Backup automatici salvati dal server ogni 15 minuti (senza i dati, solo l'elenco), dal più recente.
         async elencoBackupAutomatici() {
             return controlla(await client.from('backup_automatici').select('id, momento, righe').order('momento', { ascending: false }).limit(500));
@@ -273,6 +276,7 @@ function creaProva() {
             if (!risposta.ok) throw new Error(`File non trovato: ${percorso}`);
             return risposta.blob();
         },
+        async aggiornaLetture() { return null; },
         ascolta() { return () => {}; },
         azzera() { dati = {}; scrivi(); }
     };
@@ -313,6 +317,7 @@ function creaBackup(tabelle, file) {
         },
         async elencaFile() { return [...file.keys()]; },
         async scaricaFile(percorso) { return file.get(percorso).blob(); },
+        async aggiornaLetture() { return null; },
         ascolta() { return () => {}; }
     };
 }

@@ -315,7 +315,7 @@ export const CaldaiaPagina = {
     components: { DepositoPellet, ConsumoStanze, TestaStato, PdcDettaglio },
     props: { id: String },
     template: `
-      <Pagina titolo="Caldaia">
+      <Pagina titolo="Caldaia" aggiorna>
         <!-- Stato del pannello -->
         <TestaStato icona="fiamma" :acceso="accesa" :stato="s?.testi.caldaia_stato" :momento="s?.momento" titolo="Caldaia"
                     vuoto="Nessuna lettura dal pannello: arrivano quando un dispositivo con il raccoglitore è sul Wi-Fi dello chalet."/>
@@ -602,8 +602,8 @@ export const CaldaiaPagina = {
         serieScelta() { return this.serieImpianto.find(x => x.id === this.serie[this.impiantoGrafico]) ?? this.serieImpianto[0]; },
         periodo() { return PERIODI.find(p => p.giorni === this.giorni); },
         lettureDi() { return giorni => { const da = Date.now() - giorni * 86400000; return this.letture.filter(l => new Date(l.momento) >= da); }; },
-        /// Pompa di calore: letture rade (una all'ora, o a mano), quindi medie di almeno un'ora.
-        minutiPunti() { return this.impiantoGrafico === 'pdc' ? Math.max(60, this.periodo.minuti) : this.periodo.minuti; },
+        /// Pompa di calore: una lettura ogni 10 minuti, quindi medie di almeno 10 minuti.
+        minutiPunti() { return this.impiantoGrafico === 'pdc' ? Math.max(10, this.periodo.minuti) : this.periodo.minuti; },
         lettureGrafico() {
             if (this.impiantoGrafico !== 'pdc') return this.lettureDi(this.giorni);
             const da = Date.now() - this.giorni * 86400000;

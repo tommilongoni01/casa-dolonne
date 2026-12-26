@@ -38,7 +38,7 @@ function periodiAccesa(eventi, luce) {
 export const LuciPagina = {
     props: { id: String },   // l'impianto Giardino da cui si apre (non serve ai dati)
     template: `
-      <Pagina titolo="Luci esterne">
+      <Pagina titolo="Luci esterne" aggiorna>
         <Vuoto v-if="!s.luci.length" icona="lampadina" titolo="Ancora nessuna lettura"
                testo="Le luci arrivano dalla ESP32 allo chalet, dopo aver salvato utente e password dell'impianto CAME nella sua pagina Luci."/>
         <template v-else>

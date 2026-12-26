@@ -14,13 +14,18 @@
 //   La risposta va a Supabase (luci_ricevi) quando cambia qualcosa, e comunque ogni 30 minuti.
 //   Utente e password CAME restano nella memoria della scheda: non sono nel programma né su GitHub.
 //
-// Ogni ora, se nella scheda è stata salvata la password VNC del pannello della pompa di calore (pagina /pdc):
+// Ogni 10 minuti, se nella scheda è stata salvata la password VNC del pannello della pompa di calore (pagina /pdc):
 //   si collega allo schermo remoto del pannello (connessione condivisa), riceve l'immagine dello schermo e legge i
 //   numeri della pagina PANORAMICA confrontandoli con i modelli delle cifre (pdc_lettura.h). Invia a Supabase (pdc_ricevi).
 //   Sicurezza (scelte della famiglia, dicembre 2026): MAI tasti; l'unico tocco è il risveglio dal salvaschermo,
 //   al massimo 2 per collegamento (nero → logo → pagina), ciascuno solo se l'immagine appena ricevuta mostra ancora
 //   il salvaschermo, sempre nello stesso punto vuoto in basso a sinistra (6, 474). Nessun cambio di pagina.
+//   Se dopo i tocchi c'è ancora il salvaschermo ci si scollega e si riprova, al massimo 3 collegamenti per lettura
+//   (quindi al massimo 6 tocchi, tutti nello stesso angolo e solo sul salvaschermo: "tocca finché compare la pagina").
 //   Se il pannello rifiuta la password la scheda non riprova finché non se ne salva una nuova.
+//
+// Ogni 20 secondi chiede a Supabase se dall'app qualcuno ha premuto "Aggiorna" (letture_richiesta): in quel caso
+// rilegge subito caldaia, luci e pompa di calore. La scheda non è raggiungibile da fuori: è sempre lei a chiedere.
 //
 // Aggiornamento senza cavo: nella rete di casa, pagina /aggiorna (protetta dalla password della configurazione).
 //
@@ -50,9 +55,11 @@ const unsigned long INVIO_LUCI_MS = 30UL * 60 * 1000;          // invio a Supaba
 #ifndef IP_PDC
 #define IP_PDC "192.168.1.12"                                   // pannello della pompa di calore (Weintek)
 #endif
-const unsigned long INTERVALLO_PDC_MS = 60UL * 60 * 1000;      // pompa di calore: una lettura all'ora
+const unsigned long INTERVALLO_PDC_MS = 10UL * 60 * 1000;      // pompa di calore: una lettura ogni 10 minuti
+const int COLLEGAMENTI_PDC = 3;                                 // tentativi per lettura se resta il salvaschermo
+const unsigned long INTERVALLO_RICHIESTE_MS = 20UL * 1000;     // "Aggiorna" dall'app: controllo ogni 20 secondi
 const unsigned long PRIMA_PDC_MS = 3UL * 60 * 1000;            // la prima 3 minuti dopo l'accensione
-const char* VERSIONE = "2026-12-26 pompa di calore 2";
+const char* VERSIONE = "2026-12-26 tasto aggiorna";
 
 Preferences preferenze;
 WebServer server(80);
@@ -71,6 +78,10 @@ String esitoLuci = "Utente e password CAME non ancora salvati";
 unsigned long ultimoGiroPdc = 0;
 bool giroPdcSubito = false;
 String esitoPdc = "Password VNC del pannello non ancora salvata";
+unsigned long ultimoControlloRichieste = 0;
+bool richiesteLette = false;  // la prima risposta dopo l'accensione serve solo a sapere da dove si parte
+String ultimaRichiesta = "";
+String esitoRichieste = "Nessuna richiesta dall'app";
 String valoriPdc = "";        // ultimi valori letti, per la pagina /pdc
 pdc::Schermo schermoPdc;
 
@@ -338,8 +349,15 @@ void giroPdc() {
   String password = preferenze.getString("pdc_password", "");
   if (password.length() == 0) { esitoPdc = "Password VNC del pannello non ancora salvata (pagina Pompa di calore)"; return; }
   if (preferenze.getBool("pdc_ko", false)) { esitoPdc = "Password VNC non accettata dal pannello: salvane una nuova"; return; }
-  String errore = vncCollegaEFoto(password);
-  vnc.stop();                                                      // scollegati prima di parlare con Supabase
+  // Se dopo i tocchi resta il salvaschermo ci si scollega e si riprova con un nuovo collegamento (il pannello a volte
+  // si sveglia in ritardo, oppure mostra la pagina solo a un collegamento nuovo): al massimo COLLEGAMENTI_PDC volte.
+  String errore;
+  for (int tentativo = 1; tentativo <= COLLEGAMENTI_PDC; tentativo++) {
+    errore = vncCollegaEFoto(password);
+    vnc.stop();                                                    // scollegati prima di parlare con Supabase
+    if (errore.length() || !schermoPdc.salvaschermo() || preferenze.getBool("pdc_ko", false)) break;
+    if (tentativo < COLLEGAMENTI_PDC) delay(4000);
+  }
   if (errore.length()) { esitoPdc = errore; return; }
   if (schermoPdc.salvaschermo()) { esitoPdc = "Sul pannello c'è ancora il salvaschermo: nessun valore letto"; return; }
   if (!schermoPdc.panoramica()) { esitoPdc = "Sul pannello non è aperta la pagina PANORAMICA: nessun valore letto"; return; }
@@ -362,6 +380,24 @@ void giroPdc() {
   String esito = chiamaSupabase("pdc_ricevi", String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\",\"fonte\":\"esp32\",\"valori\":{" + valori + "}}", codice);
   esitoPdc = codice == 200 ? "Letti " + String(letti) + " valori, inviati: " + esito
                            : "Supabase (pompa di calore): " + String(codice) + " " + esito.substring(0, 120);
+}
+
+// ---------------------------------------------------------------------
+// Tasto "Aggiorna" dell'app: la scheda chiede a Supabase se c'è una richiesta nuova
+// ---------------------------------------------------------------------
+void controllaRichieste() {
+  int codice = 0;
+  String r = chiamaSupabase("letture_richiesta", String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\"}", codice);
+  r.trim();
+  if (codice != 200) { esitoRichieste = "Supabase (richieste): " + String(codice); return; }
+  if (!richiesteLette) { richiesteLette = true; ultimaRichiesta = r; esitoRichieste = "In ascolto del tasto Aggiorna"; return; }
+  if (r == ultimaRichiesta || r == "null" || r.length() == 0) return;
+  ultimaRichiesta = r;
+  esitoRichieste = "Aggiorna premuto nell'app: lettura di tutti gli impianti (" + String(millis() / 60000) + " min dall'accensione)";
+  primoGiro = true;                                                // caldaia
+  primoGiroLuci = true;                                            // luci, inviate anche se uguali
+  ultimaRispostaLuci = "";
+  if (ultimoGiroPdc == 0 || millis() - ultimoGiroPdc >= 60000UL) giroPdcSubito = true;   // pannello: non più di una volta al minuto
 }
 
 // ---------------------------------------------------------------------
@@ -435,6 +471,7 @@ String paginaStato() {
     "</head><body><h1>Raccoglitore Casa Dolonne</h1><div class='c'><small>Caldaia</small><br><b>" + ultimoEsito + "</b><br><small>" + ultimoMomento + "</small></div>"
     "<div class='c'><small>Luci CAME</small><br><b>" + esitoLuci + "</b><br><a href='/luci'>Utente e password CAME</a></div>"
     "<div class='c'><small>Pompa di calore</small><br><b>" + esitoPdc + "</b><br><a href='/pdc'>Password del pannello e prova</a></div>"
+    "<div class='c'><small>Tasto Aggiorna dell'app</small><br><b>" + esitoRichieste + "</b></div>"
     "<div class='c'><small>Programma " + VERSIONE + "</small><br><a href='/aggiorna'>Aggiorna il programma</a></div>"
     "<div class='c'><small>Rete: " + WiFi.SSID() + " · segnale " + String(WiFi.RSSI()) + " dBm · indirizzo " + WiFi.localIP().toString() + "</small></div>"
     "<form method='post' action='/cambia-wifi' onsubmit=\"return confirm('Cancellare il Wi-Fi salvato? La scheda riaprirà la rete CasaDolonne-ESP32.')\">"
@@ -591,6 +628,10 @@ void loop() {
     giroPdcSubito = false;
     ultimoGiroPdc = millis();
     giroPdc();
+  }
+  if (millis() - ultimoControlloRichieste >= INTERVALLO_RICHIESTE_MS) {
+    ultimoControlloRichieste = millis();
+    controllaRichieste();
   }
   if (millis() > RIAVVIO_MS) ESP.restart();
   delay(20);

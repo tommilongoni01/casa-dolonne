@@ -1465,3 +1465,10 @@ button.laterale-utente:hover, button.laterale-utente.attiva { background: var(--
 .pdc-voci b { color: var(--testo); font-weight: 600; }
 .pdc-nota { margin: 10px 2px 0; font-size: min(12rem / 17, 16.2px); color: var(--secondario); }
 .pdc-giorno .pdc-costo em { font-style: normal; font-weight: 400; color: var(--secondario); }
+
+/* Tasto Aggiorna: l'icona gira finché arrivano le letture nuove (aggiorna.js) */
+.aggiorna-in-corso .icona { animation: aggiorna-gira 1s linear infinite; }
+.aggiorna-in-corso:disabled { opacity: 1; }
+@keyframes aggiorna-gira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .aggiorna-in-corso .icona { animation: none; opacity: .5; } }
+.striscia-aggiorna { background: #1D7288; }

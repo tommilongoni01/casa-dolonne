@@ -17,7 +17,7 @@ const chiave = (a, m) => `${a}-${String(m + 1).padStart(2, '0')}`;
 export const EnergiaPagina = {
     props: { id: String },
     template: `
-      <Pagina titolo="Energia">
+      <Pagina titolo="Energia" aggiorna>
         <div class="segmenti segmenti-anni">
           <button v-for="a in anni" :key="a" :class="{ attivo: a === anno }" @click="anno = a">{{ a }}</button>
         </div>
