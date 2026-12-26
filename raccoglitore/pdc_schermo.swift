@@ -163,10 +163,19 @@ func fotoDalPannello(_ host: String) -> CGImage {
         if salvaschermo(pixel, larghezza, altezza) {
             let x = 6, y = altezza - 6
             print("Tocco di risveglio nell'angolo in basso a sinistra (\(x), \(y)).")
+            // Il dito resta appoggiato 0,2 s: dalla rete locale i due messaggi arriverebbero nello stesso istante
+            // e il pannello non vedrebbe il tocco (via EasyAccess li distanziava il ritardo di internet).
             manda([5, 1] + be16(x) + be16(y))   // PointerEvent: dito appoggiato
+            Thread.sleep(forTimeInterval: 0.2)
             manda([5, 0] + be16(x) + be16(y))   // PointerEvent: dito sollevato
             Thread.sleep(forTimeInterval: 2.5)
             pixel = chiediFoto()
+            // Lo schermo può metterci qualche secondo a riaccendersi: si aspetta ancora, SENZA altri tocchi.
+            for _ in 0..<2 where salvaschermo(pixel, larghezza, altezza) {
+                print("Schermo ancora spento, aspetto…")
+                Thread.sleep(forTimeInterval: 3)
+                pixel = chiediFoto()
+            }
         }
     }
     print("Immagine ricevuta, scollegato.")
