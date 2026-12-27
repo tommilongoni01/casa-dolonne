@@ -59,7 +59,7 @@ const unsigned long INTERVALLO_PDC_MS = 10UL * 60 * 1000;      // pompa di calor
 const int COLLEGAMENTI_PDC = 3;                                 // tentativi per lettura se resta il salvaschermo
 const unsigned long INTERVALLO_RICHIESTE_MS = 20UL * 1000;     // "Aggiorna" dall'app: controllo ogni 20 secondi
 const unsigned long PRIMA_PDC_MS = 3UL * 60 * 1000;            // la prima 3 minuti dopo l'accensione
-const char* VERSIONE = "2026-12-26 tasto aggiorna";
+const char* VERSIONE = "2026-12-27 caldaia memoria";
 
 Preferences preferenze;
 WebServer server(80);
@@ -412,15 +412,18 @@ void giroDiLettura() {
   String elenco = chiamaSupabase("caldaia_elenco", String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\"}", codice);
   if (codice != 200) { registra("Supabase (elenco): " + String(codice) + " " + elenco.substring(0, 120)); return; }
 
-  String corpo;
-  corpo.reserve(50000);
-  corpo = String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\",\"fonte\":\"esp32\",\"letture\":[";
+  // Memoria: la connessione sicura con Supabase ha bisogno di molto spazio libero (circa 40 KB). Per questo il
+  // testo da inviare si tiene piccolo (di ogni risposta della caldaia solo il pezzo <value …>…</value>, l'unico che
+  // Supabase legge) e senza riservare in anticipo un blocco grande, che con il tempo la memoria non ha più.
+  String corpo = String("{\"chiave\":\"") + CHIAVE_CALDAIA + "\",\"fonte\":\"esp32\",\"letture\":[";
   int da = 0, letti = 0, mancati = 0;
   while (true) {
     String k = valoreJson(elenco, "k", da);
     if (k.length() == 0) break;
     String uri = valoreJson(elenco, "uri", da);
     String xml = leggiCaldaia("/user/var" + uri, 8000, codice);
+    int inizio = xml.indexOf("<value"), fine = xml.indexOf("</value>");
+    if (inizio >= 0 && fine > inizio) xml = xml.substring(inizio, fine + 8);
     if (codice == 200) {
       if (letti > 0) corpo += ',';
       corpo += "{\"k\":\"" + k + "\",\"x\":\"" + testoJson(xml) + "\"}";
@@ -435,10 +438,19 @@ void giroDiLettura() {
   if (codice == 200) corpo += String("\"") + testoJson(errori) + "\"";
   else corpo += "null";
   corpo += '}';
+  elenco = String();                                               // libera memoria prima di collegarsi
+  errori = String();
 
   String esito = chiamaSupabase("caldaia_ricevi", corpo, codice);
+  if (codice < 0) { delay(3000); esito = chiamaSupabase("caldaia_ricevi", corpo, codice); }   // un secondo tentativo
+  // Se l'invio non riesce nemmeno al giro successivo, la scheda si riavvia da sola: la memoria torna in ordine e
+  // la caldaia si rilegge subito (un riavvio dura pochi secondi e non tocca nulla degli impianti).
+  static int invioFallito = 0;
+  if (codice < 0 && ++invioFallito >= 2) { delay(500); ESP.restart(); }
+  if (codice >= 0) invioFallito = 0;
   if (codice == 200) registra("Inviati " + String(letti) + " valori (" + String(mancati) + " non riusciti): " + esito);
-  else registra("Supabase (invio): " + String(codice) + " " + esito.substring(0, 160));
+  else registra("Supabase (invio): " + String(codice) + " " + esito.substring(0, 160) + " · testo " + String(corpo.length() / 1024) +
+                " KB, memoria libera " + String(ESP.getFreeHeap() / 1024) + " KB (blocco più grande " + String(ESP.getMaxAllocHeap() / 1024) + " KB)");
 }
 
 // ---------------------------------------------------------------------
@@ -473,6 +485,7 @@ String paginaStato() {
     "<div class='c'><small>Pompa di calore</small><br><b>" + esitoPdc + "</b><br><a href='/pdc'>Password del pannello e prova</a></div>"
     "<div class='c'><small>Tasto Aggiorna dell'app</small><br><b>" + esitoRichieste + "</b></div>"
     "<div class='c'><small>Programma " + VERSIONE + "</small><br><a href='/aggiorna'>Aggiorna il programma</a></div>"
+    "<div class='c'><small>Memoria libera " + String(ESP.getFreeHeap() / 1024) + " KB · blocco più grande " + String(ESP.getMaxAllocHeap() / 1024) + " KB</small></div>"
     "<div class='c'><small>Rete: " + WiFi.SSID() + " · segnale " + String(WiFi.RSSI()) + " dBm · indirizzo " + WiFi.localIP().toString() + "</small></div>"
     "<form method='post' action='/cambia-wifi' onsubmit=\"return confirm('Cancellare il Wi-Fi salvato? La scheda riaprirà la rete CasaDolonne-ESP32.')\">"
     "<button style='background:#8e8e93'>Cambia rete Wi-Fi</button></form></body></html>";
