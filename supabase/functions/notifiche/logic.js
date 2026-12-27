@@ -686,15 +686,20 @@ export function avvisi({ sezione = null } = {}) {
             data: null, sezione_id: saunaSez.id, pagina: { nome: 'sauna', id: saunaSez.id } });
     }
     // Raccoglitore fisso allo chalet (ESP32): se non invia letture da più di 2 ore qualcosa non va
-    // (corrente, Wi-Fi, caldaia). Le letture dal Mac si fermano quando si parte: lì nessun avviso.
+    // (corrente, Wi-Fi, caldaia). Le letture dal Mac si fermano quando si parte: lì nessun avviso, a meno che la
+    // scheda sia viva (luci o pompa di calore arrivate nell'ultima ora): allora è la caldaia che non le risponde.
     const st = db.caldaia_stato?.[0];
-    if (caldaia && (!sezione || sezione.id === caldaia.id) && st?.momento && /esp32/i.test(st.fonte ?? '')) {
+    const recente = m => !!m && Date.now() - new Date(m) < 3600000;
+    const schedaViva = (db.luci ?? []).some(l => recente(l.letto)) || (/esp32/i.test(db.pdc_stato?.[0]?.fonte ?? '') && recente(db.pdc_stato[0].momento));
+    if (caldaia && (!sezione || sezione.id === caldaia.id) && st?.momento && (/esp32/i.test(st.fonte ?? '') || schedaViva)) {
         const ore = Math.floor((Date.now() - new Date(st.momento)) / 3600000);
         if (ore >= 2) {
             elenco.push({
                 id: 'caldaia-silenzio', gravita: 'inScadenza', icona: 'avviso',
                 titolo: `Caldaia: nessuna lettura da ${ore >= 48 ? Math.floor(ore / 24) + ' giorni' : ore + ' ore'}`,
-                dettaglio: 'Controlla che la scheda ESP32 allo chalet sia accesa e collegata al Wi-Fi',
+                dettaglio: schedaViva && !/esp32/i.test(st.fonte ?? '')
+                    ? 'La scheda ESP32 è accesa (luci e pompa di calore arrivano) ma non legge la caldaia: vedi la sua pagina di stato'
+                    : 'Controlla che la scheda ESP32 allo chalet sia accesa e collegata al Wi-Fi',
                 data: null, sezione_id: caldaia.id, pagina: { nome: 'caldaia', id: caldaia.id }
             });
         }
